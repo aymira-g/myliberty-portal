@@ -207,4 +207,15 @@ class PortalGovernanceAuditTest {
         assertTrue(studentCsv.contains("\"Student Name\""))
         assertTrue(studentCsv.contains("\"Nadia Yunus\""))
     }
+
+    @Test
+    fun unifiedMultiRoleUser_combinesCapabilitiesWithoutRoleSwitching() {
+        val repo = PortalRepository()
+        val rina = repo.demoUsers.first { it.uid == "usr_rina" } // Instructor + Operational Leader + Parent
+        assertTrue(rina.canUseInstructorAi)
+        assertTrue(rina.canOperateKiosk)
+        assertTrue(rina.canTakeClassRollCall)
+        assertTrue(rina.isParent)
+        assertFalse("Instructor + Operational Leader must NOT inherit Owner/Operational Admin directory authority", rina.canManageDirectory)
+    }
 }

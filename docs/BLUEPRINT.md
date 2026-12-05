@@ -38,7 +38,7 @@ All **6 Gorontalo branches** are treated equally in the organization model (no "
 
 ## 3. Roles, Multi-Role Support & Governance Rules
 
-One person can hold **multiple roles** at the same time under a single login and switch active views inside the app.
+One person can hold **multiple roles** at the same time under a single login. Instead of forcing a role switcher or separate pages, the app presents a **single unified multi-role dashboard** that combines all capabilities across the user's assigned roles simultaneously (matching `firestore.rules`).
 
 | Org Group | Roles | Key Authority & Scope |
 | :--- | :--- | :--- |

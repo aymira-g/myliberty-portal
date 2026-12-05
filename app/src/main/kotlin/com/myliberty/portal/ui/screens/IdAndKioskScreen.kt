@@ -71,7 +71,6 @@ fun IdAndKioskScreen(
     onReissueBadge: () -> Unit
 ) {
     val user = state.currentUser ?: return
-    val activeRole = state.activeAssignment?.role ?: return
 
     if (state.isKioskModeActive) {
         KioskScannerModeView(
@@ -128,7 +127,7 @@ fun IdAndKioskScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "${activeRole.displayName} · ${user.primaryBranch.displayName}",
+                            text = "${user.rolesSummary} · ${user.primaryBranch.displayName}",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -192,7 +191,7 @@ fun IdAndKioskScreen(
             }
         }
 
-        if (activeRole.canOperateKiosk) {
+        if (user.canOperateKiosk) {
             var pinDraft by remember(state.kioskExitPin) { mutableStateOf(state.kioskExitPin) }
             Card(
                 modifier = Modifier.fillMaxWidth(),

@@ -23,7 +23,7 @@ It is designed around two core principles:
 
 ## Key Features Built in V1 (Kota Gorontalo Pilot)
 - **Email/Password + Google Workspace Sign-In** (native Android Credential Manager + Firebase Auth).
-- **Multi-Role Switching** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) use 1 login and switch roles on the Home screen.
+- **Single Unified Multi-Role Dashboard** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) see all their tools (Kiosk, Instructor AI, My Children, Timecards) on **one unified Home screen** simultaneously — zero role switching required.
 - **Physical Badge QR + Printable Lanyard Card Exporter** — Every student and employee has an unguessable QR code (`MLB-XXXX-XXXX`) with lost-badge Revoke & Reissue, plus a 1-tap **"Share / Print Lanyard Badge PNG"** button (Owner & Operational Admin) that generates a crisp Liberty Navy & Gold lanyard card ready to print or share.
 - **Unified Branch Kiosk Mode (Screen-Level PIN Exit Guard)** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with a 4-digit Staff Exit PIN guard (pair with Android App Pinning on reception tablets), 2-minute duplicate scan protection, and a 4-second auto-clearing visual verification screen for Front Office.
 - **Timetables, Attendance, Parent Excuse Notes & CSV Export** — Missing Clock-Out flagging (Spark-safe, no paid midnight jobs), **Maker-Checker (no self-approval)** on timecard fixes and parent excuse approvals, verified Parent–Child linking, 1-tap **CSV spreadsheet export** (Excel / Google Sheets), and an **Append-Only Audit Log**.

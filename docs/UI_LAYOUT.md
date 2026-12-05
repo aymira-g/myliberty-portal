@@ -28,7 +28,8 @@ We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty
 - **Outer Screen Padding:** `16dp` on phones, `20dp` on tablets.
 - **Card Corners:** `16dp` for standard cards, `20dp` for hero banners & the Digital ID card.
 - **Vertical Rhythm:** `12dp–14dp` gap between cards; clear bold section titles above each group.
-- **Top App Bar:** Shows **MyLiberty Portal**, active **Role · Branch** subtitle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**.
+- **Top App Bar:** Shows **MyLiberty Portal**, combined **Roles · Branch** subtitle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**.
+- **Single Unified Multi-Role Home Dashboard:** No role switcher required — the Hero Banner displays all of a user's roles as clean pills, and modular cards (Operations/Kiosk, Instructor AI Helper, My Children/Parent Excuse, 6-Branch Overview) automatically appear for every capability the user holds.
 - **Bottom Navigation Bar:**
   - Regular users (12 roles): **4 clean tabs** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
   - **Owner & Operational Admin only:** **5 tabs** — adds `Manage` for directory, guardian links, timetables, and cloud setup.

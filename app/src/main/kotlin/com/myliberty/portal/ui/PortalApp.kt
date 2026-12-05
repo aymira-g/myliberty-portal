@@ -78,7 +78,7 @@ fun PortalApp(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${state.activeAssignment?.role?.displayName ?: ""} · ${state.activeAssignment?.branch?.displayName ?: ""}",
+                                text = "${state.currentUser?.rolesSummary ?: ""} · ${state.currentUser?.primaryBranch?.displayName ?: ""}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -108,7 +108,7 @@ fun PortalApp(
         },
         bottomBar = {
             if (!state.isKioskModeActive) {
-                val canManage = state.activeAssignment?.role?.canManageDirectory == true
+                val canManage = state.currentUser?.canManageDirectory == true
                 val visibleTabs = if (canManage) {
                     PortalTab.entries
                 } else {
@@ -167,7 +167,6 @@ fun PortalApp(
                 when (state.selectedTab) {
                     PortalTab.HOME -> HomeScreen(
                         state = state,
-                        onSelectRoleIndex = viewModel::selectRoleAssignment,
                         onNavigateTab = viewModel::selectTab,
                         onLaunchKiosk = {
                             viewModel.selectTab(PortalTab.ID_KIOSK)

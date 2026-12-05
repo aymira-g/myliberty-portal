@@ -516,9 +516,9 @@ class PortalViewModel(
         academicLevel: AcademicLevel?
     ) {
         val state = _uiState.value
-        val activeRole = state.activeAssignment?.role ?: return
-        if (!activeRole.canManageDirectory) return
-        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
         val created = repository.addPerson(
             displayName = displayName,
             email = email,
@@ -527,7 +527,7 @@ class PortalViewModel(
             studentDivision = studentDivision,
             ageGroup = ageGroup,
             academicLevel = academicLevel,
-            actorName = "$actor (${activeRole.displayName})"
+            actorName = actor
         )
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
@@ -553,13 +553,13 @@ class PortalViewModel(
 
     fun linkGuardian(parentUid: String, studentUid: String) {
         val state = _uiState.value
-        val activeRole = state.activeAssignment?.role ?: return
-        if (!activeRole.canManageDirectory) return
-        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
         val linked = repository.linkGuardianToStudent(
             parentUid = parentUid,
             studentUid = studentUid,
-            actorName = "$actor (${activeRole.displayName})"
+            actorName = actor
         ) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
         val branchId = linked.second.primaryBranch.id
@@ -598,9 +598,9 @@ class PortalViewModel(
         academicLevel: AcademicLevel?
     ) {
         val state = _uiState.value
-        val activeRole = state.activeAssignment?.role ?: return
-        if (!activeRole.canManageDirectory) return
-        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
         val entry = repository.addTimetableEntry(
             branch = branch,
             division = division,
@@ -612,7 +612,7 @@ class PortalViewModel(
             endTime = endTime,
             ageGroup = ageGroup,
             academicLevel = academicLevel,
-            actorName = "$actor (${activeRole.displayName})"
+            actorName = actor
         )
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
@@ -639,14 +639,13 @@ class PortalViewModel(
     fun refreshFromFirebase() {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        val activeRole = state.activeAssignment?.role ?: return
         if (!state.isLiveFirebaseSession) {
             _uiState.update { it.copy(bannerMessage = "Pilot Preview Mode — sign in with Email or Google to sync live cloud data.") }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isCloudSyncing = true) }
-            val result = firebaseSync.fetchLiveSnapshot(user, activeRole)
+            val result = firebaseSync.fetchLiveSnapshot(user)
             if (result.isSuccess) {
                 val snapshot = result.getOrThrow()
                 repository.applyCloudSnapshot(snapshot)
@@ -675,20 +674,20 @@ class PortalViewModel(
 
     fun runKotaGorontaloCloudSetup() {
         val state = _uiState.value
-        val activeRole = state.activeAssignment?.role ?: return
-        if (!activeRole.canManageDirectory) return
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
         if (!state.isLiveFirebaseSession) {
             _uiState.update {
                 it.copy(bannerMessage = "Sign in with a real Firebase Owner or Operational Admin account first to initialize cloud data.")
             }
             return
         }
-        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val actor = "${user.displayName} (${user.rolesSummary})"
         viewModelScope.launch {
             _uiState.update { it.copy(isCloudSyncing = true) }
             val result = firebaseSync.initializeKotaGorontaloCloud(
-                isOwner = activeRole == UserRole.OWNER,
-                actorName = "$actor (${activeRole.displayName})",
+                isOwner = user.isOwner,
+                actorName = actor,
                 starterTimetables = repository.timetableEntries.toList()
             )
             _uiState.update {
@@ -738,9 +737,8 @@ class PortalViewModel(
     fun reviewExcuseNote(requestId: String, approve: Boolean) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        val activeRole = state.activeAssignment?.role ?: return
-        if (!activeRole.canManageDirectory) return
-        val reviewerLabel = "${user.displayName} (${activeRole.displayName})"
+        if (!user.canManageDirectory) return
+        val reviewerLabel = "${user.displayName} (${user.rolesSummary})"
         val ok = repository.reviewExcuseRequest(requestId, approve, user.uid, reviewerLabel)
         if (!ok) {
             _uiState.update {

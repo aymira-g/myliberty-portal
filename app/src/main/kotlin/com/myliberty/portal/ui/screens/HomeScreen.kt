@@ -9,13 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,20 +28,25 @@ import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyHeroBanner
 import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.theme.LibertyGold
 
+/**
+ * Single Unified Multi-Role Dashboard.
+ * Combines all capabilities across all of the user's roles simultaneously —
+ * no role switcher required.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: PortalUiState,
-    onSelectRoleIndex: (Int) -> Unit,
     onNavigateTab: (PortalTab) -> Unit,
     onLaunchKiosk: () -> Unit,
     onOpenInstructorAi: () -> Unit
 ) {
     val user = state.currentUser ?: return
-    val activeRole = state.activeAssignment?.role ?: return
-    val activeBranch = state.activeAssignment?.branch ?: Branch.KOTA_GORONTALO
+    val primaryBranch = user.primaryBranch
     val missingClockOuts = state.staffTimeLogs.count { it.isMissingClockOut }
+    val linkedChildren = state.demoUsers.filter { it.uid in user.linkedStudentIds }
 
     Column(
         modifier = Modifier
@@ -49,42 +55,40 @@ fun HomeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Multi-role switcher (shown automatically if user holds > 1 role)
-        if (user.assignments.size > 1) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Switch Active Role (1 Login, Multiple Roles)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        user.assignments.forEachIndexed { idx, assignment ->
-                            FilterChip(
-                                selected = idx == state.activeAssignmentIndex,
-                                onClick = { onSelectRoleIndex(idx) },
-                                label = { Text(assignment.role.displayName) }
+        // Unified Hero Banner showing ALL of the user's roles at once
+        LibertyHeroBanner(
+            badgeText = if (user.canViewAllBranches) {
+                "ALL 6 GORONTALO BRANCHES"
+            } else {
+                "${primaryBranch.displayName.uppercase()} BRANCH"
+            },
+            title = "Welcome, ${user.displayName}",
+            subtitle = if (user.allRoles.size > 1) {
+                "Unified Dashboard · All ${user.allRoles.size} roles active at once"
+            } else {
+                user.rolesSummary
+            },
+            extraContent = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    user.assignments.map { it.role.displayName }.distinct().forEach { roleName ->
+                        Surface(
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = roleName,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
                             )
                         }
                     }
                 }
-            }
-        }
-
-        // Welcome & Branch Status Hero Banner (Liberty Navy & Warm Gold)
-        LibertyHeroBanner(
-            badgeText = if (activeRole.canViewAllBranches) {
-                "ALL 6 GORONTALO BRANCHES"
-            } else {
-                "${activeBranch.displayName.uppercase()} BRANCH"
-            },
-            title = "Welcome, ${user.displayName}",
-            subtitle = "Active Role: ${activeRole.displayName} (${activeRole.orgGroup})",
-            extraContent = if (user.studentDivision != null) {
-                {
+                if (user.studentDivision != null) {
                     val studentInfo = buildString {
                         append(user.studentDivision.displayName)
                         user.ageGroup?.let { append(" · ${it.displayName} (${it.ageOrGradeHint})") }
@@ -94,13 +98,13 @@ fun HomeScreen(
                         text = studentInfo,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFFE099)
+                        color = LibertyGold
                     )
                 }
-            } else null
+            }
         )
 
-        // Quick Actions
+        // Primary Quick Actions (adapts seamlessly to all combined capabilities)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { onNavigateTab(PortalTab.ID_KIOSK) },
@@ -108,7 +112,7 @@ fun HomeScreen(
             ) {
                 Text("My Badge QR")
             }
-            if (activeRole.canOperateKiosk) {
+            if (user.canOperateKiosk) {
                 OutlinedButton(
                     onClick = onLaunchKiosk,
                     modifier = Modifier.weight(1f)
@@ -125,11 +129,12 @@ fun HomeScreen(
             }
         }
 
-        // Instructor Class Helper (Gemini AI) button for Instructors & Executives
-        if (activeRole.canUseInstructorAi) {
+        // Teaching Capability Section (shown whenever any of the user's roles is Instructor / Leader / Executive)
+        if (user.canUseInstructorAi) {
             Card(
                 onClick = onOpenInstructorAi,
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -148,12 +153,50 @@ fun HomeScreen(
             }
         }
 
-        // Pilot Overview Metrics
+        // Family / Parent Capability Section (shown whenever the user has linked children)
+        if (user.isParent && linkedChildren.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "My Children (Parent View)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    linkedChildren.forEach { child ->
+                        val childDetail = buildString {
+                            append(child.studentDivision?.displayName ?: "Student")
+                            child.ageGroup?.let { append(" · ${it.displayName}") }
+                            child.academicLevel?.let { append(" · ${it.displayName}") }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(child.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(childDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = { onNavigateTab(PortalTab.ATTENDANCE) }) {
+                                Text("Excuse Note")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Operations / Academic Metrics Section
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LibertyMetricCard(
                 label = "Student Check-ins",
                 value = "${state.studentAttendance.size}",
-                caption = activeBranch.displayName,
+                caption = primaryBranch.displayName,
                 modifier = Modifier.weight(1f)
             )
             LibertyMetricCard(
@@ -165,10 +208,11 @@ fun HomeScreen(
             )
         }
 
-        // All 6 Gorontalo Branches overview for Owner / Executives
-        if (activeRole.canViewAllBranches) {
+        // All 6 Equal Gorontalo Branches overview for Owner / Executives
+        if (user.canViewAllBranches) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

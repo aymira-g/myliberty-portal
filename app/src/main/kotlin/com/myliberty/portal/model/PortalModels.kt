@@ -103,6 +103,18 @@ data class PortalUser(
 ) {
     val isEmployee: Boolean get() = assignments.any { it.role.isEmployee }
     val primaryBranch: Branch get() = assignments.first().branch
+    val allRoles: Set<UserRole> get() = assignments.map { it.role }.toSet()
+    val allBranches: List<Branch> get() = assignments.map { it.branch }.distinct()
+    val isOwner: Boolean get() = UserRole.OWNER in allRoles
+    val canViewAllBranches: Boolean get() = allRoles.any { it.canViewAllBranches }
+    val hasProvinceWideAcademicScope: Boolean get() = allRoles.any { it.hasProvinceWideAcademicScope }
+    val canOperateKiosk: Boolean get() = allRoles.any { it.canOperateKiosk }
+    val canTakeClassRollCall: Boolean get() = allRoles.any { it.canTakeClassRollCall }
+    val canEditOrReviewAttendance: Boolean get() = allRoles.any { it.canEditOrReviewAttendance }
+    val canManageDirectory: Boolean get() = allRoles.any { it.canManageDirectory }
+    val canUseInstructorAi: Boolean get() = allRoles.any { it.canUseInstructorAi }
+    val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
+    val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
         get() = displayName.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 }

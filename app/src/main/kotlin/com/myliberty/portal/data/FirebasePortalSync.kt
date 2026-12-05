@@ -88,16 +88,16 @@ class FirebasePortalSync(
      * Pulls live data from Cloud Firestore scoped cleanly to the signed-in user's role & branch(es),
      * matching our hardened `firestore.rules`.
      */
-    suspend fun fetchLiveSnapshot(user: PortalUser, activeRole: UserRole): Result<CloudSnapshot> = runCatching {
+    suspend fun fetchLiveSnapshot(user: PortalUser): Result<CloudSnapshot> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Not signed in to Firebase.")
         val branchIds = user.assignments.map { it.branch.id }.distinct().ifEmpty { listOf(Branch.KOTA_GORONTALO.id) }
 
         // 1. Directory Users
         val users = runCatching {
             when {
-                activeRole.canViewAllBranches ->
+                user.canViewAllBranches ->
                     db.collection("users").limit(200).get().await().documents.map { parsePortalUser(it) }
-                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("users").whereArrayContainsAny("branchIds", branchIds.take(10)).limit(200).get().await()
                         .documents.map { parsePortalUser(it) }
                 else -> listOf(user)
@@ -106,7 +106,7 @@ class FirebasePortalSync(
 
         // 2. Timetables (province-wide for Executives & Instructor Leader; branch-scoped otherwise)
         val timetables = runCatching {
-            val snap = if (activeRole.hasProvinceWideAcademicScope) {
+            val snap = if (user.hasProvinceWideAcademicScope) {
                 db.collection("timetables").limit(200).get().await()
             } else {
                 db.collection("timetables").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
@@ -117,9 +117,9 @@ class FirebasePortalSync(
         // 3. Student Attendance
         val studentAttendance = runCatching {
             val snap = when {
-                activeRole.hasProvinceWideAcademicScope ->
+                user.hasProvinceWideAcademicScope ->
                     db.collection("attendanceRecords").limit(200).get().await()
-                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("attendanceRecords").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
                 user.linkedStudentIds.isNotEmpty() ->
                     db.collection("attendanceRecords").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(100).get().await()
@@ -133,9 +133,9 @@ class FirebasePortalSync(
         val staffTimeLogs = runCatching {
             if (!user.isEmployee) return@runCatching emptyList()
             val snap = when {
-                activeRole.canViewAllBranches ->
+                user.canViewAllBranches ->
                     db.collection("staffTimeLogs").limit(200).get().await()
-                activeRole.canEditOrReviewAttendance ->
+                user.canEditOrReviewAttendance ->
                     db.collection("staffTimeLogs").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
                 else ->
                     db.collection("staffTimeLogs").whereEqualTo("staffUid", uid).limit(100).get().await()
@@ -145,8 +145,8 @@ class FirebasePortalSync(
 
         // 5. Append-Only Audit Logs
         val auditLogs = runCatching {
-            if (!activeRole.canEditOrReviewAttendance) return@runCatching emptyList()
-            val snap = if (activeRole.canViewAllBranches) {
+            if (!user.canEditOrReviewAttendance) return@runCatching emptyList()
+            val snap = if (user.canViewAllBranches) {
                 db.collection("auditLogs").limit(100).get().await()
             } else {
                 db.collection("auditLogs").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
@@ -157,9 +157,9 @@ class FirebasePortalSync(
         // 6. Parent Digital Excuse Notes
         val excuseRequests = runCatching {
             val snap = when {
-                activeRole.canViewAllBranches ->
+                user.canViewAllBranches ->
                     db.collection("excuseRequests").limit(100).get().await()
-                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("excuseRequests").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
                 else ->
                     db.collection("excuseRequests").whereEqualTo("parentUid", uid).limit(50).get().await()

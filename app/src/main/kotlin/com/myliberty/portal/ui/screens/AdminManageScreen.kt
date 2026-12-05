@@ -69,9 +69,8 @@ fun AdminManageScreen(
     ) -> Unit,
     onRunCloudSetup: () -> Unit
 ) {
-    val activeAssignment = state.activeAssignment ?: return
-    val activeRole = activeAssignment.role
-    if (!activeRole.canManageDirectory) {
+    val user = state.currentUser ?: return
+    if (!user.canManageDirectory) {
         Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
             Text(
                 text = "Restricted Area",
@@ -87,7 +86,7 @@ fun AdminManageScreen(
         return
     }
 
-    val isOwner = activeRole == UserRole.OWNER
+    val isOwner = user.isOwner
     var selectedSection by remember { mutableIntStateOf(0) } // 0=People, 1=Guardians, 2=Timetables
 
     Column(
@@ -106,7 +105,7 @@ fun AdminManageScreen(
             text = if (isOwner) {
                 "Owner Access · Can manage all 6 Gorontalo branches & all roles"
             } else {
-                "Operational Admin Access · Scoped to ${activeAssignment.branch.displayName} (non-executive roles)"
+                "Operational Admin Access · Scoped to ${user.primaryBranch.displayName} (non-executive roles)"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
@@ -156,7 +155,7 @@ fun AdminManageScreen(
             0 -> ManagePeopleSection(
                 state = state,
                 isOwner = isOwner,
-                defaultBranch = activeAssignment.branch,
+                defaultBranch = user.primaryBranch,
                 onAddPerson = onAddPerson
             )
             1 -> ManageGuardiansSection(
@@ -165,7 +164,7 @@ fun AdminManageScreen(
             )
             2 -> ManageTimetablesSection(
                 isOwner = isOwner,
-                defaultBranch = activeAssignment.branch,
+                defaultBranch = user.primaryBranch,
                 onAddTimetable = onAddTimetable
             )
         }

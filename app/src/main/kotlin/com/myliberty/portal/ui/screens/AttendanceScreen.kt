@@ -46,7 +46,6 @@ fun AttendanceScreen(
     onReviewExcuseNote: (requestId: String, approve: Boolean) -> Unit
 ) {
     val user = state.currentUser ?: return
-    val activeRole = state.activeAssignment?.role ?: return
     val context = LocalContext.current
     var exportStatus by remember { mutableStateOf<String?>(null) }
 
@@ -58,13 +57,13 @@ fun AttendanceScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Attendance · ${activeRole.displayName}",
+            text = "Attendance · ${user.rolesSummary}",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
 
         // 1-Tap CSV Spreadsheet Export (for Operational, Academic, and Executive staff)
-        if (activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall) {
+        if (user.canEditOrReviewAttendance || user.canTakeClassRollCall) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -95,7 +94,7 @@ fun AttendanceScreen(
                         ) {
                             Text("Students CSV")
                         }
-                        if (activeRole.canEditOrReviewAttendance) {
+                        if (user.canEditOrReviewAttendance) {
                             OutlinedButton(
                                 onClick = {
                                     val csv = AttendanceCsvExporter.buildStaffTimecardsCsv(state.staffTimeLogs)
@@ -185,13 +184,13 @@ fun AttendanceScreen(
 
         // Digital Excuse Notes Queue (visible to Parents for their own notes, and Owner / Operational Admin for approvals)
         val visibleExcuses = when {
-            activeRole.canManageDirectory || activeRole.canEditOrReviewAttendance -> state.excuseRequests
+            user.canManageDirectory || user.canEditOrReviewAttendance -> state.excuseRequests
             user.linkedStudentIds.isNotEmpty() -> state.excuseRequests.filter { it.parentUid == user.uid }
             else -> emptyList()
         }
         if (visibleExcuses.isNotEmpty()) {
             Text(
-                text = if (activeRole.canManageDirectory) "Parent Excuse Notes (Approval Queue)" else "My Submitted Excuse Notes",
+                text = if (user.canManageDirectory) "Parent Excuse Notes (Approval Queue)" else "My Submitted Excuse Notes",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -223,7 +222,7 @@ fun AttendanceScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (activeRole.canManageDirectory && req.status == ExcuseStatus.PENDING) {
+                        if (user.canManageDirectory && req.status == ExcuseStatus.PENDING) {
                             if (req.parentUid == user.uid) {
                                 Text(
                                     text = "Self-approval blocked — another admin must review your own child's excuse.",
@@ -254,7 +253,7 @@ fun AttendanceScreen(
 
         // Section 1: Staff Timecards (shown for employees & ops/executives)
         if (user.isEmployee) {
-            val visibleLogs = if (activeRole.canEditOrReviewAttendance) {
+            val visibleLogs = if (user.canEditOrReviewAttendance) {
                 state.staffTimeLogs
             } else {
                 state.staffTimeLogs.filter { it.staffUid == user.uid }
@@ -262,7 +261,7 @@ fun AttendanceScreen(
 
             HorizontalDivider()
             Text(
-                text = if (activeRole.canEditOrReviewAttendance) {
+                text = if (user.canEditOrReviewAttendance) {
                     "Kota Gorontalo Staff Timecards"
                 } else {
                     "My Employee Timecard"
@@ -316,7 +315,7 @@ fun AttendanceScreen(
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.Bold
                                 )
-                                if (activeRole.canEditOrReviewAttendance) {
+                                if (user.canEditOrReviewAttendance) {
                                     if (log.staffUid == user.uid) {
                                         Text(
                                             text = "Self-approval blocked — another authorized admin must fix your timecard.",
@@ -345,7 +344,7 @@ fun AttendanceScreen(
 
         // Section 2: Student Attendance (for Students, Parents, Instructors, Ops, Executives)
         val visibleStudents = when {
-            activeRole.canTakeClassRollCall || activeRole.canEditOrReviewAttendance -> state.studentAttendance
+            user.canTakeClassRollCall || user.canEditOrReviewAttendance -> state.studentAttendance
             user.linkedStudentIds.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in user.linkedStudentIds }
             else -> state.studentAttendance.filter { it.studentUid == user.uid }
         }
@@ -353,7 +352,7 @@ fun AttendanceScreen(
         if (visibleStudents.isNotEmpty()) {
             HorizontalDivider()
             Text(
-                text = if (activeRole.canTakeClassRollCall) {
+                text = if (user.canTakeClassRollCall) {
                     "Student Attendance (Tap status chip for manual backup)"
                 } else {
                     "Student Attendance History"
@@ -385,7 +384,7 @@ fun AttendanceScreen(
                         }
                         AssistChip(
                             onClick = {
-                                if (activeRole.canTakeClassRollCall) {
+                                if (user.canTakeClassRollCall) {
                                     onCycleStudentStatus(rec.id, rec.status)
                                 }
                             },
@@ -397,7 +396,7 @@ fun AttendanceScreen(
         }
 
         // Section 3: Append-Only Audit Log (for Operational & Executive roles)
-        if (activeRole.canEditOrReviewAttendance) {
+        if (user.canEditOrReviewAttendance) {
             HorizontalDivider()
             Text(
                 text = "Change History (Append-Only Audit Log)",
