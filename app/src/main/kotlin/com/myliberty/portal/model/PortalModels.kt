@@ -202,3 +202,23 @@ data class AuditLogEntry(
     val detail: String,
     val reason: String
 )
+
+enum class ExcuseStatus(val label: String) {
+    PENDING("Pending"),
+    APPROVED("Approved"),
+    REJECTED("Rejected")
+}
+
+data class ExcuseRequest(
+    val id: String,
+    val studentUid: String,
+    val studentName: String,
+    val parentUid: String,
+    val parentName: String,
+    val branch: Branch,
+    val date: String,
+    val reason: String,
+    val status: ExcuseStatus = ExcuseStatus.PENDING,
+    val reviewedByName: String? = null,
+    val createdAtLabel: String
+)

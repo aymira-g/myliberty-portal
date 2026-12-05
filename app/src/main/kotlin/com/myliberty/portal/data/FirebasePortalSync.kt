@@ -15,6 +15,8 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.ExcuseRequest
+import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
@@ -29,7 +31,8 @@ data class CloudSnapshot(
     val timetables: List<TimetableEntry>,
     val studentAttendance: List<StudentAttendanceRecord>,
     val staffTimeLogs: List<StaffTimeLog>,
-    val auditLogs: List<AuditLogEntry>
+    val auditLogs: List<AuditLogEntry>,
+    val excuseRequests: List<ExcuseRequest> = emptyList()
 )
 
 /**
@@ -151,12 +154,26 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseAuditLog(it) }
         }.getOrDefault(emptyList())
 
+        // 6. Parent Digital Excuse Notes
+        val excuseRequests = runCatching {
+            val snap = when {
+                activeRole.canViewAllBranches ->
+                    db.collection("excuseRequests").limit(100).get().await()
+                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                    db.collection("excuseRequests").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
+                else ->
+                    db.collection("excuseRequests").whereEqualTo("parentUid", uid).limit(50).get().await()
+            }
+            snap.documents.mapNotNull { parseExcuseRequest(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
             studentAttendance = studentAttendance,
             staffTimeLogs = staffTimeLogs,
-            auditLogs = auditLogs
+            auditLogs = auditLogs,
+            excuseRequests = excuseRequests
         )
     }
 
@@ -345,6 +362,37 @@ class FirebasePortalSync(
         db.collection("timetables").document(entry.id).set(payload).await()
     }
 
+    suspend fun createExcuseRequest(req: ExcuseRequest): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val payload = hashMapOf(
+            "studentUid" to req.studentUid,
+            "studentName" to req.studentName,
+            "parentUid" to actorUid,
+            "parentName" to req.parentName,
+            "branchId" to req.branch.id,
+            "date" to req.date,
+            "reason" to req.reason,
+            "status" to ExcuseStatus.PENDING.name,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("excuseRequests").document(req.id).set(payload).await()
+    }
+
+    suspend fun reviewExcuseRequest(
+        requestId: String,
+        newStatus: ExcuseStatus,
+        reviewerName: String
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val updates = mapOf<String, Any>(
+            "status" to newStatus.name,
+            "reviewedByUid" to actorUid,
+            "reviewedByName" to reviewerName,
+            "reviewedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("excuseRequests").document(requestId).update(updates).await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id
@@ -443,6 +491,25 @@ class FirebasePortalSync(
             action = doc.getString("action") ?: return null,
             detail = doc.getString("detail") ?: "",
             reason = doc.getString("reason") ?: ""
+        )
+    }
+
+    private fun parseExcuseRequest(doc: DocumentSnapshot): ExcuseRequest? {
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val status = ExcuseStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ExcuseStatus.PENDING
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return ExcuseRequest(
+            id = doc.id,
+            studentUid = doc.getString("studentUid") ?: return null,
+            studentName = doc.getString("studentName") ?: "Student",
+            parentUid = doc.getString("parentUid") ?: return null,
+            parentName = doc.getString("parentName") ?: "Parent",
+            branch = branch,
+            date = doc.getString("date") ?: WitaClock.todayYmd(),
+            reason = doc.getString("reason") ?: "",
+            status = status,
+            reviewedByName = doc.getString("reviewedByName"),
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }
 }

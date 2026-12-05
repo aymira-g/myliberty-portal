@@ -125,7 +125,7 @@ if (-not (Test-Path (Join-Path $rulesTestDir "node_modules"))) {
 }
 $emuOutput = npx -y firebase-tools@latest emulators:exec --only firestore --project myliberty-portal-gtlo "node --test rules-tests/firestore.rules.test.mjs" 2>&1
 $emuOk = ($LASTEXITCODE -eq 0)
-Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (8 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 8 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
+Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (9 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 9 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
 
 Write-Host ""
 Write-Host "=========================================================" -ForegroundColor Cyan

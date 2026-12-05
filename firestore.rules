@@ -105,6 +105,22 @@ rules_version = '2';
 //   - reason: string (optional/nullable, 0..500 chars)
 //   - timestamp: timestamp (required, == request.time)
 //
+// Collection: excuseRequests
+// Document ID: requestId
+// Fields:
+//   - studentUid: string (required, 1..128 chars, immutable)
+//   - studentName: string (optional/nullable, 1..100 chars)
+//   - parentUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - parentName: string (optional/nullable, 1..100 chars)
+//   - branchId: string (required, 1..64 chars, immutable)
+//   - date: string (required, YYYY-MM-DD, immutable)
+//   - reason: string (required, 1..500 chars, immutable)
+//   - status: string (required, PENDING on create; APPROVED | REJECTED on update)
+//   - reviewedByUid: string (optional/nullable on create; == request.auth.uid on update, 1..128 chars)
+//   - reviewedByName: string (optional/nullable, 1..100 chars)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - reviewedAt: timestamp (optional/nullable on create; == request.time on update)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -495,6 +511,31 @@ service cloud.firestore {
              data.timestamp == request.time;
     }
 
+    function isValidExcuseRequest(data) {
+      return hasOnlyAllowedFields([
+               'studentUid', 'studentName', 'parentUid', 'parentName',
+               'branchId', 'date', 'reason', 'status',
+               'reviewedByUid', 'reviewedByName', 'createdAt', 'reviewedAt'
+             ]) &&
+             hasRequiredFields([
+               'studentUid', 'parentUid', 'branchId', 'date',
+               'reason', 'status', 'createdAt'
+             ]) &&
+             validStringLength(data.studentUid, 1, 128) &&
+             isValidOptionalString('studentName', 1, 100) &&
+             validStringLength(data.parentUid, 1, 128) &&
+             isValidOptionalString('parentName', 1, 100) &&
+             validStringLength(data.branchId, 1, 64) &&
+             isValidDateYmd(data.date) &&
+             validStringLength(data.reason, 1, 500) &&
+             data.status is string &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidOptionalString('reviewedByUid', 1, 128) &&
+             isValidOptionalString('reviewedByName', 1, 100) &&
+             data.createdAt is timestamp &&
+             isValidOptionalTimestamp('reviewedAt');
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -733,7 +774,45 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 9. Default Deny Catch-All
+    // 9. /excuseRequests/{requestId}
+    // ===============================================================
+    match /excuseRequests/{requestId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.parentUid == request.auth.uid ||
+                      isExecutive() ||
+                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+
+      allow create: if isAuthenticated() &&
+                       isValidExcuseRequest(request.resource.data) &&
+                       request.resource.data.parentUid == request.auth.uid &&
+                       isLinkedParentOf(request.resource.data.studentUid) &&
+                       request.resource.data.status == 'PENDING' &&
+                       request.resource.data.createdAt == request.time &&
+                       (!('reviewedByUid' in request.resource.data) ||
+                        request.resource.data.reviewedByUid == null) &&
+                       (!('reviewedByName' in request.resource.data) ||
+                        request.resource.data.reviewedByName == null) &&
+                       (!('reviewedAt' in request.resource.data) ||
+                        request.resource.data.reviewedAt == null);
+
+      // Maker-Checker: no directory manager may approve/reject their own excuse request.
+      allow update: if isDirectoryManager() &&
+                       isValidExcuseRequest(request.resource.data) &&
+                       areImmutableFieldsUnchanged([
+                         'studentUid', 'parentUid', 'branchId', 'date', 'reason', 'createdAt'
+                       ]) &&
+                       resource.data.parentUid != request.auth.uid &&
+                       request.resource.data.status in ['APPROVED', 'REJECTED'] &&
+                       request.resource.data.reviewedByUid == request.auth.uid &&
+                       request.resource.data.reviewedAt == request.time &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+
+      allow delete: if isOwnerRole();
+    }
+
+    // ===============================================================
+    // 10. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

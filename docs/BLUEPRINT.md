@@ -63,7 +63,9 @@ One person can hold **multiple roles** at the same time under a single login and
    - **Front Office Arrival vs. Classroom Attendance:** Clearly tracked as separate scopes (`BRANCH_ARRIVAL` vs. `CLASSROOM`).
    - **One Timecard Per Employee Per Day:** Uses deterministic daily ID `{staffUid}_{YYYY-MM-DD}` to prevent duplicate open shifts.
    - **Missing Clock-Out (Spark-Safe):** Any past day's Clock-In with no Clock-Out is automatically flagged as **"Incomplete — Missing Clock-Out"** when viewed (no paid midnight server jobs needed).
-   - **Maker-Checker (No Self-Approval):** Nobody — not even an Admin or Executive — can edit or approve their own missed Clock-Out. Another authorized admin must verify and fix it.
+   - **Maker-Checker (No Self-Approval):** Nobody — not even an Admin or Executive — can edit or approve their own missed Clock-Out or their own child's absence excuse note. Another authorized admin must verify and approve it.
+   - **Parent Digital Excuse Notes:** Only verified linked parents can submit absence/sick notes for their children (`/excuseRequests`), reviewed by `Owner` or branch `Operational Admin` with full Audit Log tracking.
+   - **CSV Spreadsheet Export:** Authorized staff can export Student Attendance and Staff Timecards to formula-safe `.csv` files directly on-device (\$0 cost) for Excel or Google Sheets.
 3. **Child Safety, Audit Trail & Retention:**
    - **Admin-Only Guardian Linking:** Parents can never self-link to a child; only `Owner` or `Operational Admin` can verify and link them.
    - **Approved Kiosk Devices:** Every Kiosk punch references an active `kioskDeviceId` bound to that branch and enforced in `firestore.rules`.

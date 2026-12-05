@@ -3,4 +3,7 @@
     <cache-path
         name="badges"
         path="badges/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

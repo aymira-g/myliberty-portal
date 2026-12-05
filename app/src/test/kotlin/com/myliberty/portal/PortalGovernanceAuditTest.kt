@@ -2,6 +2,7 @@ package com.myliberty.portal
 
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
+import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
@@ -173,5 +174,37 @@ class PortalGovernanceAuditTest {
         } finally {
             TimeZone.setDefault(originalTz)
         }
+    }
+
+    @Test
+    fun parentExcuseNotes_enforcesLinkedParentAndMakerCheckerNoSelfApproval() {
+        val repo = PortalRepository()
+        val rina = repo.demoUsers.first { it.uid == "usr_rina" } // Linked to stu_aisyah
+        val dedi = repo.demoUsers.first { it.uid == "usr_dedi" } // NOT linked to stu_aisyah
+
+        // Unlinked user cannot submit excuse note for Aisyah
+        assertTrue(repo.submitExcuseRequest(dedi, "stu_aisyah", "2026-12-05", "Test") == null)
+
+        // Linked parent CAN submit
+        val req = repo.submitExcuseRequest(rina, "stu_aisyah", "2026-12-05", "Dental checkup")
+        assertTrue(req != null)
+
+        // Self-approval by parent (Rina) MUST be blocked
+        assertFalse(repo.reviewExcuseRequest(req!!.id, true, "usr_rina", "Rina Suleman"))
+
+        // Independent Operational Admin (Siti) CAN approve and appends Audit Log
+        val auditBefore = repo.auditLogs.size
+        assertTrue(repo.reviewExcuseRequest(req.id, true, "usr_siti", "Siti Rahmawati"))
+        assertEquals(auditBefore + 1, repo.auditLogs.size)
+    }
+
+    @Test
+    fun csvExporter_escapesQuotesAndPreventsFormulaInjection() {
+        assertEquals("\"'=SUM(A1:A2)\"", AttendanceCsvExporter.escapeCsvCell("=SUM(A1:A2)"))
+        assertEquals("\"Rina, \"\"Lead\"\"\"", AttendanceCsvExporter.escapeCsvCell("Rina, \"Lead\""))
+        val repo = PortalRepository()
+        val studentCsv = AttendanceCsvExporter.buildStudentAttendanceCsv(repo.studentAttendance)
+        assertTrue(studentCsv.contains("\"Student Name\""))
+        assertTrue(studentCsv.contains("\"Nadia Yunus\""))
     }
 }

@@ -327,3 +327,70 @@ test('8. /auditLogs is strictly append-only (create allowed, update & delete alw
   await assertFails(updateDoc(logRef, { detail: 'Tampered' }));
   await assertFails(deleteDoc(logRef));
 });
+
+test('9. /excuseRequests enforces linked parent create + Maker-Checker no self-approval on review', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_parent_admin'), {
+      displayName: 'Parent Admin',
+      email: 'parent.admin@myliberty.sch.id',
+      roles: ['parent', 'operational_admin'],
+      branchIds: ['kota_gorontalo'],
+      linkedStudentIds: ['stu_aisyah'],
+      badgeToken: 'MLB-3P4A-5N6M',
+      badgeActive: true,
+    });
+  });
+
+  const parentDb = testEnv.authenticatedContext('uid_parent_admin').firestore();
+  const unlinkedDb = testEnv.authenticatedContext('uid_budi').firestore();
+  const otherAdminDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+
+  // Linked parent CAN submit PENDING excuse note
+  await assertSucceeds(
+    setDoc(doc(parentDb, 'excuseRequests', 'exc_1'), {
+      studentUid: 'stu_aisyah',
+      studentName: 'Aisyah Suleman',
+      parentUid: 'uid_parent_admin',
+      parentName: 'Parent Admin',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-05',
+      reason: 'Clinic visit',
+      status: 'PENDING',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Unlinked user CANNOT submit excuse note for Aisyah
+  await assertFails(
+    setDoc(doc(unlinkedDb, 'excuseRequests', 'exc_bad'), {
+      studentUid: 'stu_aisyah',
+      parentUid: 'uid_budi',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-05',
+      reason: 'Fake',
+      status: 'PENDING',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Parent who is also Operational Admin CANNOT self-approve own child's excuse (Maker-Checker)
+  await assertFails(
+    updateDoc(doc(parentDb, 'excuseRequests', 'exc_1'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_parent_admin',
+      reviewedByName: 'Parent Admin',
+      reviewedAt: serverTimestamp(),
+    }),
+  );
+
+  // Independent Kota Gorontalo Operational Admin CAN approve
+  await assertSucceeds(
+    updateDoc(doc(otherAdminDb, 'excuseRequests', 'exc_1'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_ops_kota',
+      reviewedByName: 'Siti Rahmawati',
+      reviewedAt: serverTimestamp(),
+    }),
+  );
+});

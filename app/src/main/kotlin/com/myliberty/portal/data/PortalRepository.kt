@@ -8,6 +8,8 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.ExcuseRequest
+import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.KioskScanOutcome
@@ -248,6 +250,21 @@ class PortalRepository {
         )
     )
 
+    val excuseRequests: MutableList<ExcuseRequest> = mutableListOf(
+        ExcuseRequest(
+            id = "exc_sample_1",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            parentUid = "usr_rina",
+            parentName = "Rina Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            date = today,
+            reason = "Clinic visit for mild fever (Kindergarten A)",
+            status = ExcuseStatus.PENDING,
+            createdAtLabel = "$today 07:30 WITA"
+        )
+    )
+
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
     }
@@ -276,6 +293,10 @@ class PortalRepository {
         if (snapshot.auditLogs.isNotEmpty()) {
             auditLogs.clear()
             auditLogs.addAll(snapshot.auditLogs)
+        }
+        if (snapshot.excuseRequests.isNotEmpty()) {
+            excuseRequests.clear()
+            excuseRequests.addAll(snapshot.excuseRequests)
         }
     }
 
@@ -587,6 +608,59 @@ class PortalRepository {
             reason = "Scheduled via In-App Admin Management"
         )
         return entry
+    }
+
+    /**
+     * Child safety rule: only a verified linked parent can submit an excuse note for a child.
+     */
+    fun submitExcuseRequest(
+        parent: PortalUser,
+        studentUid: String,
+        date: String,
+        reason: String
+    ): ExcuseRequest? {
+        if (studentUid !in parent.linkedStudentIds) return null
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) return null
+        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        val req = ExcuseRequest(
+            id = "exc_${UUID.randomUUID().toString().take(8)}",
+            studentUid = student.uid,
+            studentName = student.displayName,
+            parentUid = parent.uid,
+            parentName = parent.displayName,
+            branch = student.primaryBranch,
+            date = date.trim().ifBlank { today },
+            reason = cleanReason,
+            status = ExcuseStatus.PENDING,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        excuseRequests.add(0, req)
+        return req
+    }
+
+    /**
+     * Maker-Checker rule: blocks a parent from approving/rejecting their own child's excuse request.
+     */
+    fun reviewExcuseRequest(
+        requestId: String,
+        approve: Boolean,
+        actorUid: String,
+        actorName: String
+    ): Boolean {
+        val idx = excuseRequests.indexOfFirst { it.id == requestId }
+        if (idx < 0) return false
+        val old = excuseRequests[idx]
+        if (old.parentUid == actorUid) return false
+        val newStatus = if (approve) ExcuseStatus.APPROVED else ExcuseStatus.REJECTED
+        excuseRequests[idx] = old.copy(status = newStatus, reviewedByName = actorName)
+        appendAudit(
+            actorName = actorName,
+            action = "Excuse Note ${newStatus.label}",
+            detail = "${old.studentName} (${old.date}): ${old.reason}",
+            reason = "Maker-Checker parent excuse review"
+        )
+        return true
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {

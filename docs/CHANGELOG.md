@@ -63,3 +63,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Gate 7: Real Local Firestore Rules Emulator Tests (`rules-tests/`):**
   - Added `rules-tests/firestore.rules.test.mjs` running 8 real allow/deny assertions against `firestore.rules` on a free local Firebase Firestore Emulator (branch schema, strict Owner/Operational Admin directory authority, cross-branch isolation, province-wide Instructor Leader read, verified `kioskDeviceId` + daily timecard ID + server time, Maker-Checker no self-approval, immutable `recordedAt`, and strictly append-only `/auditLogs`).
   - Integrated into `scripts/run-audit.ps1` as **Gate 7** and synced `README.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.
+- **Parent Digital Excuse Notes + CSV Spreadsheet Export:**
+  - Added `ExcuseRequest` model, Parent excuse note submission (verified linked parents only), and Owner/Operational Admin approval queue with **Maker-Checker (no self-approval)** and Audit Log tracking in `AttendanceScreen.kt`, `PortalViewModel.kt`, `PortalRepository.kt`, `FirebasePortalSync.kt`, and `/excuseRequests` in `firestore.rules`.
+  - Added on-device formula-safe CSV exporter (`export/AttendanceCsvExporter.kt`) for Student Attendance and Staff Timecards shared via Android `FileProvider` (`res/xml/file_paths.xml`).
+  - Added unit tests in `PortalGovernanceAuditTest.kt` + Emulator Test #9 in `rules-tests/firestore.rules.test.mjs` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.

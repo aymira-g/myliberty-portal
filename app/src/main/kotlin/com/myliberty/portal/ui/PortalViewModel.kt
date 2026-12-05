@@ -14,6 +14,8 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.ExcuseRequest
+import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.PortalUser
@@ -60,7 +62,8 @@ data class PortalUiState(
     val timetable: List<TimetableEntry> = emptyList(),
     val studentAttendance: List<StudentAttendanceRecord> = emptyList(),
     val staffTimeLogs: List<StaffTimeLog> = emptyList(),
-    val auditLogs: List<AuditLogEntry> = emptyList()
+    val auditLogs: List<AuditLogEntry> = emptyList(),
+    val excuseRequests: List<ExcuseRequest> = emptyList()
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -79,7 +82,8 @@ class PortalViewModel(
             timetable = repository.timetableEntries,
             studentAttendance = repository.studentAttendance.toList(),
             staffTimeLogs = repository.staffTimeLogs.toList(),
-            auditLogs = repository.auditLogs.toList()
+            auditLogs = repository.auditLogs.toList(),
+            excuseRequests = repository.excuseRequests.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -654,6 +658,7 @@ class PortalViewModel(
                         studentAttendance = repository.studentAttendance.toList(),
                         staffTimeLogs = repository.staffTimeLogs.toList(),
                         auditLogs = repository.auditLogs.toList(),
+                        excuseRequests = repository.excuseRequests.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -695,6 +700,82 @@ class PortalViewModel(
                 )
             }
             if (result.isSuccess) refreshFromFirebase()
+        }
+    }
+
+    fun submitExcuseNote(studentUid: String, date: String, reason: String) {
+        val state = _uiState.value
+        val parent = state.currentUser ?: return
+        val created = repository.submitExcuseRequest(parent, studentUid, date, reason)
+        if (created == null) {
+            _uiState.update { it.copy(bannerMessage = "Please select a linked child and enter a reason.") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                excuseRequests = repository.excuseRequests.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Sending excuse note for ${created.studentName} to Firebase..."
+                } else {
+                    "Excuse note submitted for ${created.studentName} (Pilot Preview)"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.createExcuseRequest(created)
+                _uiState.update {
+                    if (res.isFailure) {
+                        it.copy(bannerMessage = "Cloud save failed (Excuse Note): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    } else {
+                        it.copy(bannerMessage = "Excuse note saved to Firebase for Admin review")
+                    }
+                }
+            }
+        }
+    }
+
+    fun reviewExcuseNote(requestId: String, approve: Boolean) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!activeRole.canManageDirectory) return
+        val reviewerLabel = "${user.displayName} (${activeRole.displayName})"
+        val ok = repository.reviewExcuseRequest(requestId, approve, user.uid, reviewerLabel)
+        if (!ok) {
+            _uiState.update {
+                it.copy(bannerMessage = "Self-approval blocked: another admin must review your own child's excuse note.")
+            }
+            return
+        }
+        val newStatus = if (approve) ExcuseStatus.APPROVED else ExcuseStatus.REJECTED
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                excuseRequests = repository.excuseRequests.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving ${newStatus.label} decision to Firebase..."
+                } else {
+                    "Excuse note ${newStatus.label} & logged in Audit History"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val revRes = firebaseSync.reviewExcuseRequest(requestId, newStatus, reviewerLabel)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                if (revRes.isFailure || auditRes.isFailure) {
+                    val err = revRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Excuse Review): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Excuse note ${newStatus.label} saved to Firebase & Audit Log")
+                    }
+                }
+            }
         }
     }
 }

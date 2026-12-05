@@ -193,7 +193,9 @@ fun PortalApp(
                     PortalTab.ATTENDANCE -> AttendanceScreen(
                         state = state,
                         onCycleStudentStatus = viewModel::cycleStudentAttendance,
-                        onResolveMissingClockOut = viewModel::resolveMissingClockOut
+                        onResolveMissingClockOut = viewModel::resolveMissingClockOut,
+                        onSubmitExcuseNote = viewModel::submitExcuseNote,
+                        onReviewExcuseNote = viewModel::reviewExcuseNote
                     )
                     PortalTab.MANAGE -> AdminManageScreen(
                         state = state,
