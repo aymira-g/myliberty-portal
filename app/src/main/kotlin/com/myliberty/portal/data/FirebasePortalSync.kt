@@ -12,6 +12,7 @@ import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import kotlinx.coroutines.tasks.await
 
@@ -131,5 +132,56 @@ class FirebasePortalSync(
             "timestamp" to FieldValue.serverTimestamp()
         )
         db.collection("auditLogs").document(entry.id).set(payload).await()
+    }
+
+    suspend fun syncUserProfile(user: PortalUser): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        val payload = hashMapOf<String, Any?>(
+            "displayName" to user.displayName,
+            "email" to user.email,
+            "badgeToken" to user.badgeToken,
+            "badgeActive" to user.badgeActive,
+            "roles" to user.assignments.map { it.role.id }.distinct(),
+            "branchIds" to user.assignments.map { it.branch.id }.distinct(),
+            "linkedStudentIds" to user.linkedStudentIds,
+            "studentDivision" to user.studentDivision?.id,
+            "ageGroup" to user.ageGroup?.id,
+            "academicLevel" to user.academicLevel?.id
+        )
+        db.collection("users").document(user.uid).set(payload).await()
+    }
+
+    suspend fun syncGuardianLink(
+        parentUid: String,
+        studentUid: String,
+        branchId: String
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val docId = "${parentUid}_${studentUid}"
+        val payload = hashMapOf(
+            "parentUid" to parentUid,
+            "studentUid" to studentUid,
+            "branchId" to branchId,
+            "verifiedByUid" to actorUid,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("guardianLinks").document(docId).set(payload).await()
+    }
+
+    suspend fun syncTimetableEntry(entry: TimetableEntry): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        val payload = hashMapOf<String, Any?>(
+            "branchId" to entry.branch.id,
+            "divisionId" to entry.division.id,
+            "className" to entry.className,
+            "room" to entry.room,
+            "instructorName" to entry.instructorName,
+            "dayOfWeek" to entry.dayOfWeek,
+            "startTime" to entry.startTime,
+            "endTime" to entry.endTime,
+            "ageGroup" to entry.ageGroup?.id,
+            "academicLevel" to entry.academicLevel?.id
+        )
+        db.collection("timetables").document(entry.id).set(payload).await()
     }
 }

@@ -68,6 +68,10 @@ enum class UserRole(
 
     val canEditOrReviewAttendance: Boolean
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
+
+    /** Strictly restricted to Owner and Operational Admin per MyLiberty policy. */
+    val canManageDirectory: Boolean
+        get() = this in setOf(OWNER, OPERATIONAL_ADMIN)
 }
 
 data class RoleAssignment(

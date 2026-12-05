@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.myliberty.portal.auth.GoogleSignInHelper
 import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.PortalRepository
+import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.PortalUser
@@ -17,6 +20,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.UserRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +31,8 @@ enum class PortalTab(val label: String) {
     HOME("Home"),
     TIMETABLE("Timetable"),
     ID_KIOSK("ID / Kiosk"),
-    ATTENDANCE("Attendance")
+    ATTENDANCE("Attendance"),
+    MANAGE("Manage")
 }
 
 data class PortalUiState(
@@ -175,7 +180,15 @@ class PortalViewModel(
     }
 
     fun selectRoleAssignment(index: Int) {
-        _uiState.update { it.copy(activeAssignmentIndex = index, bannerMessage = null) }
+        _uiState.update { state ->
+            val newRole = state.currentUser?.assignments?.getOrNull(index)?.role
+            val nextTab = if (state.selectedTab == PortalTab.MANAGE && newRole?.canManageDirectory != true) {
+                PortalTab.HOME
+            } else {
+                state.selectedTab
+            }
+            state.copy(activeAssignmentIndex = index, selectedTab = nextTab, bannerMessage = null)
+        }
     }
 
     fun selectTab(tab: PortalTab) {
@@ -298,6 +311,118 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+            }
+        }
+    }
+
+    fun addPerson(
+        displayName: String,
+        email: String,
+        roles: List<UserRole>,
+        branch: Branch,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) {
+        val state = _uiState.value
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!activeRole.canManageDirectory) return
+        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val created = repository.addPerson(
+            displayName = displayName,
+            email = email,
+            roles = roles,
+            branch = branch,
+            studentDivision = studentDivision,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorName = "$actor (${activeRole.displayName})"
+        )
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Added ${created.displayName} · Badge QR: ${created.badgeToken}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                firebaseSync.syncUserProfile(created)
+                latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) }
+            }
+        }
+    }
+
+    fun linkGuardian(parentUid: String, studentUid: String) {
+        val state = _uiState.value
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!activeRole.canManageDirectory) return
+        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val linked = repository.linkGuardianToStudent(
+            parentUid = parentUid,
+            studentUid = studentUid,
+            actorName = "$actor (${activeRole.displayName})"
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val branchId = linked.second.primaryBranch.id
+        _uiState.update {
+            it.copy(
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Linked ${linked.first.displayName} → ${linked.second.displayName}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                firebaseSync.syncUserProfile(linked.first)
+                firebaseSync.syncGuardianLink(linked.first.uid, linked.second.uid, branchId)
+                latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) }
+            }
+        }
+    }
+
+    fun addTimetableEntry(
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) {
+        val state = _uiState.value
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!activeRole.canManageDirectory) return
+        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        val entry = repository.addTimetableEntry(
+            branch = branch,
+            division = division,
+            className = className,
+            room = room,
+            instructorName = instructorName,
+            dayOfWeek = dayOfWeek,
+            startTime = startTime,
+            endTime = endTime,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorName = "$actor (${activeRole.displayName})"
+        )
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Added '${entry.className}' to ${entry.dayOfWeek} Timetable"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                firebaseSync.syncTimetableEntry(entry)
+                latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) }
             }
         }
     }

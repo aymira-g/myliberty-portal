@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.myliberty.portal.ui.screens.AdminManageScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
 import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
@@ -89,13 +91,20 @@ fun PortalApp(
         },
         bottomBar = {
             if (!state.isKioskModeActive) {
+                val canManage = state.activeAssignment?.role?.canManageDirectory == true
+                val visibleTabs = if (canManage) {
+                    PortalTab.entries
+                } else {
+                    PortalTab.entries.filter { it != PortalTab.MANAGE }
+                }
                 NavigationBar {
-                    PortalTab.entries.forEach { tab ->
+                    visibleTabs.forEach { tab ->
                         val icon = when (tab) {
                             PortalTab.HOME -> Icons.Filled.Home
                             PortalTab.TIMETABLE -> Icons.Filled.CalendarMonth
                             PortalTab.ID_KIOSK -> Icons.Filled.Badge
                             PortalTab.ATTENDANCE -> Icons.Filled.CheckCircle
+                            PortalTab.MANAGE -> Icons.Filled.AdminPanelSettings
                         }
                         NavigationBarItem(
                             selected = state.selectedTab == tab,
@@ -153,6 +162,12 @@ fun PortalApp(
                     state = state,
                     onCycleStudentStatus = viewModel::cycleStudentAttendance,
                     onResolveMissingClockOut = viewModel::resolveMissingClockOut
+                )
+                PortalTab.MANAGE -> AdminManageScreen(
+                    state = state,
+                    onAddPerson = viewModel::addPerson,
+                    onLinkGuardian = viewModel::linkGuardian,
+                    onAddTimetable = viewModel::addTimetableEntry
                 )
             }
         }

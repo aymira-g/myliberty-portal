@@ -46,6 +46,15 @@ class PortalRepository {
             linkedStudentIds = listOf("stu_aisyah")
         ),
         PortalUser(
+            uid = "usr_siti",
+            displayName = "Siti Rahmawati",
+            email = "siti.admin@myliberty.sch.id",
+            badgeToken = "MLB-5C8D-1F4P",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.OPERATIONAL_ADMIN, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
             uid = "usr_dedi",
             displayName = "Dedi Hamzah",
             email = "dedi.fo@myliberty.sch.id",
@@ -98,7 +107,7 @@ class PortalRepository {
         )
     )
 
-    val timetableEntries: List<TimetableEntry> = listOf(
+    val timetableEntries: MutableList<TimetableEntry> = mutableListOf(
         TimetableEntry(
             id = "tt_1",
             branch = Branch.KOTA_GORONTALO,
@@ -422,6 +431,104 @@ class PortalRepository {
             reason = "Lost or replaced physical ID badge"
         )
         return newToken
+    }
+
+    fun addPerson(
+        displayName: String,
+        email: String,
+        roles: List<com.myliberty.portal.model.UserRole>,
+        branch: Branch,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        actorName: String
+    ): PortalUser {
+        val cleanId = "usr_${UUID.randomUUID().toString().take(8)}"
+        val randomCode = UUID.randomUUID().toString().replace("-", "").uppercase().take(8)
+        val badgeToken = "MLB-${randomCode.substring(0, 4)}-${randomCode.substring(4, 8)}"
+        val isStudent = com.myliberty.portal.model.UserRole.STUDENT in roles
+        val newUser = PortalUser(
+            uid = cleanId,
+            displayName = displayName.trim(),
+            email = email.trim(),
+            badgeToken = badgeToken,
+            badgeActive = true,
+            assignments = roles.map { role ->
+                RoleAssignment(
+                    role = role,
+                    branch = branch,
+                    division = if (isStudent) studentDivision else null
+                )
+            },
+            studentDivision = if (isStudent) studentDivision else null,
+            ageGroup = if (isStudent) ageGroup else null,
+            academicLevel = if (isStudent && studentDivision?.hasAcademicLevels == true) academicLevel else null
+        )
+        demoUsers.add(0, newUser)
+        appendAudit(
+            actorName = actorName,
+            action = "User Profile Created",
+            detail = "${newUser.displayName} (${roles.joinToString(", ") { it.displayName }}) · ${branch.displayName} · Badge $badgeToken",
+            reason = "Added via In-App Admin Management"
+        )
+        return newUser
+    }
+
+    fun linkGuardianToStudent(
+        parentUid: String,
+        studentUid: String,
+        actorName: String
+    ): Pair<PortalUser, PortalUser>? {
+        val parentIdx = demoUsers.indexOfFirst { it.uid == parentUid }
+        val student = demoUsers.firstOrNull { it.uid == studentUid }
+        if (parentIdx < 0 || student == null) return null
+        val oldParent = demoUsers[parentIdx]
+        val updatedLinks = (oldParent.linkedStudentIds + studentUid).distinct()
+        val updatedParent = oldParent.copy(linkedStudentIds = updatedLinks)
+        demoUsers[parentIdx] = updatedParent
+        appendAudit(
+            actorName = actorName,
+            action = "Guardian Link Verified",
+            detail = "Linked Parent ${updatedParent.displayName} -> Student ${student.displayName}",
+            reason = "Verified by Owner / Operational Admin"
+        )
+        return updatedParent to student
+    }
+
+    fun addTimetableEntry(
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        actorName: String
+    ): TimetableEntry {
+        val entry = TimetableEntry(
+            id = "tt_${UUID.randomUUID().toString().take(8)}",
+            branch = branch,
+            division = division,
+            className = className.trim(),
+            room = room.trim(),
+            instructorName = instructorName.trim(),
+            dayOfWeek = dayOfWeek,
+            startTime = startTime.trim(),
+            endTime = endTime.trim(),
+            ageGroup = ageGroup,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null
+        )
+        timetableEntries.add(0, entry)
+        appendAudit(
+            actorName = actorName,
+            action = "Timetable Class Added",
+            detail = "${entry.className} (${entry.dayOfWeek} ${entry.startTime}-${entry.endTime}, ${entry.room}) · ${branch.displayName}",
+            reason = "Scheduled via In-App Admin Management"
+        )
+        return entry
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {

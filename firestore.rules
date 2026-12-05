@@ -176,6 +176,18 @@ service cloud.firestore {
       return hasAnyRole(executiveRoles());
     }
 
+    function isOwnerRole() {
+      return hasAnyRole(['owner']);
+    }
+
+    function isStrictOperationalAdmin() {
+      return hasAnyRole(['operational_admin']);
+    }
+
+    function isDirectoryManager() {
+      return hasAnyRole(['owner', 'operational_admin']);
+    }
+
     function isOperationalAdmin() {
       return hasAnyRole(operationalAdminRoles());
     }
@@ -202,6 +214,15 @@ service cloud.firestore {
              currentUser().branchIds is list &&
              targetBranchIds is list &&
              targetBranchIds.hasAny(currentUser().branchIds);
+    }
+
+    function hasBranchesSubsetOfCurrentUser(targetBranchIds) {
+      return currentUserExists() &&
+             'branchIds' in currentUser() &&
+             currentUser().branchIds is list &&
+             targetBranchIds is list &&
+             targetBranchIds.size() >= 1 &&
+             targetBranchIds.hasOnly(currentUser().branchIds);
     }
 
     function isLinkedParentOf(studentUid) {
@@ -460,37 +481,47 @@ service cloud.firestore {
                      isExecutive() ||
                      (isBranchStaff() && sharesBranchWith(resource.data.branchIds));
 
-      // Only executives can provision or delete user profiles
-      allow create: if isExecutive() &&
-                       isValidUser(request.resource.data) &&
-                       uidUnchanged();
+      // Directory managers only: owner (any valid user) or operational_admin
+      // (non-executive roles only, branchIds must be a subset of their own branchIds)
+      allow create: if isValidUser(request.resource.data) &&
+                       uidUnchanged() &&
+                       isDirectoryManager() &&
+                       (
+                         isOwnerRole() ||
+                         (isStrictOperationalAdmin() &&
+                          !hasExecutiveRole(request.resource.data.roles) &&
+                          hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))
+                       );
 
       allow update: if isValidUser(request.resource.data) &&
                        uidNotModified() &&
                        (
-                         // Executives can update any user profile
-                         isExecutive() ||
+                         // Owner can update any valid user profile
+                         isOwnerRole() ||
                          // Operational admins can update non-executive users in their branch,
-                         // cannot grant executive roles, cannot escalate their own roles/branches,
-                         // and cannot add branches outside their own assignment
-                         (isOperationalAdmin() &&
+                         // cannot grant executive roles, cannot modify their own roles/branchIds,
+                         // and cannot assign branches outside their own assignment
+                         (isDirectoryManager() &&
+                          isStrictOperationalAdmin() &&
                           !hasExecutiveRole(resource.data.roles) &&
                           !hasExecutiveRole(request.resource.data.roles) &&
                           sharesBranchWith(resource.data.branchIds) &&
                           (uid != request.auth.uid ||
                            areImmutableFieldsUnchanged(['roles', 'branchIds'])) &&
                           (areImmutableFieldsUnchanged(['branchIds']) ||
-                           request.resource.data.branchIds.hasOnly(currentUser().branchIds))) ||
+                           hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))) ||
                          // Regular users can only update their own displayName;
-                         // roles, branchIds, badgeToken, badgeActive, linkedStudentIds are locked
+                         // all privileged fields remain immutable
                          (isOwner(uid) &&
                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']) &&
                           areImmutableFieldsUnchanged([
-                            'roles', 'branchIds', 'badgeToken', 'badgeActive', 'linkedStudentIds', 'email'
+                            'roles', 'branchIds', 'badgeToken', 'badgeActive',
+                            'linkedStudentIds', 'email', 'studentDivision', 'ageGroup', 'academicLevel'
                           ]))
                        );
 
-      allow delete: if isExecutive();
+      // Only owner can delete user profiles
+      allow delete: if isOwnerRole();
     }
 
     // ===============================================================
@@ -505,20 +536,23 @@ service cloud.firestore {
       allow create: if isValidGuardianLink(request.resource.data) &&
                        request.resource.data.verifiedByUid == request.auth.uid &&
                        request.resource.data.createdAt == request.time &&
-                       (isExecutive() ||
-                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+                       isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
 
       allow update: if isValidGuardianLink(request.resource.data) &&
                        areImmutableFieldsUnchanged(['parentUid', 'studentUid', 'createdAt']) &&
                        (request.resource.data.verifiedByUid == request.auth.uid ||
                         areImmutableFieldsUnchanged(['verifiedByUid'])) &&
-                       (isExecutive() ||
-                        (isOperationalAdmin() &&
+                       isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() &&
                          isAssignedToBranch(resource.data.branchId) &&
                          isAssignedToBranch(request.resource.data.branchId)));
 
-      allow delete: if isExecutive() ||
-                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+      allow delete: if isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
     }
 
     // ===============================================================
@@ -528,17 +562,20 @@ service cloud.firestore {
       allow read: if isExecutive() || isAssignedToBranch(resource.data.branchId);
 
       allow create: if isValidTimetableEntry(request.resource.data) &&
-                       (isExecutive() ||
-                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+                       isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
 
       allow update: if isValidTimetableEntry(request.resource.data) &&
-                       (isExecutive() ||
-                        (isOperationalAdmin() &&
+                       isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() &&
                          isAssignedToBranch(resource.data.branchId) &&
                          isAssignedToBranch(request.resource.data.branchId)));
 
-      allow delete: if isExecutive() ||
-                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+      allow delete: if isDirectoryManager() &&
+                       (isOwnerRole() ||
+                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
     }
 
     // ===============================================================
