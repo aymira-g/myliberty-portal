@@ -1,0 +1,441 @@
+package com.myliberty.portal.data
+
+import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.AttendanceStatus
+import com.myliberty.portal.model.AuditLogEntry
+import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.KioskScanConfirmation
+import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.TimetableEntry
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/**
+ * Pilot repository for MyLiberty Portal (Kota Gorontalo V1).
+ * Designed with the exact same data shapes as Cloud Firestore so connecting
+ * a free Firebase Spark project later is a clean drop-in swap.
+ */
+class PortalRepository {
+
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val lastScanMillisByToken = mutableMapOf<String, Long>()
+
+    private val today: String get() = LocalDate.now().toString()
+    private val yesterday: String get() = LocalDate.now().minusDays(1).toString()
+
+    val demoUsers: MutableList<PortalUser> = mutableListOf(
+        PortalUser(
+            uid = "usr_rina",
+            displayName = "Rina Suleman",
+            email = "rina@myliberty.sch.id",
+            badgeToken = "MLB-7K9P-2X4Q",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.INSTRUCTOR, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE),
+                RoleAssignment(com.myliberty.portal.model.UserRole.OPERATIONAL_LEADER, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE),
+                RoleAssignment(com.myliberty.portal.model.UserRole.PARENT, Branch.KOTA_GORONTALO, Division.KIDS_DIVISION)
+            ),
+            linkedStudentIds = listOf("stu_aisyah")
+        ),
+        PortalUser(
+            uid = "usr_dedi",
+            displayName = "Dedi Hamzah",
+            email = "dedi.fo@myliberty.sch.id",
+            badgeToken = "MLB-4M8R-9N1C",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.FRONT_OFFICE, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "usr_hendra",
+            displayName = "Hendra Podungge",
+            email = "owner@myliberty.sch.id",
+            badgeToken = "MLB-1A2Z-8W5E",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.OWNER, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "usr_budi",
+            displayName = "Budianto Latif",
+            email = "budi@myliberty.sch.id",
+            badgeToken = "MLB-6T3V-5B2H",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.JANITOR, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "stu_nadia",
+            displayName = "Nadia Yunus",
+            email = "nadia.student@myliberty.sch.id",
+            badgeToken = "MLB-9Q4L-3D7K",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE)
+            ),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        ),
+        PortalUser(
+            uid = "stu_aisyah",
+            displayName = "Aisyah Suleman",
+            email = "aisyah.kids@myliberty.sch.id",
+            badgeToken = "MLB-2P6X-4J9M",
+            assignments = listOf(
+                RoleAssignment(com.myliberty.portal.model.UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.KIDS_DIVISION)
+            ),
+            studentDivision = Division.KIDS_DIVISION,
+            ageGroup = AgeGroup.KINDERGARTEN_A,
+            academicLevel = null
+        )
+    )
+
+    val timetableEntries: List<TimetableEntry> = listOf(
+        TimetableEntry(
+            id = "tt_1",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.KIDS_DIVISION,
+            className = "Kindergarten A — Morning Circle",
+            room = "Kids Room 1",
+            instructorName = "Ms. Siti Rahim",
+            dayOfWeek = "Mon",
+            startTime = "08:00",
+            endTime = "10:30",
+            ageGroup = AgeGroup.KINDERGARTEN_A
+        ),
+        TimetableEntry(
+            id = "tt_2",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Master (Sophomore)",
+            room = "Room 201",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Mon",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        ),
+        TimetableEntry(
+            id = "tt_3",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.TOEFL,
+            className = "TOEFL Preparation — Grand Master",
+            room = "Lab B",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Tue",
+            startTime = "16:00",
+            endTime = "17:30",
+            ageGroup = AgeGroup.GENERAL,
+            academicLevel = AcademicLevel.GRAND_MASTER
+        ),
+        TimetableEntry(
+            id = "tt_4",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Warrior (Freshman)",
+            room = "Room 104",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Wed",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR
+        ),
+        TimetableEntry(
+            id = "tt_5",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.PROFESSIONAL_SCHOOL,
+            className = "Business Communication",
+            room = "Hall 2",
+            instructorName = "Mr. Fajar Noho",
+            dayOfWeek = "Thu",
+            startTime = "18:30",
+            endTime = "20:00",
+            ageGroup = AgeGroup.GENERAL
+        ),
+        TimetableEntry(
+            id = "tt_6",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Master Speaking Club",
+            room = "Room 201",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Fri",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        )
+    )
+
+    val studentAttendance: MutableList<StudentAttendanceRecord> = mutableListOf(
+        StudentAttendanceRecord(
+            id = "att_1",
+            studentUid = "stu_nadia",
+            studentName = "Nadia Yunus",
+            branch = Branch.KOTA_GORONTALO,
+            className = "English Course — Master (Sophomore)",
+            date = today,
+            timeLabel = "13:52 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            recordedBy = "Kota Gorontalo Front Office Kiosk"
+        ),
+        StudentAttendanceRecord(
+            id = "att_2",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            className = "Kindergarten A — Morning Circle",
+            date = today,
+            timeLabel = "07:54 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.CLASSROOM,
+            recordedBy = "Kota Gorontalo Kids Kiosk"
+        )
+    )
+
+    val staffTimeLogs: MutableList<StaffTimeLog> = mutableListOf(
+        StaffTimeLog(
+            id = "log_today_rina",
+            staffUid = "usr_rina",
+            staffName = "Rina Suleman",
+            roleLabel = "Instructor · Operational Leader",
+            branch = Branch.KOTA_GORONTALO,
+            date = today,
+            clockInTime = "07:48 WITA",
+            clockOutTime = null
+        ),
+        StaffTimeLog(
+            id = "log_yesterday_budi",
+            staffUid = "usr_budi",
+            staffName = "Budianto Latif",
+            roleLabel = "Janitor",
+            branch = Branch.KOTA_GORONTALO,
+            date = yesterday,
+            clockInTime = "06:30 WITA",
+            clockOutTime = null,
+            note = "Forgot to scan out at end of shift"
+        )
+    )
+
+    val auditLogs: MutableList<AuditLogEntry> = mutableListOf(
+        AuditLogEntry(
+            id = "aud_1",
+            timestampLabel = "$today 07:40 WITA",
+            actorName = "Dedi Hamzah (Front Office)",
+            action = "Guardian Link Verified",
+            detail = "Linked Parent Rina Suleman -> Student Aisyah Suleman (Kindergarten A)",
+            reason = "Verified family ID at Kota Gorontalo Front Office"
+        )
+    )
+
+    fun findUserByEmail(email: String): PortalUser? {
+        return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
+    }
+
+    fun scanBadgeAtKiosk(
+        badgeToken: String,
+        kioskBranch: Branch,
+        punchMode: KioskPunchMode,
+        scope: CheckInScope,
+        nowMillis: Long = System.currentTimeMillis()
+    ): KioskScanConfirmation {
+        val cleanToken = badgeToken.trim().uppercase()
+        val nowTimeLabel = "${LocalTime.now().format(timeFormatter)} WITA"
+
+        val user = demoUsers.firstOrNull { it.badgeToken.equals(cleanToken, ignoreCase = true) }
+            ?: return KioskScanConfirmation(
+                success = false,
+                title = "Badge Not Recognized",
+                subtitle = "No active MyLiberty profile matches '$cleanToken'.",
+                personName = "Unknown Badge",
+                personInitials = "?",
+                roleOrDivision = "Ask Front Office",
+                timestampLabel = nowTimeLabel
+            )
+
+        if (!user.badgeActive) {
+            return KioskScanConfirmation(
+                success = false,
+                title = "Revoked Badge",
+                subtitle = "This badge was disabled. Please use the newly reissued badge.",
+                personName = user.displayName,
+                personInitials = user.initials,
+                roleOrDivision = "Badge Disabled",
+                timestampLabel = nowTimeLabel
+            )
+        }
+
+        // 2-minute accidental double-scan protection
+        val lastScan = lastScanMillisByToken[cleanToken]
+        if (lastScan != null && (nowMillis - lastScan) < 120_000L) {
+            return KioskScanConfirmation(
+                success = true,
+                title = "Already Recorded",
+                subtitle = "Duplicate scan within 2 minutes was safely ignored.",
+                personName = user.displayName,
+                personInitials = user.initials,
+                roleOrDivision = user.assignments.first().role.displayName,
+                timestampLabel = nowTimeLabel,
+                isDuplicateIgnored = true
+            )
+        }
+        lastScanMillisByToken[cleanToken] = nowMillis
+
+        if (user.isEmployee) {
+            val existingToday = staffTimeLogs.indexOfFirst { it.staffUid == user.uid && it.date == today }
+            if (punchMode == KioskPunchMode.CLOCK_IN) {
+                if (existingToday >= 0) {
+                    val cur = staffTimeLogs[existingToday]
+                    staffTimeLogs[existingToday] = cur.copy(clockInTime = nowTimeLabel)
+                } else {
+                    staffTimeLogs.add(
+                        0,
+                        StaffTimeLog(
+                            id = "log_${UUID.randomUUID()}",
+                            staffUid = user.uid,
+                            staffName = user.displayName,
+                            roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
+                            branch = kioskBranch,
+                            date = today,
+                            clockInTime = nowTimeLabel,
+                            clockOutTime = null
+                        )
+                    )
+                }
+            } else {
+                if (existingToday >= 0) {
+                    val cur = staffTimeLogs[existingToday]
+                    staffTimeLogs[existingToday] = cur.copy(clockOutTime = nowTimeLabel)
+                } else {
+                    staffTimeLogs.add(
+                        0,
+                        StaffTimeLog(
+                            id = "log_${UUID.randomUUID()}",
+                            staffUid = user.uid,
+                            staffName = user.displayName,
+                            roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
+                            branch = kioskBranch,
+                            date = today,
+                            clockInTime = "Missing",
+                            clockOutTime = nowTimeLabel,
+                            note = "Clocked out without prior Clock-In"
+                        )
+                    )
+                }
+            }
+
+            return KioskScanConfirmation(
+                success = true,
+                title = "Employee ${punchMode.label} Recorded",
+                subtitle = "${kioskBranch.displayName} Kiosk · Visual check for Front Office",
+                personName = user.displayName,
+                personInitials = user.initials,
+                roleOrDivision = user.assignments.joinToString(" · ") { it.role.displayName },
+                timestampLabel = nowTimeLabel
+            )
+        } else {
+            val divisionLabel = buildString {
+                append(user.studentDivision?.displayName ?: "Student")
+                user.ageGroup?.let { append(" · ${it.displayName}") }
+                user.academicLevel?.let { append(" · ${it.displayName}") }
+            }
+            studentAttendance.add(
+                0,
+                StudentAttendanceRecord(
+                    id = "att_${UUID.randomUUID()}",
+                    studentUid = user.uid,
+                    studentName = user.displayName,
+                    branch = kioskBranch,
+                    className = user.studentDivision?.displayName ?: "Scheduled Class",
+                    date = today,
+                    timeLabel = nowTimeLabel,
+                    status = AttendanceStatus.PRESENT,
+                    scope = scope,
+                    recordedBy = "${kioskBranch.displayName} Kiosk (${scope.label})"
+                )
+            )
+            return KioskScanConfirmation(
+                success = true,
+                title = "Student ${scope.label}",
+                subtitle = "Marked Present · Visual check for Front Office",
+                personName = user.displayName,
+                personInitials = user.initials,
+                roleOrDivision = divisionLabel,
+                timestampLabel = nowTimeLabel
+            )
+        }
+    }
+
+    fun updateStudentStatus(recordId: String, newStatus: AttendanceStatus, actorName: String) {
+        val idx = studentAttendance.indexOfFirst { it.id == recordId }
+        if (idx >= 0) {
+            val old = studentAttendance[idx]
+            studentAttendance[idx] = old.copy(status = newStatus)
+            appendAudit(
+                actorName = actorName,
+                action = "Attendance Status Updated",
+                detail = "${old.studentName} (${old.className}): ${old.status.label} -> ${newStatus.label}",
+                reason = "Manual roll call / review update"
+            )
+        }
+    }
+
+    fun resolveMissingClockOut(logId: String, resolvedClockOutTime: String, actorName: String) {
+        val idx = staffTimeLogs.indexOfFirst { it.id == logId }
+        if (idx >= 0) {
+            val old = staffTimeLogs[idx]
+            staffTimeLogs[idx] = old.copy(
+                clockOutTime = resolvedClockOutTime,
+                note = "Corrected by $actorName"
+            )
+            appendAudit(
+                actorName = actorName,
+                action = "Missing Clock-Out Resolved",
+                detail = "${old.staffName} (${old.date}): set Clock-Out to $resolvedClockOutTime",
+                reason = "Operational Admin manual timecard correction"
+            )
+        }
+    }
+
+    fun reissueBadge(uid: String, actorName: String): String? {
+        val idx = demoUsers.indexOfFirst { it.uid == uid }
+        if (idx < 0) return null
+        val old = demoUsers[idx]
+        val randomCode = UUID.randomUUID().toString().replace("-", "").uppercase().take(8)
+        val newToken = "MLB-${randomCode.substring(0, 4)}-${randomCode.substring(4, 8)}"
+        demoUsers[idx] = old.copy(badgeToken = newToken, badgeActive = true)
+        appendAudit(
+            actorName = actorName,
+            action = "Badge Revoked & Reissued",
+            detail = "${old.displayName}: ${old.badgeToken} -> $newToken",
+            reason = "Lost or replaced physical ID badge"
+        )
+        return newToken
+    }
+
+    private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
+        val ts = "$today ${LocalTime.now().format(timeFormatter)} WITA"
+        auditLogs.add(
+            0,
+            AuditLogEntry(
+                id = "aud_${UUID.randomUUID()}",
+                timestampLabel = ts,
+                actorName = actorName,
+                action = action,
+                detail = detail,
+                reason = reason
+            )
+        )
+    }
+}

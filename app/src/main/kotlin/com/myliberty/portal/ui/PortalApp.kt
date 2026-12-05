@@ -1,0 +1,158 @@
+package com.myliberty.portal.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.myliberty.portal.ui.screens.AttendanceScreen
+import com.myliberty.portal.ui.screens.HomeScreen
+import com.myliberty.portal.ui.screens.IdAndKioskScreen
+import com.myliberty.portal.ui.screens.LoginScreen
+import com.myliberty.portal.ui.screens.TimetableScreen
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PortalApp(
+    viewModel: PortalViewModel = viewModel()
+) {
+    val state by viewModel.uiState.collectAsState()
+
+    if (state.currentUser == null) {
+        Scaffold { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                LoginScreen(
+                    demoUsers = state.demoUsers,
+                    errorMessage = state.loginError,
+                    onEmailSignIn = viewModel::signInWithEmail,
+                    onGoogleWorkspaceSignIn = viewModel::signInWithGoogleWorkspaceDemo,
+                    onQuickDemoSignIn = viewModel::signInAs
+                )
+            }
+        }
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            if (!state.isKioskModeActive) {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = "MyLiberty Portal",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${state.activeAssignment?.role?.displayName ?: ""} · ${state.activeAssignment?.branch?.displayName ?: ""}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = viewModel::signOut) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                contentDescription = "Sign Out"
+                            )
+                        }
+                    }
+                )
+            }
+        },
+        bottomBar = {
+            if (!state.isKioskModeActive) {
+                NavigationBar {
+                    PortalTab.entries.forEach { tab ->
+                        val icon = when (tab) {
+                            PortalTab.HOME -> Icons.Filled.Home
+                            PortalTab.TIMETABLE -> Icons.Filled.CalendarMonth
+                            PortalTab.ID_KIOSK -> Icons.Filled.Badge
+                            PortalTab.ATTENDANCE -> Icons.Filled.CheckCircle
+                        }
+                        NavigationBarItem(
+                            selected = state.selectedTab == tab,
+                            onClick = { viewModel.selectTab(tab) },
+                            icon = { Icon(imageVector = icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            state.bannerMessage?.let { msg ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = msg,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            when (state.selectedTab) {
+                PortalTab.HOME -> HomeScreen(
+                    state = state,
+                    onSelectRoleIndex = viewModel::selectRoleAssignment,
+                    onNavigateTab = viewModel::selectTab,
+                    onLaunchKiosk = {
+                        viewModel.selectTab(PortalTab.ID_KIOSK)
+                        viewModel.setKioskMode(true)
+                    }
+                )
+                PortalTab.TIMETABLE -> TimetableScreen(
+                    state = state,
+                    onSelectDay = viewModel::selectDay
+                )
+                PortalTab.ID_KIOSK -> IdAndKioskScreen(
+                    state = state,
+                    onToggleKioskMode = viewModel::setKioskMode,
+                    onSetPunchMode = viewModel::setKioskPunchMode,
+                    onSetStudentScope = viewModel::setKioskStudentScope,
+                    onScanBadge = viewModel::scanBadgeAtKiosk,
+                    onReissueBadge = viewModel::reissueCurrentUserBadge
+                )
+                PortalTab.ATTENDANCE -> AttendanceScreen(
+                    state = state,
+                    onCycleStudentStatus = viewModel::cycleStudentAttendance,
+                    onResolveMissingClockOut = viewModel::resolveMissingClockOut
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,178 @@
+package com.myliberty.portal.model
+
+import java.time.LocalDate
+
+enum class Branch(val id: String, val displayName: String, val isPilot: Boolean = false) {
+    KOTA_GORONTALO("kota_gorontalo", "Kota Gorontalo", isPilot = true),
+    KAB_GORONTALO("kab_gorontalo", "Kabupaten Gorontalo"),
+    KAB_BONE_BOLANGO("kab_bone_bolango", "Kabupaten Bone Bolango"),
+    KAB_BOALEMO("kab_boalemo", "Kabupaten Boalemo"),
+    KAB_POHUWATO("kab_pohuwato", "Kabupaten Pohuwato"),
+    KAB_GORONTALO_UTARA("kab_gorontalo_utara", "Kabupaten Gorontalo Utara")
+}
+
+enum class Division(val id: String, val displayName: String, val hasAcademicLevels: Boolean) {
+    ENGLISH_COURSE("english_course", "English Course", hasAcademicLevels = true),
+    KIDS_DIVISION("kids_division", "Kids Course & Kindergarten", hasAcademicLevels = false),
+    TOEFL("toefl", "TOEFL", hasAcademicLevels = true),
+    PROFESSIONAL_SCHOOL("professional_school", "Professional School", hasAcademicLevels = false)
+}
+
+enum class AcademicLevel(val id: String, val displayName: String, val rank: Int) {
+    WARRIOR("warrior", "Warrior", 1),
+    ELITE("elite", "Elite", 2),
+    MASTER("master", "Master", 3),
+    GRAND_MASTER("grand_master", "Grand Master", 4),
+    EPIC("epic", "Epic", 5)
+}
+
+enum class AgeGroup(val id: String, val displayName: String, val ageOrGradeHint: String, val isKidsDivision: Boolean) {
+    FRESHMAN("freshman", "Freshman", "1st–5th Grade", false),
+    SOPHOMORE("sophomore", "Sophomore", "6th–9th Grade", false),
+    GENERAL("general", "General", "10th Grade+", false),
+    PLAYGROUP("playgroup", "Playgroup", "2–4 yo", true),
+    KINDERGARTEN_A("kindergarten_a", "Kindergarten A", "4–5 yo", true),
+    KINDERGARTEN_B("kindergarten_b", "Kindergarten B", "5–6 yo", true),
+    KIDS_COURSE("kids_course", "Kids Course", "3–5 yo", true)
+}
+
+enum class UserRole(
+    val id: String,
+    val displayName: String,
+    val orgGroup: String,
+    val isEmployee: Boolean
+) {
+    OWNER("owner", "Owner", "Ownership", true),
+    DIRECTOR("director", "Director", "Executives", true),
+    VICE_DIRECTOR("vice_director", "Vice Director", "Executives", true),
+    DIVISION_MANAGER("division_manager", "Division Manager", "Operational", true),
+    OPERATIONAL_LEADER("operational_leader", "Operational Leader", "Operational", true),
+    FRONT_OFFICE("front_office", "Front Office", "Operational", true),
+    OPERATIONAL_ADMIN("operational_admin", "Operational Admin", "Operational", true),
+    JANITOR("janitor", "Janitor", "Operational", true),
+    INSTRUCTOR_LEADER("instructor_leader", "Instructor Leader", "Academics", true),
+    INSTRUCTOR("instructor", "Instructor", "Academics", true),
+    DIVISION_MARKETING("division_marketing", "Division Marketing", "Marketing", true),
+    SOCIAL_MEDIA_MARKETING("social_media_marketing", "Social Media Marketing", "Marketing", true),
+    STUDENT("student", "Student", "Learners", false),
+    PARENT("parent", "Parent / Guardian", "Guardians", false);
+
+    val canViewAllBranches: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR)
+
+    val canOperateKiosk: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
+
+    val canTakeClassRollCall: Boolean
+        get() = this in setOf(INSTRUCTOR, INSTRUCTOR_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
+
+    val canEditOrReviewAttendance: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
+}
+
+data class RoleAssignment(
+    val role: UserRole,
+    val branch: Branch,
+    val division: Division? = null
+)
+
+data class PortalUser(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val badgeToken: String,
+    val badgeActive: Boolean = true,
+    val assignments: List<RoleAssignment>,
+    val studentDivision: Division? = null,
+    val ageGroup: AgeGroup? = null,
+    val academicLevel: AcademicLevel? = null,
+    val linkedStudentIds: List<String> = emptyList()
+) {
+    val isEmployee: Boolean get() = assignments.any { it.role.isEmployee }
+    val primaryBranch: Branch get() = assignments.first().branch
+    val initials: String
+        get() = displayName.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+}
+
+data class TimetableEntry(
+    val id: String,
+    val branch: Branch,
+    val division: Division,
+    val className: String,
+    val room: String,
+    val instructorName: String,
+    val dayOfWeek: String, // "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
+    val startTime: String,
+    val endTime: String,
+    val ageGroup: AgeGroup? = null,
+    val academicLevel: AcademicLevel? = null
+)
+
+enum class AttendanceStatus(val label: String) {
+    PRESENT("Present"),
+    LATE("Late"),
+    ABSENT("Absent"),
+    EXCUSED("Excused")
+}
+
+enum class CheckInScope(val label: String) {
+    BRANCH_ARRIVAL("Front Office Arrival"),
+    CLASSROOM("Classroom Attendance")
+}
+
+data class StudentAttendanceRecord(
+    val id: String,
+    val studentUid: String,
+    val studentName: String,
+    val branch: Branch,
+    val className: String,
+    val date: String,
+    val timeLabel: String,
+    val status: AttendanceStatus,
+    val scope: CheckInScope,
+    val recordedBy: String
+)
+
+enum class KioskPunchMode(val label: String) {
+    CLOCK_IN("Clock In"),
+    CLOCK_OUT("Clock Out")
+}
+
+data class StaffTimeLog(
+    val id: String,
+    val staffUid: String,
+    val staffName: String,
+    val roleLabel: String,
+    val branch: Branch,
+    val date: String, // YYYY-MM-DD
+    val clockInTime: String,
+    val clockOutTime: String? = null,
+    val note: String? = null
+) {
+    /**
+     * Spark-plan safe rule: no paid midnight background job needed.
+     * Any past day's Clock-In with no Clock-Out is flagged as incomplete whenever viewed.
+     */
+    val isMissingClockOut: Boolean
+        get() = clockOutTime == null && date < LocalDate.now().toString()
+}
+
+data class KioskScanConfirmation(
+    val success: Boolean,
+    val title: String,
+    val subtitle: String,
+    val personName: String,
+    val personInitials: String,
+    val roleOrDivision: String,
+    val timestampLabel: String,
+    val isDuplicateIgnored: Boolean = false
+)
+
+data class AuditLogEntry(
+    val id: String,
+    val timestampLabel: String,
+    val actorName: String,
+    val action: String,
+    val detail: String,
+    val reason: String
+)
