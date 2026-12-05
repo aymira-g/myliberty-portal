@@ -1,0 +1,64 @@
+# MyLiberty Portal — Architecture Overview (Plain English)
+
+This document explains **how the software is built** to enforce everything in [`docs/BLUEPRINT.md`](./BLUEPRINT.md) while staying **100% free (\$0)** on Firebase's Spark Plan.
+
+---
+
+## 1. Big-Picture System Map
+
+```mermaid
+flowchart TD
+    subgraph Android["MyLiberty Portal Android App (Kotlin + Jetpack Compose)"]
+        APP["MyLibertyApp (Firebase + App Check Startup)"]
+        UI["Screens: Login · Home · Timetable · ID/Kiosk · Attendance · Manage · Instructor AI"]
+        VM["PortalViewModel (Single UI State)"]
+        QR["QR Engine: ZXing (Badge Generator) + CameraX & ML Kit (Live Scanner)"]
+        SYNC["FirebasePortalSync + GoogleSignInHelper + InstructorAiHelper"]
+    end
+
+    subgraph Firebase["Firebase Spark Free Plan (myliberty-portal-gtlo · Jakarta asia-southeast2)"]
+        AUTH["Firebase Authentication (Email/Password + Google Workspace)"]
+        FS["Cloud Firestore + Hardened firestore.rules"]
+        AI["Firebase AI Logic (Gemini 2.5 Flash · Free Tier)"]
+        AC["Firebase App Check (Play Integrity + Debug Provider)"]
+    end
+
+    APP --> AC
+    UI --> VM --> SYNC
+    UI --> QR
+    SYNC <--> AUTH
+    SYNC <--> FS
+    SYNC <--> AI
+```
+
+---
+
+## 2. Folder Structure Inside `app/src/main/kotlin/com/myliberty/portal/`
+
+| Folder / File | What It Does (Plain English) |
+| :--- | :--- |
+| `MyLibertyApp.kt` | Starts Firebase and **App Check** (Play Integrity on real phones, Debug Provider on virtual phone). |
+| `MainActivity.kt` | Entry point that launches the Jetpack Compose Material 3 app. |
+| `model/PortalModels.kt` | Defines all 6 Gorontalo branches, 4 divisions, 14 roles, academic levels, age groups, timetables, attendance, timecards, and audit logs. |
+| `auth/GoogleSignInHelper.kt` | Launches Android's native Google Sign-In popup (Credential Manager) using your Firebase OAuth Web Client ID. |
+| `qr/QrCodeGenerator.kt` | Draws real scannable Badge QR images on the phone completely offline (ZXing). |
+| `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
+| `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
+| `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |
+| `data/FirebasePortalSync.kt` | Connects live Email/Password + Google logins and syncs attendance, timecards, users, guardian links, timetables, and audit logs to Firestore with server timestamps. |
+| `ui/PortalViewModel.kt` | Holds the live app state and coordinates all user actions cleanly. |
+| `ui/PortalApp.kt` | Main app shell with role-aware bottom navigation (shows `Manage` tab only for `Owner` and `Operational Admin`). |
+| `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen`, `AttendanceScreen`, `AdminManageScreen`, `InstructorAiScreen`. |
+
+---
+
+## 3. Firebase Cloud Setup (`myliberty-portal-gtlo`)
+
+- **Region:** `asia-southeast2` (Jakarta — closest to Gorontalo).
+- **Plan:** **Spark (\$0/month)** — no Cloud Functions or paid Cloud Storage required in V1. *(Note: On Spark, exceeding a daily quota pauses that service until the next day; local timetable caching keeps daily reads very low.)*
+- **Security Rules:** [`firestore.rules`](../firestore.rules) enforces:
+  - Directory writes (`/users`, `/guardianLinks`, `/timetables`) strictly for `owner` and branch-scoped `operational_admin` (anti-escalation: cannot grant executive roles).
+  - Province-wide read on `/timetables` and `/attendanceRecords` for `instructor_leader`.
+  - Maker-Checker no self-approval (`resource.data.staffUid != request.auth.uid`) on `/staffTimeLogs` updates.
+  - Deterministic daily timecard ID (`{staffUid}_{YYYY-MM-DD}`), server timestamps (`request.time`), and active `kioskDeviceId` verification against `/kioskDevices`.
+  - Strictly append-only `/auditLogs` (updates and deletes always blocked) + root default-deny.

@@ -1,0 +1,29 @@
+# MyLiberty Portal — Development Changelog
+
+A plain-language record of every milestone built, verified, and pushed to `https://github.com/aymira-g/myliberty-portal`.
+
+---
+
+## 2026-12-05 — Kota Gorontalo V1 Pilot Foundation & Hardening
+
+- **Initial Android App Scaffold (`1f77f16`):**
+  - Created native Kotlin + Jetpack Compose (Material 3) project with all 6 Gorontalo branches, 4 divisions, 14 roles (multi-role switcher), `Warrior → Epic` levels, Course/Kids age groups, real scannable Badge QR codes (ZXing), Kota Gorontalo Kiosk Mode (2-minute duplicate scan guard + 3-second visual verification), Timetables, Attendance, Missing Clock-Out flagging, and Append-Only Audit Log.
+  - Created `Open_MyLiberty_Phone.bat` for 1-click virtual Android phone launching on Windows.
+- **Live Camera QR Scanner (`671da84`):**
+  - Added free on-device **CameraX + Google ML Kit Barcode Scanning** inside Kiosk Mode with a **Front / Back camera switcher** for Front Office tablets and handheld phones.
+- **Firebase Free Spark Plan Connection (`203eaf0`):**
+  - Created free Firebase project `myliberty-portal-gtlo` (Jakarta `asia-southeast2`), registered Android app `com.myliberty.portal`, wired `google-services.json`, connected Firebase Auth + Cloud Firestore (`FieldValue.serverTimestamp()`), and deployed live `firestore.rules`.
+- **Real Google Workspace Sign-In (`fb7f4e7`):**
+  - Registered Android debug SHA-1 fingerprint on Firebase, refreshed OAuth client config, and wired Android's native **Credential Manager** Google Sign-In popup into the Login screen.
+- **Auto-Install Virtual Phone Launcher (`fd66e97`):**
+  - Updated `Open_MyLiberty_Phone.bat` to boot cleanly with compatible graphics and automatically install the newest `app-debug.apk` on every launch.
+- **In-App Admin Management Screen (`79235fa`):**
+  - Added the **Manage** tab (strictly restricted to **Owner** and **Operational Admin**) to add people with auto-generated Badge QR codes, verify Parent–Child guardian links, and add timetable classes — enforced in both UI and live `firestore.rules`.
+- **Instructor AI Helper — Gemini (`3d3127e`):**
+  - Added **Firebase AI Logic** (`gemini-2.5-flash`, \$0 free Gemini Developer API tier) for 5-minute class warmups (`Warrior → Epic` & Kids Division), attendance recaps, and instructor Q&A.
+- **Firebase App Check (`f59a215`):**
+  - Added **Play Integrity** (release builds) + **Debug Provider** (emulator/test builds) in `MyLibertyApp.kt` to protect Firestore and Gemini quotas.
+- **Security & Governance Hardening (`b7274a9`):**
+  - Adopted key audit lessons from the SPA blueprint (without any main/satellite branch terms): province-wide **Instructor Leader** academic read scope, **Maker-Checker (no self-approval)** on missing Clock-Out fixes, verified `kioskDeviceId`, server-authoritative timestamps (`request.time`), and deterministic daily timecard IDs (`{staffUid}_{YYYY-MM-DD}`).
+- **Project Documentation Baseline:**
+  - Added `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` as the permanent project baseline and development record.

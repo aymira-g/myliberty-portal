@@ -1,0 +1,68 @@
+# MyLiberty Portal — Authoritative Baseline Blueprint (V1)
+
+**Status:** Approved Baseline (Kota Gorontalo V1 Pilot)  
+**Platform:** Native Android first (Firebase backend ready for a future free Web companion)  
+**Budget Rule:** **\$0 Development & Free-Tier Setup** (Firebase Spark Plan — no credit card required)  
+**Communication Rule:** Plain, everyday language (no unexplained coding jargon)
+
+---
+
+## 1. Branches & Divisions (WITA / `Asia/Makassar`)
+
+All **6 Gorontalo branches** are treated equally in the organization model (no "main" or "satellite" branch terminology):
+1. `kota_gorontalo` — **Kota Gorontalo** *(V1 Pilot Branch)*
+2. `kab_gorontalo` — **Kabupaten Gorontalo**
+3. `kab_bone_bolango` — **Kabupaten Bone Bolango**
+4. `kab_boalemo` — **Kabupaten Boalemo**
+5. `kab_pohuwato` — **Kabupaten Pohuwato**
+6. `kab_gorontalo_utara` — **Kabupaten Gorontalo Utara**
+
+### 4 Divisions
+1. `english_course` — **English Course** *(uses Academic Levels)*
+2. `kids_division` — **Kids Course & Kindergarten (Kids Division)**
+3. `toefl` — **TOEFL** *(uses Academic Levels)*
+4. `professional_school` — **Professional School**
+
+---
+
+## 2. Student Taxonomy
+
+- **Course Academic Levels** *(Course divisions only)*:
+  `Warrior` → `Elite` → `Master` → `Grand Master` → `Epic`
+- **Age Groupings:**
+  - **Course Division:** `Freshman` (1st–5th grade) · `Sophomore` (6th–9th grade) · `General` (10th grade+)
+  - **Kids Division:** `Playgroup` (2–4 yo) · `Kindergarten A` (4–5 yo) · `Kindergarten B` (5–6 yo) · `Kids Course` (3–5 yo)
+
+---
+
+## 3. Roles, Multi-Role Support & Governance Rules
+
+One person can hold **multiple roles** at the same time under a single login and switch active views inside the app.
+
+| Org Group | Roles | Key Authority & Scope |
+| :--- | :--- | :--- |
+| **Ownership** | `Owner` | All 6 branches, all 4 divisions, full directory management (`Manage` tab), executive oversight. |
+| **Executives** | `Director`, `Vice Director` | All 6 branches visibility & oversight (separate from day-to-day directory edits). |
+| **Operational** | `Division Manager`, `Operational Leader`, `Front Office`, `Operational Admin`, `Janitor` | Assigned branch(es)/division(s). **Only `Operational Admin` (and `Owner`) can manage people, guardian links, and timetables** — and `Operational Admin` cannot grant executive roles or write outside their branch. |
+| **Academics** | `Instructor Leader`, `Instructor` | `Instructor Leader` has **province-wide academic read scope** across all 6 branches; `Instructor` is scoped to assigned branch(es). Both have classroom backup roll call & **Instructor AI Helper (Gemini)**. |
+| **Marketing** | `Division Marketing`, `Social Media Marketing` | Digital Staff ID, Kiosk Clock-In/Out, shift schedule, personal timecard. |
+| **Learners & Guardians** | `Student`, `Parent / Guardian` | Digital ID Badge, Timetable, Attendance history. Parents can only see children linked by `Owner` or `Operational Admin`. |
+
+---
+
+## 4. Attendance, Kiosk & Safety Policies
+
+1. **Physical Badge QR + In-App Backup:**
+   - Every employee and student has a unique random badge code (`MLB-XXXX-XXXX`) printed on their physical lanyard badge and mirrored in the app's **ID / Kiosk** tab.
+   - Because a printed QR is reusable, every Kiosk scan shows a **3-second visual verification banner** (name, role/division, timestamp) for Front Office staff.
+   - Lost cards can be disabled immediately via **Revoke & Reissue Badge**.
+2. **Real-World Attendance Rules:**
+   - **2-Minute Duplicate Protection:** Accidental double-scans within 2 minutes are safely ignored.
+   - **Front Office Arrival vs. Classroom Attendance:** Clearly tracked as separate scopes (`BRANCH_ARRIVAL` vs. `CLASSROOM`).
+   - **One Timecard Per Employee Per Day:** Uses deterministic daily ID `{staffUid}_{YYYY-MM-DD}` to prevent duplicate open shifts.
+   - **Missing Clock-Out (Spark-Safe):** Any past day's Clock-In with no Clock-Out is automatically flagged as **"Incomplete — Missing Clock-Out"** when viewed (no paid midnight server jobs needed).
+   - **Maker-Checker (No Self-Approval):** Nobody — not even an Admin or Executive — can edit or approve their own missed Clock-Out. Another authorized admin must verify and fix it.
+3. **Child Safety, Audit Trail & Retention:**
+   - **Admin-Only Guardian Linking:** Parents can never self-link to a child; only `Owner` or `Operational Admin` can verify and link them.
+   - **Approved Kiosk Devices:** Every Kiosk punch references an active `kioskDeviceId` bound to that branch and enforced in `firestore.rules`.
+   - **Append-Only Audit Log:** Every manual edit, missed-punch fix, guardian link, timetable addition, and badge reissue writes an uneditable log (`auditLogs`), retained for at least **2 years**. Daily attendance logs are kept for the active + prior academic year before Owner/Director can export and archive them.

@@ -1,0 +1,39 @@
+# MyLiberty Portal (Android App)
+
+**MyLiberty Portal** is the unified Android app for MyLiberty across all **6 Gorontalo branches** (`Asia/Makassar` / WITA), piloted first at **Kota Gorontalo**.
+
+It is designed around two core principles:
+1. **Plain Language First** — Every guide, screen, and doc is written in clear, everyday English.
+2. **\$0 Free-Tier Build** — Built with 100% free Google tools (Kotlin, Jetpack Compose, CameraX, ML Kit, ZXing) and **Firebase Free Spark Plan** (`myliberty-portal-gtlo`, no credit card required).
+
+---
+
+## Quick Start (How to Run the App)
+
+### On Your Windows PC (Virtual Android Phone)
+1. Open **File Explorer** to `E:\myliberty-portal`.
+2. Double-click **`Open_MyLiberty_Phone.bat`**.
+3. Wait ~30–60 seconds — it boots the virtual phone, automatically installs the newest app build (`app-debug.apk`), and opens **MyLiberty Portal**.
+
+### On a Real Android Phone
+1. Copy `app\build\outputs\apk\debug\app-debug.apk` to your Android phone.
+2. Tap the file on your phone to install and open **MyLiberty Portal**.
+
+---
+
+## Key Features Built in V1 (Kota Gorontalo Pilot)
+- **Email/Password + Google Workspace Sign-In** (native Android Credential Manager + Firebase Auth).
+- **Multi-Role Switching** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) use 1 login and switch roles on the Home screen.
+- **Physical Badge QR + In-App Backup** — Every student and employee has an unguessable QR code (`MLB-XXXX-XXXX`) with lost-badge Revoke & Reissue.
+- **Unified Branch Kiosk Mode** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with 2-minute duplicate scan protection and a 3-second visual verification screen for Front Office.
+- **Timetables, Attendance & Maker-Checker Safety** — Missing Clock-Out flagging (Spark-safe, no paid midnight jobs), **no self-approval** on timecard fixes, verified Parent–Child linking, and an **Append-Only Audit Log**.
+- **In-App Admin Management (`Manage` Tab)** — Strictly restricted to **Owner** and **Operational Admin** (add people, verify guardian links, add timetables).
+- **Instructor AI Helper (Gemini)** — Powered by Firebase AI Logic (`gemini-2.5-flash`, free tier) for 5-minute class warmups (`Warrior → Epic` & Kids Division) and attendance summaries.
+- **Security Hardened** — Live `firestore.rules` + **Firebase App Check** (Play Integrity + Debug provider).
+
+---
+
+## Project Documentation (`docs/`)
+- **[docs/BLUEPRINT.md](docs/BLUEPRINT.md)** — Authoritative MyLiberty organization baseline, roles, governance & attendance rules.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
+- **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
