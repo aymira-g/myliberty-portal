@@ -72,6 +72,8 @@ Report-Gate "Gate 4: Firestore Security Rules Compile Cleanly" $rulesOk $(if ($r
 
 # Gate 5: Automated Kotlin Governance & Regression Unit Tests
 Write-Host "Running Gate 5: Running Kotlin unit tests (testDebugUnitTest)..." -ForegroundColor Cyan
+$origJavaHome = $env:JAVA_HOME
+$origPath = $env:PATH
 $jdkPath = "C:\Users\kifli\AppData\Local\Android\jdk-17\jdk-17.0.21.1+2"
 if (Test-Path $jdkPath) {
     $env:JAVA_HOME = $jdkPath
@@ -79,6 +81,9 @@ if (Test-Path $jdkPath) {
 }
 $testOutput = .\gradlew.bat testDebugUnitTest --no-daemon 2>&1
 $testOk = ($LASTEXITCODE -eq 0)
+# Restore original Java (Java 21) so Firebase Firestore Emulator uses Java 21+
+$env:JAVA_HOME = $origJavaHome
+$env:PATH = $origPath
 Report-Gate "Gate 5: Kotlin Governance & Regression Unit Tests" $testOk $(if ($testOk) { "All PortalGovernanceAuditTest checks passed." } else { ($testOutput | Select-Object -Last 8) -join " " })
 
 # Gate 6: Firestore Write-Contract, Error Reporting & Release Safety Alignment
@@ -109,6 +114,18 @@ if ($rawClockHits.Count -gt 0) {
 }
 $gate6Ok = ($contractErrors.Count -eq 0)
 Report-Gate "Gate 6: Firestore Write-Contract, WITA Clock & Release Safety" $gate6Ok $(if ($gate6Ok) { "Branch schema, immutable-safe updates, error banners, WitaClock, and DEBUG-only demo guard verified." } else { $contractErrors -join " | " })
+
+# Gate 7: Real Local Firestore Rules Emulator Tests (Allow / Deny Execution)
+Write-Host "Running Gate 7: Executing real Firestore Rules Emulator allow/deny tests..." -ForegroundColor Cyan
+$rulesTestDir = Join-Path $root "rules-tests"
+if (-not (Test-Path (Join-Path $rulesTestDir "node_modules"))) {
+    Push-Location $rulesTestDir
+    npm install --no-audit --no-fund 2>&1 | Out-Null
+    Pop-Location
+}
+$emuOutput = npx -y firebase-tools@latest emulators:exec --only firestore --project myliberty-portal-gtlo "node --test rules-tests/firestore.rules.test.mjs" 2>&1
+$emuOk = ($LASTEXITCODE -eq 0)
+Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (8 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 8 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
 
 Write-Host ""
 Write-Host "=========================================================" -ForegroundColor Cyan

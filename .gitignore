@@ -13,6 +13,8 @@ app/build/
 .qodo/
 *.apk
 firebase-debug.log
+firestore-debug.log
+rules-tests/node_modules/
 /captures
 .externalNativeBuild
 .cxx

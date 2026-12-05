@@ -1,0 +1,329 @@
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { before, after, beforeEach } from 'node:test';
+import {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} from '@firebase/rules-unit-testing';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rulesPath = resolve(__dirname, '..', 'firestore.rules');
+
+let testEnv;
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: 'myliberty-portal-gtlo',
+    firestore: {
+      host: '127.0.0.1',
+      port: 8088,
+      rules: readFileSync(rulesPath, 'utf8'),
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+  // Seed test users, approved Kiosk device, and cross-branch timetable bypassing rules
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_owner'), {
+      displayName: 'Hendra Podungge',
+      email: 'owner@myliberty.sch.id',
+      roles: ['owner'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-1A2Z-8W5E',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_ops_kota'), {
+      displayName: 'Siti Rahmawati',
+      email: 'siti.admin@myliberty.sch.id',
+      roles: ['operational_admin'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-5C8D-1F4P',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_fo_kota'), {
+      displayName: 'Dedi Hamzah',
+      email: 'dedi.fo@myliberty.sch.id',
+      roles: ['front_office'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-4M8R-9N1C',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_instr_leader'), {
+      displayName: 'Lead Instructor',
+      email: 'lead@myliberty.sch.id',
+      roles: ['instructor_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8L2K-9P1Q',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_instr_kota'), {
+      displayName: 'Rina Suleman',
+      email: 'rina@myliberty.sch.id',
+      roles: ['instructor'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7K9P-2X4Q',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_budi'), {
+      displayName: 'Budianto Latif',
+      email: 'budi@myliberty.sch.id',
+      roles: ['janitor'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-6T3V-5B2H',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'kioskDevices', 'kiosk_kota_gorontalo_fo'), {
+      branchId: 'kota_gorontalo',
+      label: 'Kota Gorontalo Front Office Kiosk',
+      active: true,
+      registeredByUid: 'uid_owner',
+    });
+    await setDoc(doc(db, 'timetables', 'tt_boalemo_1'), {
+      branchId: 'kab_boalemo',
+      divisionId: 'english_course',
+      className: 'Boalemo Warrior A',
+      room: 'Room 1',
+      instructorName: 'Mr. Arif',
+      dayOfWeek: 'Mon',
+      startTime: '14:00',
+      endTime: '15:30',
+    });
+  });
+});
+
+test('1. /branches allows valid Owner setup and rejects unrecognized fields', async () => {
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'branches', 'kota_gorontalo'), {
+      displayName: 'Kota Gorontalo',
+      isPilot: true,
+      active: true,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    setDoc(doc(ownerDb, 'branches', 'kab_boalemo'), {
+      name: 'Kabupaten Boalemo',
+      timezone: 'Asia/Makassar',
+    }),
+  );
+});
+
+test('2. Strict directory authority: Operational Admin works in own branch, cannot grant Owner, Front Office blocked', async () => {
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+
+  // Operational Admin CAN create a Kota Gorontalo student
+  await assertSucceeds(
+    setDoc(doc(opsDb, 'users', 'uid_new_stu'), {
+      displayName: 'New Student',
+      email: 'student@myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9999-1111',
+      badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
+    }),
+  );
+
+  // Operational Admin CANNOT grant executive role (owner)
+  await assertFails(
+    setDoc(doc(opsDb, 'users', 'uid_bad_exec'), {
+      displayName: 'Fake Owner',
+      email: 'fake@myliberty.sch.id',
+      roles: ['owner'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8888-2222',
+      badgeActive: true,
+    }),
+  );
+
+  // Front Office CANNOT create users
+  await assertFails(
+    setDoc(doc(foDb, 'users', 'uid_fo_try'), {
+      displayName: 'FO Created',
+      email: 'fo@myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7777-3333',
+      badgeActive: true,
+    }),
+  );
+});
+
+test('3. Branch isolation: Kota Gorontalo Operational Admin cannot write Kab. Boalemo timetable', async () => {
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  await assertFails(
+    setDoc(doc(opsDb, 'timetables', 'tt_cross_branch'), {
+      branchId: 'kab_boalemo',
+      divisionId: 'english_course',
+      className: 'Unauthorized Cross Branch',
+      room: 'Room 9',
+      instructorName: 'Nobody',
+      dayOfWeek: 'Tue',
+      startTime: '14:00',
+      endTime: '15:30',
+    }),
+  );
+});
+
+test('4. Province-wide Instructor Leader can read Boalemo timetable; regular Instructor cannot', async () => {
+  const leaderDb = testEnv.authenticatedContext('uid_instr_leader').firestore();
+  const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
+
+  await assertSucceeds(getDoc(doc(leaderDb, 'timetables', 'tt_boalemo_1')));
+  await assertFails(getDoc(doc(instrDb, 'timetables', 'tt_boalemo_1')));
+});
+
+test('5. /staffTimeLogs enforces deterministic daily ID, server clockInAt, and active kioskDeviceId', async () => {
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+
+  // Valid kiosk Clock-In succeeds
+  await assertSucceeds(
+    setDoc(doc(opsDb, 'staffTimeLogs', 'uid_budi_2026-12-05'), {
+      staffUid: 'uid_budi',
+      staffName: 'Budianto Latif',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-05',
+      clockInTime: '07:45 WITA',
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      recordedByUid: 'uid_ops_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Random non-deterministic doc ID fails
+  await assertFails(
+    setDoc(doc(opsDb, 'staffTimeLogs', 'random_doc_id'), {
+      staffUid: 'uid_budi',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-05',
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      recordedByUid: 'uid_ops_kota',
+    }),
+  );
+
+  // Unregistered kioskDeviceId fails
+  await assertFails(
+    setDoc(doc(opsDb, 'staffTimeLogs', 'uid_budi_2026-12-06'), {
+      staffUid: 'uid_budi',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-06',
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'fake_kiosk_999',
+      recordedByUid: 'uid_ops_kota',
+    }),
+  );
+});
+
+test('6. Maker-Checker: Operational Admin cannot self-approve own timecard, CAN fix another staff member', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'staffTimeLogs', 'uid_ops_kota_2026-12-04'), {
+      staffUid: 'uid_ops_kota',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-04',
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    });
+    await setDoc(doc(db, 'staffTimeLogs', 'uid_budi_2026-12-04'), {
+      staffUid: 'uid_budi',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-04',
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    });
+  });
+
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  // Self-approval MUST fail
+  await assertFails(
+    updateDoc(doc(opsDb, 'staffTimeLogs', 'uid_ops_kota_2026-12-04'), {
+      clockOutTime: '17:00 WITA',
+      clockOutAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  // Fixing another employee's missed Clock-Out MUST succeed
+  await assertSucceeds(
+    updateDoc(doc(opsDb, 'staffTimeLogs', 'uid_budi_2026-12-04'), {
+      clockOutTime: '17:00 WITA',
+      clockOutAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  );
+});
+
+test('7. /attendanceRecords update allows status change and blocks modifying immutable recordedAt', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'attendanceRecords', 'att_1'), {
+      studentUid: 'stu_nadia',
+      studentName: 'Nadia Yunus',
+      branchId: 'kota_gorontalo',
+      className: 'English Master',
+      date: '2026-12-05',
+      status: 'PRESENT',
+      scope: 'CLASSROOM',
+      recordedByUid: 'uid_instr_kota',
+      recordedAt: serverTimestamp(),
+    });
+  });
+
+  const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
+  // Updating ONLY status succeeds
+  await assertSucceeds(
+    updateDoc(doc(instrDb, 'attendanceRecords', 'att_1'), {
+      status: 'LATE',
+      recordedByUid: 'uid_instr_kota',
+    }),
+  );
+  // Overwriting immutable recordedAt fails
+  await assertFails(
+    updateDoc(doc(instrDb, 'attendanceRecords', 'att_1'), {
+      status: 'ABSENT',
+      recordedAt: serverTimestamp(),
+    }),
+  );
+});
+
+test('8. /auditLogs is strictly append-only (create allowed, update & delete always denied even for Owner)', async () => {
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const logRef = doc(ownerDb, 'auditLogs', 'aud_test_1');
+
+  await assertSucceeds(
+    setDoc(logRef, {
+      actorUid: 'uid_owner',
+      actorName: 'Hendra Podungge',
+      branchId: 'kota_gorontalo',
+      action: 'Test Action',
+      detail: 'Created audit entry',
+      reason: 'Emulator rule verification',
+      timestamp: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(updateDoc(logRef, { detail: 'Tampered' }));
+  await assertFails(deleteDoc(logRef));
+});
