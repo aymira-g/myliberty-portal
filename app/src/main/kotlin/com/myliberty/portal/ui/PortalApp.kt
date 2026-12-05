@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.myliberty.portal.ui.components.ConnectivityBanner
 import com.myliberty.portal.ui.screens.AdminManageScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
 import com.myliberty.portal.ui.screens.HomeScreen
@@ -49,14 +50,17 @@ fun PortalApp(
 
     if (state.currentUser == null) {
         Scaffold { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                LoginScreen(
-                    demoUsers = state.demoUsers,
-                    errorMessage = state.loginError,
-                    onEmailSignIn = viewModel::signInWithEmail,
-                    onGoogleWorkspaceSignIn = { viewModel.signInWithGoogleWorkspace(context) },
-                    onQuickDemoSignIn = viewModel::signInAs
-                )
+            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                ConnectivityBanner(isLiveFirebaseSession = false)
+                Box(modifier = Modifier.weight(1f)) {
+                    LoginScreen(
+                        demoUsers = state.demoUsers,
+                        errorMessage = state.loginError,
+                        onEmailSignIn = viewModel::signInWithEmail,
+                        onGoogleWorkspaceSignIn = { viewModel.signInWithGoogleWorkspace(context) },
+                        onQuickDemoSignIn = viewModel::signInAs
+                    )
+                }
             }
         }
         return
@@ -135,6 +139,8 @@ fun PortalApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            ConnectivityBanner(isLiveFirebaseSession = state.isLiveFirebaseSession)
+
             state.bannerMessage?.let { msg ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),

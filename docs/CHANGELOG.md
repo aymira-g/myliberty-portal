@@ -56,3 +56,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Fixed attendance status edits via `updateStudentAttendanceStatus()` (preserving immutable `recordedAt`) and surfaced explicit `"Cloud save failed"` banners whenever Firebase rejects any write (zero silent failures).
   - Separated Quick Pilot Preview behind `BuildConfig.DEBUG`, flagged unprovisioned Firebase accounts clearly (`profilePendingAdminSetup`), and clarified 4-digit Kiosk PIN as a screen-level exit guard.
   - Upgraded `scripts/run-audit.ps1` and `docs/AUDIT_GUIDE.md` to **6 Gates** (adding Gate 6: Firestore Write-Contract & Release Safety Check) + expanded `PortalGovernanceAuditTest.kt` for `KioskScanOutcome`.
+- **Centralized WITA Clock (`WitaClock.kt`) + Live Offline Connectivity Banner:**
+  - Created `core/WitaClock.kt` locked to Gorontalo time (`Asia/Makassar` / WITA) and replaced all device-local `LocalDate.now()`, `LocalTime.now()`, and `SimpleDateFormat` calls across `PortalModels.kt`, `PortalRepository.kt`, and `FirebasePortalSync.kt`.
+  - Added `ConnectivityBanner.kt` (`ConnectivityManager` + `ACCESS_NETWORK_STATE`) rendered across Login, main tabs, and Kiosk Mode so staff are warned immediately whenever Wi-Fi/internet drops.
+  - Added cross-timezone WITA unit test (Jakarta WIB & UTC vs. Gorontalo WITA) in `PortalGovernanceAuditTest.kt`, added a `WitaClock` enforcement check to Gate 6 of `scripts/run-audit.ps1`, and synced `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.

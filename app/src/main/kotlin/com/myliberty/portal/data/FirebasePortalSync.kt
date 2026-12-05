@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
@@ -21,9 +22,7 @@ import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import kotlinx.coroutines.tasks.await
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 data class CloudSnapshot(
     val users: List<PortalUser>,
@@ -42,9 +41,6 @@ class FirebasePortalSync(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.US)
-    private val dateTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-
     val isSignedInToFirebase: Boolean
         get() = auth.currentUser != null
 
@@ -404,7 +400,7 @@ class FirebasePortalSync(
         val status = AttendanceStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: AttendanceStatus.PRESENT
         val scope = CheckInScope.entries.firstOrNull { it.name == doc.getString("scope") } ?: CheckInScope.BRANCH_ARRIVAL
         val ts = doc.getTimestamp("recordedAt")?.toDate()
-        val timeLabel = ts?.let { "${timeFormat.format(it)} WITA" } ?: "Synced"
+        val timeLabel = ts?.let { WitaClock.formatTimeWita(it) } ?: "Synced"
         return StudentAttendanceRecord(
             id = doc.id,
             studentUid = doc.getString("studentUid") ?: return null,
@@ -431,8 +427,8 @@ class FirebasePortalSync(
             roleLabel = "Staff",
             branch = branch,
             date = doc.getString("date") ?: "",
-            clockInTime = doc.getString("clockInTime") ?: inTs?.let { "${timeFormat.format(it)} WITA" } ?: "Recorded",
-            clockOutTime = doc.getString("clockOutTime") ?: outTs?.let { "${timeFormat.format(it)} WITA" },
+            clockInTime = doc.getString("clockInTime") ?: inTs?.let { WitaClock.formatTimeWita(it) } ?: "Recorded",
+            clockOutTime = doc.getString("clockOutTime") ?: outTs?.let { WitaClock.formatTimeWita(it) },
             kioskDeviceId = doc.getString("kioskDeviceId"),
             note = doc.getString("note")
         )
@@ -442,7 +438,7 @@ class FirebasePortalSync(
         val ts = doc.getTimestamp("timestamp")?.toDate() ?: Date()
         return AuditLogEntry(
             id = doc.id,
-            timestampLabel = "${dateTimeFormat.format(ts)} WITA",
+            timestampLabel = WitaClock.formatDateTimeWita(ts),
             actorName = doc.getString("actorName") ?: doc.getString("actorUid") ?: "Staff",
             action = doc.getString("action") ?: return null,
             detail = doc.getString("detail") ?: "",

@@ -1,5 +1,6 @@
 package com.myliberty.portal
 
+import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
@@ -11,6 +12,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.util.TimeZone
 
 /**
  * Automated Governance & Regression Audit Tests for MyLiberty Portal.
@@ -149,5 +152,26 @@ class PortalGovernanceAuditTest {
         val fileName = BadgeCardExporter.buildSafeBadgeFilename(sample)
         assertEquals("myliberty_badge_aisyah_suleman.png", fileName)
         assertTrue(fileName.endsWith(".png"))
+    }
+
+    @Test
+    fun witaClock_alwaysResolvesGorontaloDateRegardlessOfDeviceTimezone() {
+        // 2026-12-05T16:30:00Z is 23:30 WIB (Dec 5 in Jakarta) but 00:30 WITA (Dec 6 in Gorontalo!)
+        val instant = Instant.parse("2026-12-05T16:30:00Z")
+        val originalTz = TimeZone.getDefault()
+        try {
+            // Simulate a phone set to Jakarta (WIB / UTC+7)
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jakarta"))
+            assertEquals("2026-12-06", WitaClock.todayYmd(instant))
+            assertEquals("2026-12-05", WitaClock.yesterdayYmd(instant))
+            assertEquals("00:30 WITA", WitaClock.nowTimeLabelWita(instant))
+
+            // Simulate a phone set to UTC
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            assertEquals("2026-12-06", WitaClock.todayYmd(instant))
+            assertEquals("00:30 WITA", WitaClock.nowTimeLabelWita(instant))
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
     }
 }

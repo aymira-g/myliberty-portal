@@ -40,6 +40,7 @@ flowchart TD
 | `MyLibertyApp.kt` | Starts Firebase and **App Check** (Play Integrity on real phones, Debug Provider on virtual phone). |
 | `MainActivity.kt` | Entry point that launches the Jetpack Compose Material 3 app. |
 | `model/PortalModels.kt` | Defines all 6 Gorontalo branches, 4 divisions, 14 roles, academic levels, age groups, timetables, attendance, timecards, and audit logs. |
+| `core/WitaClock.kt` | Single authoritative Gorontalo clock (`Asia/Makassar` / WITA, UTC+8) so dates & times stay accurate even on phones set to another timezone. |
 | `auth/GoogleSignInHelper.kt` | Launches Android's native Google Sign-In popup (Credential Manager) using your Firebase OAuth Web Client ID. |
 | `qr/QrCodeGenerator.kt` & `qr/BadgeCardExporter.kt` | Draws real scannable Badge QR images offline (ZXing) and renders print-ready `720×1120` Liberty Navy & Gold lanyard badge PNGs shared via Android `FileProvider` (100% on-device, \$0 cost). |
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |

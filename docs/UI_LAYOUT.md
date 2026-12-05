@@ -57,4 +57,5 @@ Every new screen or feature should reuse these standard building blocks so the w
 - **`LibertySectionHeader`** — Consistent section title + optional subtitle.
 - **`LibertyStatusBadge`** — Color-coded rounded pill (`Present`, `Late`, `Absent`, `Excused`, `Missing Out`, `Pilot Live`).
 - **`LibertyMetricCard`** — Clean 2-column summary tile with big bold number and muted caption.
+- **`ConnectivityBanner`** — Live network status strip (uses Android `ConnectivityManager`) that immediately warns staff across all screens (including Kiosk Mode) whenever Wi-Fi/internet drops so nobody assumes an offline scan reached Firebase.
 - **Printable Lanyard Badge PNG (`720×1120 px`)** — Vertical CR80-proportioned card exported from `Manage → People` with Liberty Navy header, Warm Gold accent strip, lanyard punch guide, role/division/level line, white QR card, and monospace badge code.

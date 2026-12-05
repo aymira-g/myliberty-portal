@@ -1,6 +1,6 @@
 package com.myliberty.portal.model
 
-import java.time.LocalDate
+import com.myliberty.portal.core.WitaClock
 
 enum class Branch(val id: String, val displayName: String, val isPilot: Boolean = false) {
     KOTA_GORONTALO("kota_gorontalo", "Kota Gorontalo", isPilot = true),
@@ -169,7 +169,7 @@ data class StaffTimeLog(
      * Any past day's Clock-In with no Clock-Out is flagged as incomplete whenever viewed.
      */
     val isMissingClockOut: Boolean
-        get() = clockOutTime == null && date < LocalDate.now().toString()
+        get() = clockOutTime == null && date < WitaClock.todayYmd()
 }
 
 data class KioskScanConfirmation(

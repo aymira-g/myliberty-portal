@@ -98,8 +98,17 @@ if ($vmFile -notmatch 'Cloud save failed') {
 if ($loginFile -notmatch 'if\s*\(BuildConfig\.DEBUG\)') {
     $contractErrors += "LoginScreen.kt must guard Quick Pilot Preview behind BuildConfig.DEBUG."
 }
+$rawClockHits = @()
+foreach ($f in $kotlinFiles) {
+    if ($f.Name -eq "WitaClock.kt") { continue }
+    $hits = Select-String -Path $f.FullName -Pattern "LocalDate\.now\(|LocalTime\.now\("
+    if ($hits) { $rawClockHits += "$($f.Name):$($hits.LineNumber -join ',')" }
+}
+if ($rawClockHits.Count -gt 0) {
+    $contractErrors += "Found unguarded device-timezone calls (use WitaClock instead): $($rawClockHits -join '; ')"
+}
 $gate6Ok = ($contractErrors.Count -eq 0)
-Report-Gate "Gate 6: Firestore Write-Contract & Release Safety Check" $gate6Ok $(if ($gate6Ok) { "Branch schema, immutable-safe updates, error banners, and DEBUG-only demo guard verified." } else { $contractErrors -join " | " })
+Report-Gate "Gate 6: Firestore Write-Contract, WITA Clock & Release Safety" $gate6Ok $(if ($gate6Ok) { "Branch schema, immutable-safe updates, error banners, WitaClock, and DEBUG-only demo guard verified." } else { $contractErrors -join " | " })
 
 Write-Host ""
 Write-Host "=========================================================" -ForegroundColor Cyan

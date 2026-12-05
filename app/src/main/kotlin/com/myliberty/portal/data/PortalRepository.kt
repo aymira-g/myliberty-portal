@@ -1,5 +1,6 @@
 package com.myliberty.portal.data
 
+import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
@@ -15,9 +16,6 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
@@ -27,11 +25,10 @@ import java.util.UUID
  */
 class PortalRepository {
 
-    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val lastScanMillisByToken = mutableMapOf<String, Long>()
 
-    private val today: String get() = LocalDate.now().toString()
-    private val yesterday: String get() = LocalDate.now().minusDays(1).toString()
+    private val today: String get() = WitaClock.todayYmd()
+    private val yesterday: String get() = WitaClock.yesterdayYmd()
 
     val demoUsers: MutableList<PortalUser> = mutableListOf(
         PortalUser(
@@ -290,7 +287,7 @@ class PortalRepository {
         nowMillis: Long = System.currentTimeMillis()
     ): KioskScanOutcome {
         val cleanToken = badgeToken.trim().uppercase()
-        val nowTimeLabel = "${LocalTime.now().format(timeFormatter)} WITA"
+        val nowTimeLabel = WitaClock.nowTimeLabelWita()
 
         val user = demoUsers.firstOrNull { it.badgeToken.equals(cleanToken, ignoreCase = true) }
             ?: return KioskScanOutcome(
@@ -593,7 +590,7 @@ class PortalRepository {
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
-        val ts = "$today ${LocalTime.now().format(timeFormatter)} WITA"
+        val ts = WitaClock.nowDateTimeLabelWita()
         auditLogs.add(
             0,
             AuditLogEntry(
