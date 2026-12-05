@@ -25,5 +25,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added **Play Integrity** (release builds) + **Debug Provider** (emulator/test builds) in `MyLibertyApp.kt` to protect Firestore and Gemini quotas.
 - **Security & Governance Hardening (`b7274a9`):**
   - Adopted key audit lessons from the SPA blueprint (without any main/satellite branch terms): province-wide **Instructor Leader** academic read scope, **Maker-Checker (no self-approval)** on missing Clock-Out fixes, verified `kioskDeviceId`, server-authoritative timestamps (`request.time`), and deterministic daily timecard IDs (`{staffUid}_{YYYY-MM-DD}`).
-- **Project Documentation Baseline:**
+- **Project Documentation Baseline (`ef40461`):**
   - Added `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` as the permanent project baseline and development record.
+- **Mandatory Documentation Sync Rule (`AGENTS.md`):**
+  - Made it an explicit, mandatory working rule in `AGENTS.md`, `README.md`, and `docs/BLUEPRINT.md` that every future change must update all affected docs (`README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`) in the same commit.

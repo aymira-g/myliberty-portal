@@ -3,7 +3,8 @@
 **Status:** Approved Baseline (Kota Gorontalo V1 Pilot)  
 **Platform:** Native Android first (Firebase backend ready for a future free Web companion)  
 **Budget Rule:** **\$0 Development & Free-Tier Setup** (Firebase Spark Plan — no credit card required)  
-**Communication Rule:** Plain, everyday language (no unexplained coding jargon)
+**Communication Rule:** Plain, everyday language (no unexplained coding jargon)  
+**Documentation Sync Rule (Mandatory):** Every code, policy, role, or security change MUST update `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` accordingly in the same commit.
 
 ---
 

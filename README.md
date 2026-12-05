@@ -37,3 +37,6 @@ It is designed around two core principles:
 - **[docs/BLUEPRINT.md](docs/BLUEPRINT.md)** — Authoritative MyLiberty organization baseline, roles, governance & attendance rules.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
 - **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
+
+> [!IMPORTANT]
+> **Mandatory Documentation Sync Rule:** Whenever any feature, role, branch rule, database structure, or security rule is added or changed, **all relevant documentation files (`README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`) MUST be updated in the same commit** so the project baseline and development history never drift out of sync.
