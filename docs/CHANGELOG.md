@@ -87,3 +87,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added class roster matching (`getStudentsForClass`) and idempotent daily `CLASSROOM` attendance saving (`markClassRollCall` using deterministic ID `cls_{timetableId}_{studentUid}_{YYYY-MM-DD}`, create vs. immutable-safe status update + Audit Log).
   - Made Timetable class cards interactive for Instructors & Operational staff to open inline **Classroom Roll Call** with live Present/Late/Absent/Excused tally, Front Office arrival clues, and approved parent excuse clues (kept read-only for Students & Parents).
   - Added roll call unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Shared `LibertyDropdown` Across All Form Pickers:**
+  - Promoted `LibertyDropdown` into shared `ui/components/LibertyComponents.kt` and replaced remaining multi-option `FilterChip` walls in `InstructorAiScreen.kt` (Division, Age Grouping, Academic Level) and `AttendanceScreen.kt` (Parent child picker for excuse notes) with clean Material 3 dropdowns, while keeping fast 1-tap action toggles (Kiosk 2-option scan modes, camera flip, Timetable day strip, and Roll Call status buttons).
+  - Synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.

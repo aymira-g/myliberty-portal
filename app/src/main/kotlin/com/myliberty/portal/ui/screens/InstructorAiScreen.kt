@@ -2,8 +2,6 @@ package com.myliberty.portal.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +12,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,8 +30,8 @@ import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.ui.PortalUiState
+import com.myliberty.portal.ui.components.LibertyDropdown
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InstructorAiScreen(
     state: PortalUiState,
@@ -86,42 +83,36 @@ fun InstructorAiScreen(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("1. Quick 5-Minute Class Warmup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Division.entries.forEach { div ->
-                        FilterChip(
-                            selected = selectedDivision == div,
-                            onClick = {
-                                selectedDivision = div
-                                selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.KINDERGARTEN_A else AgeGroup.SOPHOMORE
-                            },
-                            label = { Text(div.displayName) }
-                        )
+                LibertyDropdown(
+                    label = "Division",
+                    selectedText = selectedDivision.displayName,
+                    options = Division.entries,
+                    optionLabel = { it.displayName },
+                    onSelect = { div ->
+                        selectedDivision = div
+                        selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.KINDERGARTEN_A else AgeGroup.SOPHOMORE
                     }
-                }
+                )
 
                 val ageOptions = AgeGroup.entries.filter {
                     it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ageOptions.forEach { ag ->
-                        FilterChip(
-                            selected = selectedAgeGroup == ag,
-                            onClick = { selectedAgeGroup = ag },
-                            label = { Text(ag.displayName) }
-                        )
-                    }
-                }
+                LibertyDropdown(
+                    label = "Age Grouping",
+                    selectedText = selectedAgeGroup.displayName,
+                    options = ageOptions,
+                    optionLabel = { it.displayName },
+                    onSelect = { selectedAgeGroup = it }
+                )
 
                 if (selectedDivision.hasAcademicLevels) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AcademicLevel.entries.forEach { lvl ->
-                            FilterChip(
-                                selected = selectedLevel == lvl,
-                                onClick = { selectedLevel = lvl },
-                                label = { Text(lvl.displayName) }
-                            )
-                        }
-                    }
+                    LibertyDropdown(
+                        label = "Academic Level (Course)",
+                        selectedText = selectedLevel.displayName,
+                        options = AcademicLevel.entries,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedLevel = it }
+                    )
                 }
 
                 OutlinedTextField(

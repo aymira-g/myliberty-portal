@@ -2,8 +2,6 @@ package com.myliberty.portal.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +12,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,8 +32,8 @@ import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.ui.PortalUiState
+import com.myliberty.portal.ui.components.LibertyDropdown
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AttendanceScreen(
     state: PortalUiState,
@@ -143,15 +140,14 @@ fun AttendanceScreen(
                         fontWeight = FontWeight.Bold
                     )
                     if (linkedChildren.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            linkedChildren.forEach { child ->
-                                FilterChip(
-                                    selected = selectedChildUid == child.uid,
-                                    onClick = { selectedChildUid = child.uid },
-                                    label = { Text(child.displayName) }
-                                )
-                            }
-                        }
+                        val selectedChild = linkedChildren.firstOrNull { it.uid == selectedChildUid } ?: linkedChildren.first()
+                        LibertyDropdown(
+                            label = "Student / Child",
+                            selectedText = selectedChild.displayName,
+                            options = linkedChildren,
+                            optionLabel = { it.displayName },
+                            onSelect = { selectedChildUid = it.uid }
+                        )
                     }
                     OutlinedTextField(
                         value = excuseDate,
