@@ -218,4 +218,21 @@ class PortalGovernanceAuditTest {
         assertTrue(rina.isParent)
         assertFalse("Instructor + Operational Leader must NOT inherit Owner/Operational Admin directory authority", rina.canManageDirectory)
     }
+
+    @Test
+    fun addPerson_withAllSixBranchesAssignsAllSixGorontaloBranches() {
+        val repo = PortalRepository()
+        val created = repo.addPerson(
+            displayName = "Lead Province Instructor",
+            email = "lead.province@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR_LEADER),
+            branches = Branch.entries,
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertEquals(6, created.allBranches.size)
+        assertTrue(created.hasProvinceWideAcademicScope)
+    }
 }

@@ -510,7 +510,7 @@ class PortalViewModel(
         displayName: String,
         email: String,
         roles: List<UserRole>,
-        branch: Branch,
+        branches: List<Branch>,
         studentDivision: Division?,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
@@ -518,33 +518,43 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val targetBranches = branches.distinct().ifEmpty { listOf(user.primaryBranch) }
         val actor = "${user.displayName} (${user.rolesSummary})"
         val created = repository.addPerson(
             displayName = displayName,
             email = email,
             roles = roles,
-            branch = branch,
+            branches = targetBranches,
             studentDivision = studentDivision,
             ageGroup = ageGroup,
             academicLevel = academicLevel,
             actorName = actor
         )
         val latestAudit = repository.auditLogs.firstOrNull()
+        val primaryBranchId = targetBranches.first().id
         _uiState.update {
             it.copy(
                 demoUsers = repository.demoUsers.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Added ${created.displayName} · Badge QR: ${created.badgeToken}"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving ${created.displayName} (${created.badgeToken}) to Firebase..."
+                } else {
+                    "Added ${created.displayName} · Badge QR: ${created.badgeToken}"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncUserProfile(created)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, primaryBranchId) } ?: Result.success(Unit)
                 if (res.isFailure || auditRes.isFailure) {
                     val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud save failed (Add Person): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved ${created.displayName} (${created.badgeToken}) to Firebase!")
                     }
                 }
             }

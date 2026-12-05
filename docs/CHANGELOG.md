@@ -72,3 +72,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added a dedicated **"My Children (Parent View)"** card on `HomeScreen.kt`, displayed all user roles cleanly inside the Liberty Navy Hero Banner, added a multi-role union test in `PortalGovernanceAuditTest.kt`, and synced `README.md`, `docs/BLUEPRINT.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
 - **Kota Gorontalo Real-Device Pilot Launch Checklist:**
   - Added `docs/PILOT_LAUNCH_CHECKLIST.md` with plain-language 4-step instructions to create the first real Owner account in Firebase (`myliberty-portal-gtlo`), install the APK on a real Android phone, run 1-Tap Kota Gorontalo Cloud Setup, and test live camera QR scanning end-to-end; synced `README.md` and `docs/CHANGELOG.md`.
+- **Admin Management UX Upgrade (Dropdowns, All-6-Branches Option & Inline Validation):**
+  - Replaced cluttered chip walls in `AdminManageScreen.kt` with clean Material 3 dropdowns (`LibertyDropdown`) across People, Guardians, and Timetables.
+  - Added **"All 6 Gorontalo Branches"** branch option for `Owner`, `Director`, `Vice Director`, and `Instructor Leader` (updating `addPerson` to support multi-branch assignments).
+  - Fixed silent "Create Profile" taps by adding immediate inline validation and save confirmation right above the Create button, added a 6-branch `addPerson` unit test in `PortalGovernanceAuditTest.kt`, and synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.

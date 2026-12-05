@@ -13,9 +13,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,8 +46,9 @@ import com.myliberty.portal.ui.PortalUiState
 /**
  * In-App Admin Management Screen.
  * Strictly restricted to Owner and Operational Admin.
+ * Uses clean Material 3 dropdowns, supports "All 6 Gorontalo Branches" for Owner/Executives/Instructor Leader,
+ * and shows immediate inline validation & save feedback.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminManageScreen(
     state: PortalUiState,
@@ -49,7 +56,7 @@ fun AdminManageScreen(
         displayName: String,
         email: String,
         roles: List<UserRole>,
-        branch: Branch,
+        branches: List<Branch>,
         studentDivision: Division?,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
@@ -111,7 +118,7 @@ fun AdminManageScreen(
             color = MaterialTheme.colorScheme.primary
         )
 
-        // 1-Tap Kota Gorontalo Cloud Setup Card (Registers approved Kiosk + starter timetables in Firestore)
+        // 1-Tap Kota Gorontalo Cloud Setup Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -171,32 +178,95 @@ fun AdminManageScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> LibertyDropdown(
+    label: String,
+    selectedText: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = selectedText,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(item)) },
+                    onClick = {
+                        onSelect(item)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+private data class BranchOption(
+    val label: String,
+    val branches: List<Branch>
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManagePeopleSection(
     state: PortalUiState,
     isOwner: Boolean,
     defaultBranch: Branch,
-    onAddPerson: (String, String, List<UserRole>, Branch, Division?, AgeGroup?, AcademicLevel?) -> Unit
+    onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var selectedBranch by remember { mutableStateOf(defaultBranch) }
-    var selectedRoles by remember { mutableStateOf(setOf(UserRole.STUDENT)) }
+    var selectedRoles by remember { mutableStateOf(listOf(UserRole.STUDENT)) }
     var selectedDivision by remember { mutableStateOf(Division.ENGLISH_COURSE) }
     var selectedAgeGroup by remember { mutableStateOf(AgeGroup.FRESHMAN) }
     var selectedLevel by remember { mutableStateOf(AcademicLevel.WARRIOR) }
+    var formFeedback by remember { mutableStateOf<String?>(null) }
+    var formIsError by remember { mutableStateOf(false) }
 
     val allowedRoles = remember(isOwner) {
         if (isOwner) {
             UserRole.entries
         } else {
-            // Operational Admin cannot grant Owner / Executive roles
             UserRole.entries.filter { it !in setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR) }
         }
     }
-    val allowedBranches = remember(isOwner, defaultBranch) {
-        if (isOwner) Branch.entries else listOf(defaultBranch)
+
+    // "All 6 Gorontalo Branches" option appears for Owner, Executives (Director/Vice Director), and Instructor Leader
+    val supportsAllBranches = selectedRoles.any {
+        it in setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR, UserRole.INSTRUCTOR_LEADER)
+    }
+
+    val branchOptions = remember(isOwner, defaultBranch, supportsAllBranches) {
+        buildList {
+            if (isOwner && supportsAllBranches) {
+                add(BranchOption("All 6 Gorontalo Branches", Branch.entries))
+            }
+            val singleBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
+            singleBranches.forEach { b -> add(BranchOption(b.displayName, listOf(b))) }
+        }
+    }
+    var selectedBranchOption by remember(branchOptions) {
+        mutableStateOf(branchOptions.first())
     }
 
     Card(
@@ -207,105 +277,137 @@ private fun ManagePeopleSection(
             Text("Add Staff or Student", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    formFeedback = null
+                },
                 label = { Text("Full Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = email,
-                onValueChange = { email = it },
-                label = { Text("Email Address") },
+                onValueChange = {
+                    email = it
+                    formFeedback = null
+                },
+                label = { Text("Email Address (e.g. name@myliberty.sch.id)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text("Branch", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            // Role Dropdown (supports multi-role: selecting a role adds/toggles it; tap pill below to remove)
+            LibertyDropdown(
+                label = "Add / Toggle Role (Multi-role supported)",
+                selectedText = selectedRoles.joinToString(" · ") { it.displayName },
+                options = allowedRoles,
+                optionLabel = { role ->
+                    val prefix = if (role in selectedRoles) "✓ " else ""
+                    "$prefix${role.displayName} (${role.orgGroup})"
+                },
+                onSelect = { role ->
+                    selectedRoles = if (role in selectedRoles) {
+                        if (selectedRoles.size > 1) selectedRoles - role else selectedRoles
+                    } else {
+                        selectedRoles + role
+                    }
+                    formFeedback = null
+                }
+            )
+
+            // Selected Roles removable pills
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                allowedBranches.forEach { branch ->
-                    FilterChip(
-                        selected = selectedBranch == branch,
-                        onClick = { selectedBranch = branch },
-                        label = { Text(branch.displayName) }
+                selectedRoles.forEach { role ->
+                    InputChip(
+                        selected = true,
+                        onClick = {
+                            if (selectedRoles.size > 1) selectedRoles = selectedRoles - role
+                        },
+                        label = { Text(if (selectedRoles.size > 1) "${role.displayName} ×" else role.displayName) }
                     )
                 }
             }
 
-            Text("Role(s) — Multi-role supported", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                allowedRoles.forEach { role ->
-                    val isSelected = role in selectedRoles
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            selectedRoles = if (isSelected && selectedRoles.size > 1) {
-                                selectedRoles - role
-                            } else {
-                                selectedRoles + role
-                            }
-                        },
-                        label = { Text(role.displayName) }
-                    )
-                }
-            }
+            // Branch Dropdown (includes "All 6 Gorontalo Branches" for Owner / Executives / Instructor Leader)
+            LibertyDropdown(
+                label = "Branch Scope",
+                selectedText = selectedBranchOption.label,
+                options = branchOptions,
+                optionLabel = { it.label },
+                onSelect = { selectedBranchOption = it }
+            )
 
             if (UserRole.STUDENT in selectedRoles) {
-                Text("Student Division", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Division.entries.forEach { div ->
-                        FilterChip(
-                            selected = selectedDivision == div,
-                            onClick = {
-                                selectedDivision = div
-                                selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
-                            },
-                            label = { Text(div.displayName) }
-                        )
+                LibertyDropdown(
+                    label = "Student Division",
+                    selectedText = selectedDivision.displayName,
+                    options = Division.entries,
+                    optionLabel = { it.displayName },
+                    onSelect = { div ->
+                        selectedDivision = div
+                        selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
                     }
-                }
+                )
 
                 val ageOptions = AgeGroup.entries.filter {
                     it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
                 }
-                Text("Age Grouping", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ageOptions.forEach { ag ->
-                        FilterChip(
-                            selected = selectedAgeGroup == ag,
-                            onClick = { selectedAgeGroup = ag },
-                            label = { Text("${ag.displayName} (${ag.ageOrGradeHint})") }
-                        )
-                    }
-                }
+                LibertyDropdown(
+                    label = "Age Grouping",
+                    selectedText = "${selectedAgeGroup.displayName} (${selectedAgeGroup.ageOrGradeHint})",
+                    options = ageOptions,
+                    optionLabel = { "${it.displayName} (${it.ageOrGradeHint})" },
+                    onSelect = { selectedAgeGroup = it }
+                )
 
                 if (selectedDivision.hasAcademicLevels) {
-                    Text("Academic Level (Course)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AcademicLevel.entries.forEach { lvl ->
-                            FilterChip(
-                                selected = selectedLevel == lvl,
-                                onClick = { selectedLevel = lvl },
-                                label = { Text(lvl.displayName) }
-                            )
-                        }
-                    }
+                    LibertyDropdown(
+                        label = "Academic Level (Course)",
+                        selectedText = selectedLevel.displayName,
+                        options = AcademicLevel.entries,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedLevel = it }
+                    )
                 }
+            }
+
+            formFeedback?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (formIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
             }
 
             Button(
                 onClick = {
-                    if (name.isNotBlank() && email.isNotBlank()) {
-                        onAddPerson(
-                            name,
-                            email,
-                            selectedRoles.toList(),
-                            selectedBranch,
-                            if (UserRole.STUDENT in selectedRoles) selectedDivision else null,
-                            if (UserRole.STUDENT in selectedRoles) selectedAgeGroup else null,
-                            if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
-                        )
-                        name = ""
-                        email = ""
+                    val cleanName = name.trim()
+                    val cleanEmail = email.trim()
+                    when {
+                        cleanName.isEmpty() -> {
+                            formIsError = true
+                            formFeedback = "Please enter the person's Full Name first."
+                        }
+                        cleanEmail.isEmpty() || !cleanEmail.contains("@") || !cleanEmail.contains(".") -> {
+                            formIsError = true
+                            formFeedback = "Please enter a valid Email Address (for example: name@myliberty.sch.id)."
+                        }
+                        else -> {
+                            onAddPerson(
+                                cleanName,
+                                cleanEmail,
+                                selectedRoles,
+                                selectedBranchOption.branches,
+                                if (UserRole.STUDENT in selectedRoles) selectedDivision else null,
+                                if (UserRole.STUDENT in selectedRoles) selectedAgeGroup else null,
+                                if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
+                            )
+                            formIsError = false
+                            formFeedback = "Created profile for $cleanName (${selectedBranchOption.label}) — see Directory below!"
+                            name = ""
+                            email = ""
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -327,6 +429,11 @@ private fun ManagePeopleSection(
         )
     }
     state.demoUsers.forEach { u ->
+        val branchDisplay = if (u.allBranches.size == Branch.entries.size) {
+            "All 6 Gorontalo Branches"
+        } else {
+            u.allBranches.joinToString(", ") { it.displayName }
+        }
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
@@ -337,12 +444,12 @@ private fun ManagePeopleSection(
             ) {
                 Text(u.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = u.assignments.joinToString(" · ") { it.role.displayName },
+                    text = u.rolesSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "${u.primaryBranch.displayName} · Badge: ${u.badgeToken}",
+                    text = "$branchDisplay · Badge: ${u.badgeToken}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -364,7 +471,6 @@ private fun ManagePeopleSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManageGuardiansSection(
     state: PortalUiState,
@@ -373,8 +479,9 @@ private fun ManageGuardiansSection(
     val parents = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.PARENT } }
     val students = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.STUDENT } }
 
-    var selectedParentUid by remember(parents) { mutableStateOf(parents.firstOrNull()?.uid.orEmpty()) }
-    var selectedStudentUid by remember(students) { mutableStateOf(students.firstOrNull()?.uid.orEmpty()) }
+    var selectedParent by remember(parents) { mutableStateOf(parents.firstOrNull()) }
+    var selectedStudent by remember(students) { mutableStateOf(students.firstOrNull()) }
+    var linkFeedback by remember { mutableStateOf<String?>(null) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -388,49 +495,58 @@ private fun ManageGuardiansSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Text("Select Parent / Guardian", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                parents.forEach { p ->
-                    FilterChip(
-                        selected = selectedParentUid == p.uid,
-                        onClick = { selectedParentUid = p.uid },
-                        label = { Text(p.displayName) }
-                    )
-                }
-            }
+            if (parents.isEmpty() || students.isEmpty()) {
+                Text(
+                    text = "Add at least one Parent and one Student in the People tab first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                LibertyDropdown(
+                    label = "Select Parent / Guardian",
+                    selectedText = selectedParent?.displayName ?: "Choose Parent",
+                    options = parents,
+                    optionLabel = { "${it.displayName} (${it.email})" },
+                    onSelect = { selectedParent = it }
+                )
 
-            Text("Select Student", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                students.forEach { s ->
-                    FilterChip(
-                        selected = selectedStudentUid == s.uid,
-                        onClick = { selectedStudentUid = s.uid },
-                        label = { Text(s.displayName) }
-                    )
-                }
-            }
+                LibertyDropdown(
+                    label = "Select Student",
+                    selectedText = selectedStudent?.displayName ?: "Choose Student",
+                    options = students,
+                    optionLabel = { "${it.displayName} (${it.studentDivision?.displayName ?: "Student"})" },
+                    onSelect = { selectedStudent = it }
+                )
 
-            Button(
-                onClick = {
-                    if (selectedParentUid.isNotBlank() && selectedStudentUid.isNotBlank()) {
-                        onLinkGuardian(selectedParentUid, selectedStudentUid)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Verify & Save Guardian Link")
+                linkFeedback?.let { msg ->
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+
+                Button(
+                    onClick = {
+                        val p = selectedParent
+                        val s = selectedStudent
+                        if (p != null && s != null) {
+                            onLinkGuardian(p.uid, s.uid)
+                            linkFeedback = "Linked ${p.displayName} -> ${s.displayName}!"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Verify & Save Guardian Link")
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManageTimetablesSection(
     isOwner: Boolean,
     defaultBranch: Branch,
     onAddTimetable: (Branch, Division, String, String, String, String, String, String, AgeGroup?, AcademicLevel?) -> Unit
 ) {
+    val allowedBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
     var selectedBranch by remember { mutableStateOf(defaultBranch) }
     var selectedDivision by remember { mutableStateOf(Division.ENGLISH_COURSE) }
     var selectedDay by remember { mutableStateOf("Mon") }
@@ -441,8 +557,7 @@ private fun ManageTimetablesSection(
     var endTime by remember { mutableStateOf("15:30") }
     var selectedAgeGroup by remember { mutableStateOf(AgeGroup.FRESHMAN) }
     var selectedLevel by remember { mutableStateOf(AcademicLevel.WARRIOR) }
-
-    val allowedBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
+    var scheduleFeedback by remember { mutableStateOf<String?>(null) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -451,45 +566,39 @@ private fun ManageTimetablesSection(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Add Class to Timetable", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-            if (allowedBranches.size > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    allowedBranches.forEach { b ->
-                        FilterChip(
-                            selected = selectedBranch == b,
-                            onClick = { selectedBranch = b },
-                            label = { Text(b.displayName) }
-                        )
-                    }
-                }
-            }
+            LibertyDropdown(
+                label = "Branch",
+                selectedText = selectedBranch.displayName,
+                options = allowedBranches,
+                optionLabel = { it.displayName },
+                onSelect = { selectedBranch = it }
+            )
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Division.entries.forEach { div ->
-                    FilterChip(
-                        selected = selectedDivision == div,
-                        onClick = {
-                            selectedDivision = div
-                            selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
-                        },
-                        label = { Text(div.displayName) }
-                    )
+            LibertyDropdown(
+                label = "Division",
+                selectedText = selectedDivision.displayName,
+                options = Division.entries,
+                optionLabel = { it.displayName },
+                onSelect = { div ->
+                    selectedDivision = div
+                    selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
                 }
-            }
+            )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri").forEach { d ->
-                    FilterChip(
-                        selected = selectedDay == d,
-                        onClick = { selectedDay = d },
-                        label = { Text(d) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            LibertyDropdown(
+                label = "Day of Week",
+                selectedText = selectedDay,
+                options = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat"),
+                optionLabel = { it },
+                onSelect = { selectedDay = it }
+            )
 
             OutlinedTextField(
                 value = className,
-                onValueChange = { className = it },
+                onValueChange = {
+                    className = it
+                    scheduleFeedback = null
+                },
                 label = { Text("Class Name (e.g. English Elite A)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -527,9 +636,15 @@ private fun ManageTimetablesSection(
                 )
             }
 
+            scheduleFeedback?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
             Button(
                 onClick = {
-                    if (className.isNotBlank()) {
+                    if (className.isBlank()) {
+                        scheduleFeedback = "Please enter a Class Name first."
+                    } else {
                         onAddTimetable(
                             selectedBranch,
                             selectedDivision,
@@ -542,6 +657,7 @@ private fun ManageTimetablesSection(
                             selectedAgeGroup,
                             if (selectedDivision.hasAcademicLevels) selectedLevel else null
                         )
+                        scheduleFeedback = "Added '$className' ($selectedDay $startTime-$endTime) to Timetable!"
                         className = ""
                     }
                 },

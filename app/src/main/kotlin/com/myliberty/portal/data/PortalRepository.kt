@@ -516,7 +516,7 @@ class PortalRepository {
         displayName: String,
         email: String,
         roles: List<com.myliberty.portal.model.UserRole>,
-        branch: Branch,
+        branches: List<Branch>,
         studentDivision: Division?,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
@@ -526,28 +526,37 @@ class PortalRepository {
         val randomCode = UUID.randomUUID().toString().replace("-", "").uppercase().take(8)
         val badgeToken = "MLB-${randomCode.substring(0, 4)}-${randomCode.substring(4, 8)}"
         val isStudent = com.myliberty.portal.model.UserRole.STUDENT in roles
+        val targetBranches = branches.distinct().ifEmpty { listOf(Branch.KOTA_GORONTALO) }
+        val assignments = targetBranches.flatMap { branch ->
+            roles.map { role ->
+                RoleAssignment(
+                    role = role,
+                    branch = branch,
+                    division = if (isStudent) studentDivision else null
+                )
+            }
+        }
         val newUser = PortalUser(
             uid = cleanId,
             displayName = displayName.trim(),
             email = email.trim(),
             badgeToken = badgeToken,
             badgeActive = true,
-            assignments = roles.map { role ->
-                RoleAssignment(
-                    role = role,
-                    branch = branch,
-                    division = if (isStudent) studentDivision else null
-                )
-            },
+            assignments = assignments,
             studentDivision = if (isStudent) studentDivision else null,
             ageGroup = if (isStudent) ageGroup else null,
             academicLevel = if (isStudent && studentDivision?.hasAcademicLevels == true) academicLevel else null
         )
         demoUsers.add(0, newUser)
+        val branchSummary = if (targetBranches.size == Branch.entries.size) {
+            "All 6 Gorontalo Branches"
+        } else {
+            targetBranches.joinToString(", ") { it.displayName }
+        }
         appendAudit(
             actorName = actorName,
             action = "User Profile Created",
-            detail = "${newUser.displayName} (${roles.joinToString(", ") { it.displayName }}) · ${branch.displayName} · Badge $badgeToken",
+            detail = "${newUser.displayName} (${roles.joinToString(", ") { it.displayName }}) · $branchSummary · Badge $badgeToken",
             reason = "Added via In-App Admin Management"
         )
         return newUser

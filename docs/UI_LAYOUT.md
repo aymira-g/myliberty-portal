@@ -30,6 +30,7 @@ We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty
 - **Vertical Rhythm:** `12dp–14dp` gap between cards; clear bold section titles above each group.
 - **Top App Bar:** Shows **MyLiberty Portal**, combined **Roles · Branch** subtitle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**.
 - **Single Unified Multi-Role Home Dashboard:** No role switcher required — the Hero Banner displays all of a user's roles as clean pills, and modular cards (Operations/Kiosk, Instructor AI Helper, My Children/Parent Excuse, 6-Branch Overview) automatically appear for every capability the user holds.
+- **Clean Dropdown Forms (`Manage` Tab):** Uses Material 3 `ExposedDropdownMenuBox` dropdowns for Roles, Branches (including **"All 6 Gorontalo Branches"** for Owner, Executives, and Instructor Leader), Divisions, Age Groups, Academic Levels, Guardian Links, and Timetable Days, with immediate inline validation & save feedback.
 - **Bottom Navigation Bar:**
   - Regular users (12 roles): **4 clean tabs** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
   - **Owner & Operational Admin only:** **5 tabs** — adds `Manage` for directory, guardian links, timetables, and cloud setup.
