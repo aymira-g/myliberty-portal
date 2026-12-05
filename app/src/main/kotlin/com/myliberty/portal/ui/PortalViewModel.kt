@@ -1,6 +1,8 @@
 package com.myliberty.portal.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 enum class PortalTab(val label: String) {
     HOME("Home"),
@@ -27,6 +30,7 @@ enum class PortalTab(val label: String) {
 
 data class PortalUiState(
     val currentUser: PortalUser? = null,
+    val isLiveFirebaseSession: Boolean = false,
     val activeAssignmentIndex: Int = 0,
     val selectedTab: PortalTab = PortalTab.HOME,
     val selectedDay: String = "Mon",
@@ -49,7 +53,8 @@ data class PortalUiState(
 }
 
 class PortalViewModel(
-    private val repository: PortalRepository = PortalRepository()
+    private val repository: PortalRepository = PortalRepository(),
+    private val firebaseSync: FirebasePortalSync = FirebasePortalSync()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -68,19 +73,39 @@ class PortalViewModel(
             _uiState.update { it.copy(loginError = "Please enter your email and password.") }
             return
         }
-        val user = repository.findUserByEmail(email)
-        if (user == null) {
-            _uiState.update {
-                it.copy(loginError = "No pilot account found for '$email'. Try a Quick Pilot Sign-In below!")
+        // Try live Firebase Authentication first; fall back to local pilot demo accounts if offline/not yet created.
+        viewModelScope.launch {
+            val firebaseResult = firebaseSync.signInWithEmail(email, password)
+            if (firebaseResult.isSuccess) {
+                val user = firebaseResult.getOrThrow()
+                _uiState.update {
+                    it.copy(
+                        currentUser = user,
+                        isLiveFirebaseSession = true,
+                        activeAssignmentIndex = 0,
+                        selectedTab = PortalTab.HOME,
+                        isKioskModeActive = false,
+                        loginError = null,
+                        bannerMessage = "Live Firebase Sync Connected · ${user.displayName}"
+                    )
+                }
+            } else {
+                val localUser = repository.findUserByEmail(email)
+                if (localUser != null) {
+                    signInAs(localUser)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            loginError = firebaseResult.exceptionOrNull()?.localizedMessage
+                                ?: "Account not found. Try a Quick Pilot Preview account below!"
+                        )
+                    }
+                }
             }
-            return
         }
-        signInAs(user)
     }
 
     fun signInWithGoogleWorkspaceDemo() {
-        // In production Firebase Auth, this launches Android Credential Manager for Google Workspace SSO.
-        // For the offline/pilot build, sign into our multi-role Kota Gorontalo staff account.
         signInAs(repository.demoUsers.first())
     }
 
@@ -88,19 +113,22 @@ class PortalViewModel(
         _uiState.update {
             it.copy(
                 currentUser = user,
+                isLiveFirebaseSession = false,
                 activeAssignmentIndex = 0,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
                 loginError = null,
-                bannerMessage = "Signed in as ${user.displayName}"
+                bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
         }
     }
 
     fun signOut() {
+        firebaseSync.signOut()
         _uiState.update {
             it.copy(
                 currentUser = null,
+                isLiveFirebaseSession = false,
                 activeAssignmentIndex = 0,
                 isKioskModeActive = false,
                 lastKioskConfirmation = null,
@@ -146,6 +174,9 @@ class PortalViewModel(
             punchMode = state.kioskPunchMode,
             scope = state.kioskStudentScope
         )
+        val latestStudent = repository.studentAttendance.firstOrNull()
+        val latestStaff = repository.staffTimeLogs.firstOrNull()
+
         _uiState.update {
             it.copy(
                 lastKioskConfirmation = result,
@@ -154,13 +185,24 @@ class PortalViewModel(
                 auditLogs = repository.auditLogs.toList()
             )
         }
+
+        if (state.isLiveFirebaseSession && result.success && !result.isDuplicateIgnored) {
+            viewModelScope.launch {
+                latestStudent?.let { firebaseSync.syncStudentAttendance(it) }
+                latestStaff?.let { firebaseSync.syncStaffTimeLog(it) }
+            }
+        }
     }
 
     fun cycleStudentAttendance(recordId: String, current: AttendanceStatus) {
         val order = AttendanceStatus.entries
         val next = order[(order.indexOf(current) + 1) % order.size]
-        val actor = _uiState.value.currentUser?.displayName ?: "Staff"
+        val state = _uiState.value
+        val actor = state.currentUser?.displayName ?: "Staff"
         repository.updateStudentStatus(recordId, next, actor)
+        val updatedRec = repository.studentAttendance.firstOrNull { it.id == recordId }
+        val latestAudit = repository.auditLogs.firstOrNull()
+
         _uiState.update {
             it.copy(
                 studentAttendance = repository.studentAttendance.toList(),
@@ -168,11 +210,22 @@ class PortalViewModel(
                 bannerMessage = "Updated status to ${next.label} (logged in Audit History)"
             )
         }
+
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                updatedRec?.let { firebaseSync.syncStudentAttendance(it) }
+                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+            }
+        }
     }
 
     fun resolveMissingClockOut(logId: String) {
-        val actor = _uiState.value.currentUser?.displayName ?: "Operational Admin"
+        val state = _uiState.value
+        val actor = state.currentUser?.displayName ?: "Operational Admin"
         repository.resolveMissingClockOut(logId, "17:00 WITA", actor)
+        val updatedLog = repository.staffTimeLogs.firstOrNull { it.id == logId }
+        val latestAudit = repository.auditLogs.firstOrNull()
+
         _uiState.update {
             it.copy(
                 staffTimeLogs = repository.staffTimeLogs.toList(),
@@ -180,12 +233,22 @@ class PortalViewModel(
                 bannerMessage = "Missing Clock-Out fixed & recorded in Audit Log"
             )
         }
+
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                updatedLog?.let { firebaseSync.syncStaffTimeLog(it) }
+                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+            }
+        }
     }
 
     fun reissueCurrentUserBadge() {
-        val user = _uiState.value.currentUser ?: return
+        val state = _uiState.value
+        val user = state.currentUser ?: return
         val newToken = repository.reissueBadge(user.uid, user.displayName) ?: return
-        val updatedUser = repository.demoUsers.firstOrNull { it.uid == user.uid }
+        val updatedUser = repository.demoUsers.firstOrNull { it.uid == user.uid } ?: user.copy(badgeToken = newToken)
+        val latestAudit = repository.auditLogs.firstOrNull()
+
         _uiState.update {
             it.copy(
                 currentUser = updatedUser,
@@ -193,6 +256,12 @@ class PortalViewModel(
                 auditLogs = repository.auditLogs.toList(),
                 bannerMessage = "Old badge disabled. New badge code: $newToken"
             )
+        }
+
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+            }
         }
     }
 }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "742294408247",
+    "project_id": "myliberty-portal-gtlo",
+    "storage_bucket": "myliberty-portal-gtlo.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:742294408247:android:de0b4ec435a92acbdfc3b2",
+        "android_client_info": {
+          "package_name": "com.myliberty.portal"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDWAZPD4H4L6BaREPmBivO-rnvKm_31-x4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

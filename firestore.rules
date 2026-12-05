@@ -1,0 +1,635 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — MyLiberty Portal (Firebase Spark Free Plan)
+// ===============================================================
+//
+// Roles are stored in /users/{uid} (no Cloud Functions required on Spark)
+// and strictly protected against self-escalation or cross-branch tampering.
+//
+// Collection: branches
+// Document ID: branchId (e.g., "kota_gorontalo")
+// Fields:
+//   - displayName: string (required, 1..100 chars)
+//   - isPilot: bool (optional)
+//   - address: string (optional, 0..300 chars)
+//   - active: bool (optional)
+//   - createdAt: timestamp (optional, immutable on update)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: users
+// Document ID: uid (Firebase Auth UID)
+// Fields:
+//   - displayName: string (required, 1..100 chars)
+//   - email: string (required, valid email, <= 254 chars)
+//   - roles: list<string> (required, 1..10 items, valid UserRole IDs)
+//   - branchIds: list<string> (required, 1..20 items)
+//   - badgeToken: string (required, 4..64 chars)
+//   - badgeActive: bool (required)
+//   - linkedStudentIds: list<string> (optional/nullable, <= 20 items)
+//   - studentDivision: string (optional/nullable, valid Division ID)
+//   - ageGroup: string (optional/nullable, valid AgeGroup ID)
+//   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//
+// Collection: guardianLinks
+// Document ID: linkId
+// Fields:
+//   - parentUid: string (required, 1..128 chars, immutable)
+//   - studentUid: string (required, 1..128 chars, != parentUid, immutable)
+//   - branchId: string (required, 1..64 chars)
+//   - verifiedByUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//
+// Collection: timetables
+// Document ID: entryId
+// Fields:
+//   - branchId: string (required, 1..64 chars)
+//   - divisionId: string (required, valid Division ID)
+//   - className: string (required, 1..120 chars)
+//   - room: string (required, 1..60 chars)
+//   - instructorName: string (required, 1..100 chars)
+//   - dayOfWeek: string (required, Mon..Sun)
+//   - startTime: string (required, HH:MM 24h)
+//   - endTime: string (required, HH:MM 24h)
+//   - ageGroup: string (optional/nullable, valid AgeGroup ID)
+//   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//
+// Collection: kioskDevices
+// Document ID: deviceId
+// Fields:
+//   - branchId: string (required, 1..64 chars)
+//   - label: string (required, 1..100 chars)
+//   - active: bool (required)
+//   - registeredByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//
+// Collection: attendanceRecords
+// Document ID: recordId
+// Fields:
+//   - studentUid: string (required, 1..128 chars, immutable)
+//   - studentName: string (optional/nullable, 1..100 chars)
+//   - branchId: string (required, 1..64 chars, immutable)
+//   - className: string (required, 1..120 chars)
+//   - date: string (required, YYYY-MM-DD, immutable)
+//   - timeLabel: string (optional/nullable, 1..32 chars)
+//   - status: string (required, PRESENT | LATE | ABSENT | EXCUSED)
+//   - scope: string (required, BRANCH_ARRIVAL | CLASSROOM)
+//   - recordedByUid: string (required, 1..128 chars)
+//   - recordedAt: timestamp (required, == request.time on create, immutable)
+//
+// Collection: staffTimeLogs
+// Document ID: logId
+// Fields:
+//   - staffUid: string (required, 1..128 chars, immutable)
+//   - staffName: string (optional/nullable, 1..100 chars)
+//   - roleLabel: string (optional/nullable, 1..100 chars)
+//   - branchId: string (required, 1..64 chars, immutable)
+//   - date: string (required, YYYY-MM-DD, immutable)
+//   - clockInAt: timestamp (optional/nullable; at least one of clockInAt/clockOutAt required)
+//   - clockOutAt: timestamp (optional/nullable)
+//   - note: string (optional/nullable, 0..500 chars)
+//
+// Collection: auditLogs (STRICTLY APPEND-ONLY)
+// Document ID: logId
+// Fields:
+//   - actorUid: string (required, == request.auth.uid)
+//   - actorName: string (optional/nullable, 1..100 chars)
+//   - branchId: string (required, 1..64 chars)
+//   - action: string (required, 1..100 chars)
+//   - detail: string (required, 1..500 chars)
+//   - reason: string (optional/nullable, 0..500 chars)
+//   - timestamp: timestamp (required, == request.time)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Identity Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function currentUserExists() {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // ===============================================================
+    // Role & Branch Authorization Helpers
+    // ===============================================================
+
+    function executiveRoles() {
+      return ['owner', 'director', 'vice_director'];
+    }
+
+    function operationalAdminRoles() {
+      return ['division_manager', 'operational_leader', 'front_office', 'operational_admin'];
+    }
+
+    function instructorRoles() {
+      return ['instructor', 'instructor_leader'];
+    }
+
+    function allValidRoles() {
+      return [
+        'owner', 'director', 'vice_director',
+        'division_manager', 'operational_leader', 'front_office', 'operational_admin',
+        'janitor', 'instructor_leader', 'instructor',
+        'division_marketing', 'social_media_marketing',
+        'student', 'parent'
+      ];
+    }
+
+    function hasAnyRole(roleList) {
+      return currentUserExists() &&
+             'roles' in currentUser() &&
+             currentUser().roles is list &&
+             currentUser().roles.hasAny(roleList);
+    }
+
+    function hasExecutiveRole(roles) {
+      return roles is list && roles.hasAny(executiveRoles());
+    }
+
+    function isExecutive() {
+      return hasAnyRole(executiveRoles());
+    }
+
+    function isOperationalAdmin() {
+      return hasAnyRole(operationalAdminRoles());
+    }
+
+    function isInstructor() {
+      return hasAnyRole(instructorRoles());
+    }
+
+    function isBranchStaff() {
+      return isOperationalAdmin() || isInstructor();
+    }
+
+    function isAssignedToBranch(branchId) {
+      return currentUserExists() &&
+             'branchIds' in currentUser() &&
+             currentUser().branchIds is list &&
+             branchId is string &&
+             branchId in currentUser().branchIds;
+    }
+
+    function sharesBranchWith(targetBranchIds) {
+      return currentUserExists() &&
+             'branchIds' in currentUser() &&
+             currentUser().branchIds is list &&
+             targetBranchIds is list &&
+             targetBranchIds.hasAny(currentUser().branchIds);
+    }
+
+    function isLinkedParentOf(studentUid) {
+      return currentUserExists() &&
+             'linkedStudentIds' in currentUser() &&
+             currentUser().linkedStudentIds is list &&
+             studentUid is string &&
+             studentUid in currentUser().linkedStudentIds;
+    }
+
+    // ===============================================================
+    // Generic Field & Schema Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             validStringLength(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalTimestamp(field) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             request.resource.data[field] is timestamp;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidDateYmd(dateStr) {
+      return dateStr is string && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeHm(timeStr) {
+      return timeStr is string && timeStr.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidDivision(div) {
+      return div is string && div in [
+        'english_course', 'kids_division', 'toefl', 'professional_school'
+      ];
+    }
+
+    function isValidAgeGroup(group) {
+      return group is string && group in [
+        'freshman', 'sophomore', 'general',
+        'playgroup', 'kindergarten_a', 'kindergarten_b', 'kids_course'
+      ];
+    }
+
+    function isValidAcademicLevel(level) {
+      return level is string && level in [
+        'warrior', 'elite', 'master', 'grand_master', 'epic'
+      ];
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidBranch(data) {
+      return hasOnlyAllowedFields([
+               'displayName', 'isPilot', 'address', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['displayName']) &&
+             validStringLength(data.displayName, 1, 100) &&
+             isValidOptionalBool('isPilot') &&
+             isValidOptionalString('address', 0, 300) &&
+             isValidOptionalBool('active') &&
+             isValidOptionalTimestamp('createdAt') &&
+             isValidOptionalTimestamp('updatedAt');
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+               'displayName', 'email', 'roles', 'branchIds',
+               'badgeToken', 'badgeActive', 'linkedStudentIds',
+               'studentDivision', 'ageGroup', 'academicLevel'
+             ]) &&
+             hasRequiredFields([
+               'displayName', 'email', 'roles', 'branchIds', 'badgeToken', 'badgeActive'
+             ]) &&
+             validStringLength(data.displayName, 1, 100) &&
+             isValidEmail(data.email) &&
+             data.roles is list &&
+             data.roles.size() >= 1 &&
+             data.roles.size() <= 10 &&
+             data.roles.hasOnly(allValidRoles()) &&
+             data.branchIds is list &&
+             data.branchIds.size() >= 1 &&
+             data.branchIds.size() <= 20 &&
+             validStringLength(data.badgeToken, 4, 64) &&
+             data.badgeActive is bool &&
+             (!('linkedStudentIds' in data) ||
+              data.linkedStudentIds == null ||
+              (data.linkedStudentIds is list && data.linkedStudentIds.size() <= 20)) &&
+             (!('studentDivision' in data) ||
+              data.studentDivision == null ||
+              isValidDivision(data.studentDivision)) &&
+             (!('ageGroup' in data) ||
+              data.ageGroup == null ||
+              isValidAgeGroup(data.ageGroup)) &&
+             (!('academicLevel' in data) ||
+              data.academicLevel == null ||
+              isValidAcademicLevel(data.academicLevel));
+    }
+
+    function isValidGuardianLink(data) {
+      return hasOnlyAllowedFields([
+               'parentUid', 'studentUid', 'branchId', 'verifiedByUid', 'createdAt'
+             ]) &&
+             hasRequiredFields([
+               'parentUid', 'studentUid', 'branchId', 'verifiedByUid', 'createdAt'
+             ]) &&
+             validStringLength(data.parentUid, 1, 128) &&
+             validStringLength(data.studentUid, 1, 128) &&
+             data.parentUid != data.studentUid &&
+             validStringLength(data.branchId, 1, 64) &&
+             validStringLength(data.verifiedByUid, 1, 128) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidTimetableEntry(data) {
+      return hasOnlyAllowedFields([
+               'branchId', 'divisionId', 'className', 'room',
+               'instructorName', 'dayOfWeek', 'startTime', 'endTime',
+               'ageGroup', 'academicLevel'
+             ]) &&
+             hasRequiredFields([
+               'branchId', 'divisionId', 'className', 'room',
+               'instructorName', 'dayOfWeek', 'startTime', 'endTime'
+             ]) &&
+             validStringLength(data.branchId, 1, 64) &&
+             isValidDivision(data.divisionId) &&
+             validStringLength(data.className, 1, 120) &&
+             validStringLength(data.room, 1, 60) &&
+             validStringLength(data.instructorName, 1, 100) &&
+             data.dayOfWeek is string &&
+             data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] &&
+             isValidTimeHm(data.startTime) &&
+             isValidTimeHm(data.endTime) &&
+             (!('ageGroup' in data) || data.ageGroup == null || isValidAgeGroup(data.ageGroup)) &&
+             (!('academicLevel' in data) || data.academicLevel == null || isValidAcademicLevel(data.academicLevel));
+    }
+
+    function isValidKioskDevice(data) {
+      return hasOnlyAllowedFields(['branchId', 'label', 'active', 'registeredByUid']) &&
+             hasRequiredFields(['branchId', 'label', 'active', 'registeredByUid']) &&
+             validStringLength(data.branchId, 1, 64) &&
+             validStringLength(data.label, 1, 100) &&
+             data.active is bool &&
+             validStringLength(data.registeredByUid, 1, 128);
+    }
+
+    function isValidAttendanceRecord(data) {
+      return hasOnlyAllowedFields([
+               'studentUid', 'studentName', 'branchId', 'className',
+               'date', 'timeLabel', 'status', 'scope', 'recordedByUid', 'recordedAt'
+             ]) &&
+             hasRequiredFields([
+               'studentUid', 'branchId', 'className', 'date',
+               'status', 'scope', 'recordedByUid', 'recordedAt'
+             ]) &&
+             validStringLength(data.studentUid, 1, 128) &&
+             isValidOptionalString('studentName', 1, 100) &&
+             validStringLength(data.branchId, 1, 64) &&
+             validStringLength(data.className, 1, 120) &&
+             isValidDateYmd(data.date) &&
+             isValidOptionalString('timeLabel', 1, 32) &&
+             data.status is string &&
+             data.status in ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'] &&
+             data.scope is string &&
+             data.scope in ['BRANCH_ARRIVAL', 'CLASSROOM'] &&
+             validStringLength(data.recordedByUid, 1, 128) &&
+             data.recordedAt is timestamp;
+    }
+
+    function isValidStaffTimeLog(data) {
+      return hasOnlyAllowedFields([
+               'staffUid', 'staffName', 'roleLabel', 'branchId',
+               'date', 'clockInAt', 'clockOutAt', 'note'
+             ]) &&
+             hasRequiredFields(['staffUid', 'branchId', 'date']) &&
+             validStringLength(data.staffUid, 1, 128) &&
+             isValidOptionalString('staffName', 1, 100) &&
+             isValidOptionalString('roleLabel', 1, 100) &&
+             validStringLength(data.branchId, 1, 64) &&
+             isValidDateYmd(data.date) &&
+             isValidOptionalTimestamp('clockInAt') &&
+             isValidOptionalTimestamp('clockOutAt') &&
+             (('clockInAt' in data && data.clockInAt is timestamp) ||
+              ('clockOutAt' in data && data.clockOutAt is timestamp)) &&
+             isValidOptionalString('note', 0, 500);
+    }
+
+    function isValidAuditLog(data) {
+      return hasOnlyAllowedFields([
+               'actorUid', 'actorName', 'branchId', 'action', 'detail', 'reason', 'timestamp'
+             ]) &&
+             hasRequiredFields(['actorUid', 'branchId', 'action', 'detail', 'timestamp']) &&
+             validStringLength(data.actorUid, 1, 128) &&
+             data.actorUid == request.auth.uid &&
+             isValidOptionalString('actorName', 1, 100) &&
+             validStringLength(data.branchId, 1, 64) &&
+             validStringLength(data.action, 1, 100) &&
+             validStringLength(data.detail, 1, 500) &&
+             isValidOptionalString('reason', 0, 500) &&
+             data.timestamp is timestamp &&
+             data.timestamp == request.time;
+    }
+
+    // ===============================================================
+    // 1. /branches/{branchId}
+    // ===============================================================
+    match /branches/{branchId} {
+      allow read: if isAuthenticated();
+      allow create: if isExecutive() && isValidBranch(request.resource.data);
+      allow update: if isExecutive() &&
+                       isValidBranch(request.resource.data) &&
+                       (!('createdAt' in resource.data) ||
+                        areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isExecutive();
+    }
+
+    // ===============================================================
+    // 2. /users/{uid}
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if isOwner(uid) ||
+                     isExecutive() ||
+                     (isBranchStaff() && sharesBranchWith(resource.data.branchIds));
+
+      // Only executives can provision or delete user profiles
+      allow create: if isExecutive() &&
+                       isValidUser(request.resource.data) &&
+                       uidUnchanged();
+
+      allow update: if isValidUser(request.resource.data) &&
+                       uidNotModified() &&
+                       (
+                         // Executives can update any user profile
+                         isExecutive() ||
+                         // Operational admins can update non-executive users in their branch,
+                         // cannot grant executive roles, cannot escalate their own roles/branches,
+                         // and cannot add branches outside their own assignment
+                         (isOperationalAdmin() &&
+                          !hasExecutiveRole(resource.data.roles) &&
+                          !hasExecutiveRole(request.resource.data.roles) &&
+                          sharesBranchWith(resource.data.branchIds) &&
+                          (uid != request.auth.uid ||
+                           areImmutableFieldsUnchanged(['roles', 'branchIds'])) &&
+                          (areImmutableFieldsUnchanged(['branchIds']) ||
+                           request.resource.data.branchIds.hasOnly(currentUser().branchIds))) ||
+                         // Regular users can only update their own displayName;
+                         // roles, branchIds, badgeToken, badgeActive, linkedStudentIds are locked
+                         (isOwner(uid) &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']) &&
+                          areImmutableFieldsUnchanged([
+                            'roles', 'branchIds', 'badgeToken', 'badgeActive', 'linkedStudentIds', 'email'
+                          ]))
+                       );
+
+      allow delete: if isExecutive();
+    }
+
+    // ===============================================================
+    // 3. /guardianLinks/{linkId}
+    // ===============================================================
+    match /guardianLinks/{linkId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.parentUid == request.auth.uid ||
+                      isExecutive() ||
+                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+
+      allow create: if isValidGuardianLink(request.resource.data) &&
+                       request.resource.data.verifiedByUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update: if isValidGuardianLink(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['parentUid', 'studentUid', 'createdAt']) &&
+                       (request.resource.data.verifiedByUid == request.auth.uid ||
+                        areImmutableFieldsUnchanged(['verifiedByUid'])) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() &&
+                         isAssignedToBranch(resource.data.branchId) &&
+                         isAssignedToBranch(request.resource.data.branchId)));
+
+      allow delete: if isExecutive() ||
+                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+    }
+
+    // ===============================================================
+    // 4. /timetables/{entryId}
+    // ===============================================================
+    match /timetables/{entryId} {
+      allow read: if isExecutive() || isAssignedToBranch(resource.data.branchId);
+
+      allow create: if isValidTimetableEntry(request.resource.data) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update: if isValidTimetableEntry(request.resource.data) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() &&
+                         isAssignedToBranch(resource.data.branchId) &&
+                         isAssignedToBranch(request.resource.data.branchId)));
+
+      allow delete: if isExecutive() ||
+                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+    }
+
+    // ===============================================================
+    // 5. /kioskDevices/{deviceId}
+    // ===============================================================
+    match /kioskDevices/{deviceId} {
+      allow read: if isExecutive() ||
+                     (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+
+      allow create: if isValidKioskDevice(request.resource.data) &&
+                       request.resource.data.registeredByUid == request.auth.uid &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update: if isValidKioskDevice(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['registeredByUid']) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() &&
+                         isAssignedToBranch(resource.data.branchId) &&
+                         isAssignedToBranch(request.resource.data.branchId)));
+
+      allow delete: if isExecutive() ||
+                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+    }
+
+    // ===============================================================
+    // 6. /attendanceRecords/{recordId}
+    // ===============================================================
+    match /attendanceRecords/{recordId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.studentUid == request.auth.uid ||
+                      isLinkedParentOf(resource.data.studentUid) ||
+                      isExecutive() ||
+                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+
+      allow create: if isValidAttendanceRecord(request.resource.data) &&
+                       request.resource.data.recordedByUid == request.auth.uid &&
+                       request.resource.data.recordedAt == request.time &&
+                       (isExecutive() ||
+                        (isBranchStaff() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update: if isValidAttendanceRecord(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['studentUid', 'branchId', 'date', 'recordedAt']) &&
+                       (request.resource.data.recordedByUid == request.auth.uid ||
+                        areImmutableFieldsUnchanged(['recordedByUid'])) &&
+                       (isExecutive() ||
+                        (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+
+      allow delete: if isExecutive();
+    }
+
+    // ===============================================================
+    // 7. /staffTimeLogs/{logId}
+    // ===============================================================
+    match /staffTimeLogs/{logId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.staffUid == request.auth.uid ||
+                      isExecutive() ||
+                      (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+
+      allow create: if isValidStaffTimeLog(request.resource.data) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update: if isValidStaffTimeLog(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['staffUid', 'branchId', 'date']) &&
+                       (isExecutive() ||
+                        (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+
+      allow delete: if isExecutive();
+    }
+
+    // ===============================================================
+    // 8. /auditLogs/{logId} (STRICTLY APPEND-ONLY)
+    // ===============================================================
+    match /auditLogs/{logId} {
+      allow read: if isExecutive() ||
+                     (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId));
+
+      allow create: if isValidAuditLog(request.resource.data) &&
+                       (isExecutive() ||
+                        (isBranchStaff() && isAssignedToBranch(request.resource.data.branchId)));
+
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // 9. Default Deny Catch-All
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
