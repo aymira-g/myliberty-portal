@@ -25,7 +25,7 @@ It is designed around two core principles:
 - **Email/Password + Google Workspace Sign-In** (native Android Credential Manager + Firebase Auth).
 - **Multi-Role Switching** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) use 1 login and switch roles on the Home screen.
 - **Physical Badge QR + In-App Backup** — Every student and employee has an unguessable QR code (`MLB-XXXX-XXXX`) with lost-badge Revoke & Reissue.
-- **Unified Branch Kiosk Mode** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with 2-minute duplicate scan protection and a 3-second visual verification screen for Front Office.
+- **Unified Branch Kiosk Mode (4-Digit PIN Locked)** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with **4-digit Staff Exit PIN lock** (blocks Back button), 2-minute duplicate scan protection, and an auto-clearing visual verification screen for Front Office.
 - **Timetables, Attendance & Maker-Checker Safety** — Missing Clock-Out flagging (Spark-safe, no paid midnight jobs), **no self-approval** on timecard fixes, verified Parent–Child linking, and an **Append-Only Audit Log**.
 - **In-App Admin Management (`Manage` Tab)** — Strictly restricted to **Owner** and **Operational Admin** (add people, verify guardian links, add timetables, plus **1-Tap Kota Gorontalo Cloud Setup** to register the approved Kiosk device and starter schedules in Firestore).
 - **Two-Way Live Firebase Sync** — Automatically loads live directory, timetables, attendance, timecards, and audit logs from Firestore on sign-in, with a 1-tap Top Bar **Refresh** button designed to stay well under Spark daily read limits.

@@ -1,5 +1,6 @@
 package com.myliberty.portal.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,7 +28,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.delay
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.qr.KioskQrCameraView
@@ -54,6 +62,9 @@ import com.myliberty.portal.ui.theme.StatusSuccessContainer
 fun IdAndKioskScreen(
     state: PortalUiState,
     onToggleKioskMode: (Boolean) -> Unit,
+    onUpdateKioskPin: (String) -> Boolean,
+    onTryExitKioskWithPin: (String) -> Boolean,
+    onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
     onSetStudentScope: (CheckInScope) -> Unit,
     onScanBadge: (String) -> Unit,
@@ -65,7 +76,8 @@ fun IdAndKioskScreen(
     if (state.isKioskModeActive) {
         KioskScannerModeView(
             state = state,
-            onExitKiosk = { onToggleKioskMode(false) },
+            onTryExitKioskWithPin = onTryExitKioskWithPin,
+            onClearKioskConfirmation = onClearKioskConfirmation,
             onSetPunchMode = onSetPunchMode,
             onSetStudentScope = onSetStudentScope,
             onScanBadge = onScanBadge
@@ -181,8 +193,10 @@ fun IdAndKioskScreen(
         }
 
         if (activeRole.canOperateKiosk) {
+            var pinDraft by remember(state.kioskExitPin) { mutableStateOf(state.kioskExitPin) }
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Column(
@@ -190,21 +204,37 @@ fun IdAndKioskScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Branch Attendance Kiosk Mode",
+                        text = "Branch Attendance Kiosk Mode (PIN Protected)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Turn this tablet or phone into the Kota Gorontalo Front Office or Classroom Badge Kiosk for employees and students.",
+                        text = "Turn this tablet or phone into the Kota Gorontalo Front Office or Classroom Badge Kiosk. A 4-digit Staff PIN is required to exit Kiosk Mode.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    OutlinedTextField(
+                        value = pinDraft,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinDraft = it },
+                        label = { Text("4-Digit Staff Exit PIN (default: 2026)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.kioskPinError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                     Button(
-                        onClick = { onToggleKioskMode(true) },
+                        onClick = {
+                            if (pinDraft == state.kioskExitPin || onUpdateKioskPin(pinDraft)) {
+                                onToggleKioskMode(true)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Launch Kota Gorontalo Kiosk")
+                        Text("Lock & Launch Kota Gorontalo Kiosk")
                     }
                 }
             }
@@ -216,12 +246,71 @@ fun IdAndKioskScreen(
 @Composable
 private fun KioskScannerModeView(
     state: PortalUiState,
-    onExitKiosk: () -> Unit,
+    onTryExitKioskWithPin: (String) -> Boolean,
+    onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
     onSetStudentScope: (CheckInScope) -> Unit,
     onScanBadge: (String) -> Unit
 ) {
     var manualCode by remember { mutableStateOf("") }
+    var showExitPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+
+    // Block Android Back gesture/button while Kiosk Mode is locked — require 4-digit Staff PIN
+    BackHandler(enabled = true) {
+        pinInput = ""
+        showExitPinDialog = true
+    }
+
+    // Auto-clear the visual verification banner after 4 seconds so the next visitor sees a clean screen
+    LaunchedEffect(state.lastKioskConfirmation) {
+        if (state.lastKioskConfirmation != null) {
+            delay(4000L)
+            onClearKioskConfirmation()
+        }
+    }
+
+    if (showExitPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitPinDialog = false },
+            title = { Text("Enter 4-Digit Staff PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Kiosk Mode is locked to protect the Front Office account. Enter the Staff PIN to exit.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
+                        label = { Text("4-Digit PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    state.kioskPinError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (onTryExitKioskWithPin(pinInput)) {
+                        showExitPinDialog = false
+                        pinInput = ""
+                    }
+                }) {
+                    Text("Unlock Kiosk")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitPinDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideTablet = maxWidth >= 600.dp
@@ -246,16 +335,19 @@ private fun KioskScannerModeView(
                     )
                     Text(
                         text = if (isWideTablet) {
-                            "Tablet Split-Screen Mode · 2-Min Duplicate Protection Active"
+                            "PIN Locked · Tablet Split-Screen · 2-Min Duplicate Guard"
                         } else {
-                            "Online Mode · 2-Min Duplicate Protection Active"
+                            "PIN Locked · Online Mode · 2-Min Duplicate Guard"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                OutlinedButton(onClick = onExitKiosk) {
-                    Text("Exit Kiosk")
+                OutlinedButton(onClick = {
+                    pinInput = ""
+                    showExitPinDialog = true
+                }) {
+                    Text("Unlock / Exit")
                 }
             }
 

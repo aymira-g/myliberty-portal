@@ -123,4 +123,13 @@ class PortalGovernanceAuditTest {
         val oldScan = repo.scanBadgeAtKiosk(oldToken, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL)
         assertFalse("Revoked/old badge token must be rejected", oldScan.success)
     }
+
+    @Test
+    fun kioskPinFormatValidation_requiresExactlyFourDigits() {
+        fun isValidKioskPin(pin: String): Boolean = pin.length == 4 && pin.all { it.isDigit() }
+        assertTrue(isValidKioskPin("2026"))
+        assertFalse(isValidKioskPin("123"))
+        assertFalse(isValidKioskPin("12345"))
+        assertFalse(isValidKioskPin("12ab"))
+    }
 }

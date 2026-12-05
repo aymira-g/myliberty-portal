@@ -44,6 +44,8 @@ data class PortalUiState(
     val selectedTab: PortalTab = PortalTab.HOME,
     val selectedDay: String = "Mon",
     val isKioskModeActive: Boolean = false,
+    val kioskExitPin: String = "2026",
+    val kioskPinError: String? = null,
     val isInstructorAiOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
@@ -287,9 +289,48 @@ class PortalViewModel(
         _uiState.update {
             it.copy(
                 isKioskModeActive = active,
+                kioskPinError = null,
                 lastKioskConfirmation = null
             )
         }
+    }
+
+    fun updateKioskExitPin(newPin: String): Boolean {
+        val clean = newPin.trim()
+        if (clean.length != 4 || !clean.all { it.isDigit() }) {
+            _uiState.update { it.copy(kioskPinError = "Kiosk PIN must be exactly 4 digits.") }
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                kioskExitPin = clean,
+                kioskPinError = null,
+                bannerMessage = "Kiosk exit PIN updated"
+            )
+        }
+        return true
+    }
+
+    fun tryExitKioskWithPin(enteredPin: String): Boolean {
+        val expected = _uiState.value.kioskExitPin
+        return if (enteredPin.trim() == expected) {
+            _uiState.update {
+                it.copy(
+                    isKioskModeActive = false,
+                    kioskPinError = null,
+                    lastKioskConfirmation = null,
+                    bannerMessage = "Kiosk Mode unlocked by Staff PIN"
+                )
+            }
+            true
+        } else {
+            _uiState.update { it.copy(kioskPinError = "Incorrect 4-digit Staff PIN. Kiosk remains locked.") }
+            false
+        }
+    }
+
+    fun clearKioskConfirmation() {
+        _uiState.update { it.copy(lastKioskConfirmation = null) }
     }
 
     fun setKioskPunchMode(mode: KioskPunchMode) {

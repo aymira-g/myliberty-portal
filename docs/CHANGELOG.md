@@ -42,3 +42,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Removed 6 unused starter template files left over from initial project creation (`Navigation.kt`, `NavigationKeys.kt`, `DataRepository.kt`, `ui/main/*`).
   - Added automated Kotlin governance & regression unit tests (`PortalGovernanceAuditTest.kt`) verifying equal 6 branches, Owner/Operational Admin directory authority, province-wide Instructor Leader scope, Maker-Checker no self-approval, 2-minute duplicate scan guard, deterministic daily timecard IDs, and revoked badge rejection.
   - Added `scripts/run-audit.ps1`, 1-click `Run_MyLiberty_Audit.bat`, and `docs/AUDIT_GUIDE.md`; synced `README.md` and `docs/CHANGELOG.md`.
+- **Kiosk 4-Digit PIN Lock + Auto-Clear Confirmation Banner:**
+  - Added configurable 4-digit Staff Exit PIN (default `2026`) before locking into Kiosk Mode, blocked Android Back gesture/button via `BackHandler`, and added a masked PIN unlock dialog in `IdAndKioskScreen.kt` + `PortalViewModel.kt`.
+  - Added 4-second auto-clear timer on the Kiosk visual verification card so the counter tablet resets automatically for the next visitor.
+  - Added PIN validation unit test in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.

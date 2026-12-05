@@ -176,6 +176,9 @@ fun PortalApp(
                     PortalTab.ID_KIOSK -> IdAndKioskScreen(
                         state = state,
                         onToggleKioskMode = viewModel::setKioskMode,
+                        onUpdateKioskPin = viewModel::updateKioskExitPin,
+                        onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,
+                        onClearKioskConfirmation = viewModel::clearKioskConfirmation,
                         onSetPunchMode = viewModel::setKioskPunchMode,
                         onSetStudentScope = viewModel::setKioskStudentScope,
                         onScanBadge = viewModel::scanBadgeAtKiosk,
