@@ -5,6 +5,7 @@ import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.UserRole
+import com.myliberty.portal.qr.BadgeCardExporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -131,5 +132,14 @@ class PortalGovernanceAuditTest {
         assertFalse(isValidKioskPin("123"))
         assertFalse(isValidKioskPin("12345"))
         assertFalse(isValidKioskPin("12ab"))
+    }
+
+    @Test
+    fun printableBadgeFilename_isSafeAndEndsWithPng() {
+        val repo = PortalRepository()
+        val sample = repo.demoUsers.first { it.uid == "stu_aisyah" }
+        val fileName = BadgeCardExporter.buildSafeBadgeFilename(sample)
+        assertEquals("myliberty_badge_aisyah_suleman.png", fileName)
+        assertTrue(fileName.endsWith(".png"))
     }
 }

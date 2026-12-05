@@ -9,11 +9,11 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
 /**
- * Generates a real, scannable QR code ImageBitmap completely offline & free using ZXing.
- * Used for both the printed MyLiberty ID Badge and the in-app Digital ID backup.
+ * Generates a real, scannable QR code completely offline & free using ZXing.
+ * Used for both the in-app Digital ID backup and the Printable Physical ID Badge exporter.
  */
 object QrCodeGenerator {
-    fun generateBadgeQr(badgeToken: String, sizePx: Int = 512): ImageBitmap {
+    fun generateBadgeBitmap(badgeToken: String, sizePx: Int = 512): Bitmap {
         val hints = mapOf(
             EncodeHintType.MARGIN to 1
         )
@@ -30,6 +30,10 @@ object QrCodeGenerator {
                 bitmap.setPixel(x, y, if (bitMatrix[x, y]) Color.BLACK else Color.WHITE)
             }
         }
-        return bitmap.asImageBitmap()
+        return bitmap
+    }
+
+    fun generateBadgeQr(badgeToken: String, sizePx: Int = 512): ImageBitmap {
+        return generateBadgeBitmap(badgeToken, sizePx).asImageBitmap()
     }
 }

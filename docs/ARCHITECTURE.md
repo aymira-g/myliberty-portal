@@ -41,7 +41,7 @@ flowchart TD
 | `MainActivity.kt` | Entry point that launches the Jetpack Compose Material 3 app. |
 | `model/PortalModels.kt` | Defines all 6 Gorontalo branches, 4 divisions, 14 roles, academic levels, age groups, timetables, attendance, timecards, and audit logs. |
 | `auth/GoogleSignInHelper.kt` | Launches Android's native Google Sign-In popup (Credential Manager) using your Firebase OAuth Web Client ID. |
-| `qr/QrCodeGenerator.kt` | Draws real scannable Badge QR images on the phone completely offline (ZXing). |
+| `qr/QrCodeGenerator.kt` & `qr/BadgeCardExporter.kt` | Draws real scannable Badge QR images offline (ZXing) and renders print-ready `720×1120` Liberty Navy & Gold lanyard badge PNGs shared via Android `FileProvider` (100% on-device, \$0 cost). |
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
 | `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
 | `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |

@@ -54,7 +54,7 @@ One person can hold **multiple roles** at the same time under a single login and
 ## 4. Attendance, Kiosk & Safety Policies
 
 1. **Physical Badge QR + In-App Backup:**
-   - Every employee and student has a unique random badge code (`MLB-XXXX-XXXX`) printed on their physical lanyard badge and mirrored in the app's **ID / Kiosk** tab.
+   - Every employee and student has a unique random badge code (`MLB-XXXX-XXXX`) printed on their physical lanyard badge and mirrored in the app's **ID / Kiosk** tab. `Owner` and `Operational Admin` can export ready-to-print Liberty Navy & Gold lanyard badge PNGs directly from the `Manage` tab.
    - Because a printed QR is reusable, every Kiosk scan shows a **visual verification banner** (name, role/division, timestamp) for Front Office staff that **auto-clears after 4 seconds** so the next visitor sees a clean screen.
    - **4-Digit Staff PIN Lock:** Leaving Kiosk Mode (or pressing Android Back) requires a 4-digit Staff PIN so students cannot exit into the Front Office account on an unattended counter tablet.
    - Lost cards can be disabled immediately via **Revoke & Reissue Badge**.

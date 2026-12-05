@@ -46,3 +46,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added configurable 4-digit Staff Exit PIN (default `2026`) before locking into Kiosk Mode, blocked Android Back gesture/button via `BackHandler`, and added a masked PIN unlock dialog in `IdAndKioskScreen.kt` + `PortalViewModel.kt`.
   - Added 4-second auto-clear timer on the Kiosk visual verification card so the counter tablet resets automatically for the next visitor.
   - Added PIN validation unit test in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Printable Physical ID Badge Generator (`BadgeCardExporter.kt`):**
+  - Added on-device `720×1120 px` Liberty Navy & Warm Gold lanyard badge PNG renderer (`BadgeCardExporter.kt`) using ZXing QR bitmaps and Android `FileProvider` (`res/xml/file_paths.xml`) for 1-tap printing/sharing at \$0 cost.
+  - Wired **"Share / Print Lanyard Badge PNG"** button into every person row in `Manage → People` (strictly Owner & Operational Admin).
+  - Added filename safety unit test in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
