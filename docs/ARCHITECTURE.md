@@ -45,7 +45,7 @@ flowchart TD
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
 | `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
 | `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |
-| `data/FirebasePortalSync.kt` | Connects live Email/Password + Google logins and syncs attendance, timecards, users, guardian links, timetables, and audit logs to Firestore with server timestamps. |
+| `data/FirebasePortalSync.kt` | Two-way live connector: handles Email/Password + Google logins, role/branch-scoped Firestore reads (`fetchLiveSnapshot`), 1-tap Kota Gorontalo cloud setup (`initializeKotaGorontaloCloud`), and server-timestamped writes for attendance, timecards, users, guardian links, timetables, and audit logs. |
 | `ui/PortalViewModel.kt` | Holds the live app state and coordinates all user actions cleanly. |
 | `ui/PortalApp.kt` | Main app shell with role-aware bottom navigation (shows `Manage` tab only for `Owner` and `Operational Admin`). |
 | `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen`, `AttendanceScreen`, `AdminManageScreen`, `InstructorAiScreen`. |

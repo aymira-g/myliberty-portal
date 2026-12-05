@@ -39,6 +39,7 @@ enum class PortalTab(val label: String) {
 data class PortalUiState(
     val currentUser: PortalUser? = null,
     val isLiveFirebaseSession: Boolean = false,
+    val isCloudSyncing: Boolean = false,
     val activeAssignmentIndex: Int = 0,
     val selectedTab: PortalTab = PortalTab.HOME,
     val selectedDay: String = "Mon",
@@ -102,6 +103,7 @@ class PortalViewModel(
                         bannerMessage = "Live Firebase Sync Connected · ${user.displayName}"
                     )
                 }
+                refreshFromFirebase()
             } else {
                 val localUser = repository.findUserByEmail(email)
                 if (localUser != null) {
@@ -146,6 +148,7 @@ class PortalViewModel(
                         bannerMessage = "Signed in with Google · ${user.displayName}"
                     )
                 }
+                refreshFromFirebase()
             } else {
                 _uiState.update {
                     it.copy(
@@ -379,7 +382,7 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                updatedLog?.let { firebaseSync.syncStaffTimeLog(it) }
+                updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true) }
                 latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
             }
         }
@@ -517,6 +520,72 @@ class PortalViewModel(
                 firebaseSync.syncTimetableEntry(entry)
                 latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) }
             }
+        }
+    }
+
+    fun refreshFromFirebase() {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!state.isLiveFirebaseSession) {
+            _uiState.update { it.copy(bannerMessage = "Pilot Preview Mode — sign in with Email or Google to sync live cloud data.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCloudSyncing = true) }
+            val result = firebaseSync.fetchLiveSnapshot(user, activeRole)
+            if (result.isSuccess) {
+                val snapshot = result.getOrThrow()
+                repository.applyCloudSnapshot(snapshot)
+                _uiState.update {
+                    it.copy(
+                        isCloudSyncing = false,
+                        demoUsers = repository.demoUsers.toList(),
+                        timetable = repository.timetableEntries.toList(),
+                        studentAttendance = repository.studentAttendance.toList(),
+                        staffTimeLogs = repository.staffTimeLogs.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isCloudSyncing = false,
+                        bannerMessage = "Cloud sync note: ${result.exceptionOrNull()?.localizedMessage ?: "unable to refresh"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun runKotaGorontaloCloudSetup() {
+        val state = _uiState.value
+        val activeRole = state.activeAssignment?.role ?: return
+        if (!activeRole.canManageDirectory) return
+        if (!state.isLiveFirebaseSession) {
+            _uiState.update {
+                it.copy(bannerMessage = "Sign in with a real Firebase Owner or Operational Admin account first to initialize cloud data.")
+            }
+            return
+        }
+        val actor = state.currentUser?.displayName ?: activeRole.displayName
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCloudSyncing = true) }
+            val result = firebaseSync.initializeKotaGorontaloCloud(
+                isOwner = activeRole == UserRole.OWNER,
+                actorName = "$actor (${activeRole.displayName})",
+                starterTimetables = repository.timetableEntries.toList()
+            )
+            _uiState.update {
+                it.copy(
+                    isCloudSyncing = false,
+                    bannerMessage = result.getOrElse { err ->
+                        "Cloud setup failed: ${err.localizedMessage ?: "check Firestore rules & role"}"
+                    }
+                )
+            }
+            if (result.isSuccess) refreshFromFirebase()
         }
     }
 }

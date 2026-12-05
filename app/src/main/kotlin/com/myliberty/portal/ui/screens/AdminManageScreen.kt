@@ -63,7 +63,8 @@ fun AdminManageScreen(
         endTime: String,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
-    ) -> Unit
+    ) -> Unit,
+    onRunCloudSetup: () -> Unit
 ) {
     val activeAssignment = state.activeAssignment ?: return
     val activeRole = activeAssignment.role
@@ -107,6 +108,35 @@ fun AdminManageScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
         )
+
+        // 1-Tap Kota Gorontalo Cloud Setup Card (Registers approved Kiosk + starter timetables in Firestore)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Kota Gorontalo Cloud Setup (1-Tap)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (state.isLiveFirebaseSession) {
+                        "Registers your approved Kota Gorontalo Front Office Kiosk in Firestore and seeds starter schedules so multiple devices sync live."
+                    } else {
+                        "Sign in with a real Firebase Owner or Operational Admin account to run live cloud setup."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(
+                    onClick = onRunCloudSetup,
+                    enabled = !state.isCloudSyncing,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state.isCloudSyncing) "Syncing with Firebase..." else "Initialize Kota Gorontalo Cloud")
+                }
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("People", "Guardians", "Timetables").forEachIndexed { idx, label ->

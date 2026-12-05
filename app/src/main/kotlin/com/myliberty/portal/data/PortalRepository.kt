@@ -254,6 +254,33 @@ class PortalRepository {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
     }
 
+    /**
+     * Replaces local in-memory lists with live Cloud Firestore data when signed into Firebase,
+     * so Kiosk scans and roll calls immediately operate on real cloud records.
+     */
+    fun applyCloudSnapshot(snapshot: CloudSnapshot) {
+        if (snapshot.users.isNotEmpty()) {
+            demoUsers.clear()
+            demoUsers.addAll(snapshot.users)
+        }
+        if (snapshot.timetables.isNotEmpty()) {
+            timetableEntries.clear()
+            timetableEntries.addAll(snapshot.timetables)
+        }
+        if (snapshot.studentAttendance.isNotEmpty()) {
+            studentAttendance.clear()
+            studentAttendance.addAll(snapshot.studentAttendance)
+        }
+        if (snapshot.staffTimeLogs.isNotEmpty()) {
+            staffTimeLogs.clear()
+            staffTimeLogs.addAll(snapshot.staffTimeLogs)
+        }
+        if (snapshot.auditLogs.isNotEmpty()) {
+            auditLogs.clear()
+            auditLogs.addAll(snapshot.auditLogs)
+        }
+    }
+
     fun scanBadgeAtKiosk(
         badgeToken: String,
         kioskBranch: Branch,

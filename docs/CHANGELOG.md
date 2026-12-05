@@ -27,5 +27,9 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Adopted key audit lessons from the SPA blueprint (without any main/satellite branch terms): province-wide **Instructor Leader** academic read scope, **Maker-Checker (no self-approval)** on missing Clock-Out fixes, verified `kioskDeviceId`, server-authoritative timestamps (`request.time`), and deterministic daily timecard IDs (`{staffUid}_{YYYY-MM-DD}`).
 - **Project Documentation Baseline (`ef40461`):**
   - Added `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` as the permanent project baseline and development record.
-- **Mandatory Documentation Sync Rule (`AGENTS.md`):**
+- **Mandatory Documentation Sync Rule (`df3248a`):**
   - Made it an explicit, mandatory working rule in `AGENTS.md`, `README.md`, and `docs/BLUEPRINT.md` that every future change must update all affected docs (`README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`) in the same commit.
+- **Two-Way Live Firestore Sync + 1-Tap Kota Gorontalo Cloud Setup:**
+  - Added role- and branch-scoped live Firestore reads (`fetchLiveSnapshot`) in `FirebasePortalSync.kt` with automatic pull on Firebase sign-in and a 1-tap Top Bar **Refresh** button (read-efficient for the free Spark Plan).
+  - Added **1-Tap Kota Gorontalo Cloud Setup** inside the `Manage` tab (Owner & Operational Admin only) to register the approved `kiosk_kota_gorontalo_fo` device in `/kioskDevices`, seed all 6 equal Gorontalo branches (Owner), and seed starter Kota Gorontalo timetables with Audit Log tracking.
+  - Updated `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` per `AGENTS.md`.

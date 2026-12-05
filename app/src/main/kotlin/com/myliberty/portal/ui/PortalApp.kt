@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +81,17 @@ fun PortalApp(
                         }
                     },
                     actions = {
+                        if (state.isLiveFirebaseSession) {
+                            IconButton(
+                                onClick = viewModel::refreshFromFirebase,
+                                enabled = !state.isCloudSyncing
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Refresh from Cloud"
+                                )
+                            }
+                        }
                         IconButton(onClick = viewModel::signOut) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ExitToApp,
@@ -178,7 +190,8 @@ fun PortalApp(
                         state = state,
                         onAddPerson = viewModel::addPerson,
                         onLinkGuardian = viewModel::linkGuardian,
-                        onAddTimetable = viewModel::addTimetableEntry
+                        onAddTimetable = viewModel::addTimetableEntry,
+                        onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup
                     )
                 }
             }

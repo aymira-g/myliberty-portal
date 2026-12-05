@@ -3,10 +3,16 @@ package com.myliberty.portal.data
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
@@ -15,16 +21,30 @@ import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class CloudSnapshot(
+    val users: List<PortalUser>,
+    val timetables: List<TimetableEntry>,
+    val studentAttendance: List<StudentAttendanceRecord>,
+    val staffTimeLogs: List<StaffTimeLog>,
+    val auditLogs: List<AuditLogEntry>
+)
 
 /**
- * Connects MyLiberty Portal to the free Firebase Spark project (`myliberty-portal-gtlo`).
- * Uses Firebase Auth (Email/Password) + Cloud Firestore with `FieldValue.serverTimestamp()`
- * so real attendance timestamps come from Google's server clock at $0 cost.
+ * Two-way live connector to the free Firebase Spark project (`myliberty-portal-gtlo`).
+ * - Uses on-demand reads (instead of 5 always-on listeners) to keep daily Spark reads very low.
+ * - Uses `FieldValue.serverTimestamp()` so real attendance times come from Google's server clock at $0 cost.
  */
 class FirebasePortalSync(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
+    private val timeFormat = SimpleDateFormat("HH:mm", Locale.US)
+    private val dateTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+
     val isSignedInToFirebase: Boolean
         get() = auth.currentUser != null
 
@@ -48,27 +68,7 @@ class FirebasePortalSync(
         val uid = firebaseUser.uid
         val doc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
         return if (doc != null && doc.exists()) {
-            val roleIds = (doc.get("roles") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-            val branchIds = (doc.get("branchIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-            val primaryBranch = Branch.entries.firstOrNull { it.id == branchIds.firstOrNull() }
-                ?: Branch.KOTA_GORONTALO
-            val assignments = roleIds.mapNotNull { roleId ->
-                UserRole.entries.firstOrNull { it.id == roleId }?.let { role ->
-                    RoleAssignment(role = role, branch = primaryBranch, division = null)
-                }
-            }.ifEmpty {
-                listOf(RoleAssignment(UserRole.STUDENT, primaryBranch, Division.ENGLISH_COURSE))
-            }
-
-            PortalUser(
-                uid = uid,
-                displayName = doc.getString("displayName") ?: firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
-                email = firebaseUser.email ?: fallbackEmail,
-                badgeToken = doc.getString("badgeToken") ?: "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
-                badgeActive = doc.getBoolean("badgeActive") ?: true,
-                assignments = assignments,
-                linkedStudentIds = (doc.get("linkedStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-            )
+            parsePortalUser(doc, fallbackEmail)
         } else {
             PortalUser(
                 uid = uid,
@@ -85,12 +85,142 @@ class FirebasePortalSync(
     }
 
     /**
-     * Best-effort cloud sync to Firestore when signed in to Firebase.
-     * Uses FieldValue.serverTimestamp() for tamper-resistant server time on the free Spark plan.
+     * Pulls live data from Cloud Firestore scoped cleanly to the signed-in user's role & branch(es),
+     * matching our hardened `firestore.rules`.
      */
+    suspend fun fetchLiveSnapshot(user: PortalUser, activeRole: UserRole): Result<CloudSnapshot> = runCatching {
+        val uid = auth.currentUser?.uid ?: error("Not signed in to Firebase.")
+        val branchIds = user.assignments.map { it.branch.id }.distinct().ifEmpty { listOf(Branch.KOTA_GORONTALO.id) }
+
+        // 1. Directory Users
+        val users = runCatching {
+            when {
+                activeRole.canViewAllBranches ->
+                    db.collection("users").limit(200).get().await().documents.map { parsePortalUser(it) }
+                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                    db.collection("users").whereArrayContainsAny("branchIds", branchIds.take(10)).limit(200).get().await()
+                        .documents.map { parsePortalUser(it) }
+                else -> listOf(user)
+            }
+        }.getOrDefault(listOf(user))
+
+        // 2. Timetables (province-wide for Executives & Instructor Leader; branch-scoped otherwise)
+        val timetables = runCatching {
+            val snap = if (activeRole.hasProvinceWideAcademicScope) {
+                db.collection("timetables").limit(200).get().await()
+            } else {
+                db.collection("timetables").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
+            }
+            snap.documents.mapNotNull { parseTimetable(it) }
+        }.getOrDefault(emptyList())
+
+        // 3. Student Attendance
+        val studentAttendance = runCatching {
+            val snap = when {
+                activeRole.hasProvinceWideAcademicScope ->
+                    db.collection("attendanceRecords").limit(200).get().await()
+                activeRole.canEditOrReviewAttendance || activeRole.canTakeClassRollCall ->
+                    db.collection("attendanceRecords").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
+                user.linkedStudentIds.isNotEmpty() ->
+                    db.collection("attendanceRecords").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(100).get().await()
+                else ->
+                    db.collection("attendanceRecords").whereEqualTo("studentUid", uid).limit(100).get().await()
+            }
+            snap.documents.mapNotNull { parseStudentAttendance(it) }
+        }.getOrDefault(emptyList())
+
+        // 4. Staff Timecards
+        val staffTimeLogs = runCatching {
+            if (!user.isEmployee) return@runCatching emptyList()
+            val snap = when {
+                activeRole.canViewAllBranches ->
+                    db.collection("staffTimeLogs").limit(200).get().await()
+                activeRole.canEditOrReviewAttendance ->
+                    db.collection("staffTimeLogs").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
+                else ->
+                    db.collection("staffTimeLogs").whereEqualTo("staffUid", uid).limit(100).get().await()
+            }
+            snap.documents.mapNotNull { parseStaffTimeLog(it) }
+        }.getOrDefault(emptyList())
+
+        // 5. Append-Only Audit Logs
+        val auditLogs = runCatching {
+            if (!activeRole.canEditOrReviewAttendance) return@runCatching emptyList()
+            val snap = if (activeRole.canViewAllBranches) {
+                db.collection("auditLogs").limit(100).get().await()
+            } else {
+                db.collection("auditLogs").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
+            }
+            snap.documents.mapNotNull { parseAuditLog(it) }
+        }.getOrDefault(emptyList())
+
+        CloudSnapshot(
+            users = users,
+            timetables = timetables,
+            studentAttendance = studentAttendance,
+            staffTimeLogs = staffTimeLogs,
+            auditLogs = auditLogs
+        )
+    }
+
+    /**
+     * 1-Tap Kota Gorontalo Cloud Setup for Owner / Operational Admin:
+     * Registers the approved Kiosk tablet (`kiosk_kota_gorontalo_fo`) in `/kioskDevices`,
+     * seeds all 6 equal Gorontalo branches (when Owner), and adds starter Kota Gorontalo timetables.
+     */
+    suspend fun initializeKotaGorontaloCloud(
+        isOwner: Boolean,
+        actorName: String,
+        starterTimetables: List<TimetableEntry>
+    ): Result<String> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Please sign in with a real Firebase account first.")
+        var createdItems = 0
+
+        if (isOwner) {
+            Branch.entries.forEach { branch ->
+                val branchPayload = hashMapOf(
+                    "name" to branch.displayName,
+                    "timezone" to "Asia/Makassar",
+                    "active" to true
+                )
+                db.collection("branches").document(branch.id).set(branchPayload, SetOptions.merge()).await()
+                createdItems++
+            }
+        }
+
+        // Register the approved Kota Gorontalo Front Office Kiosk so Firestore rules allow Kiosk scans
+        val kioskId = "kiosk_${Branch.KOTA_GORONTALO.id}_fo"
+        val kioskPayload = hashMapOf(
+            "branchId" to Branch.KOTA_GORONTALO.id,
+            "label" to "Kota Gorontalo Front Office Kiosk",
+            "active" to true,
+            "registeredByUid" to actorUid
+        )
+        db.collection("kioskDevices").document(kioskId).set(kioskPayload, SetOptions.merge()).await()
+        createdItems++
+
+        starterTimetables.forEach { entry ->
+            syncTimetableEntry(entry).getOrThrow()
+            createdItems++
+        }
+
+        val auditPayload = hashMapOf(
+            "actorUid" to actorUid,
+            "actorName" to actorName,
+            "branchId" to Branch.KOTA_GORONTALO.id,
+            "action" to "Kota Gorontalo Cloud Setup",
+            "detail" to "Registered Kiosk '$kioskId' and synced $createdItems starter cloud records",
+            "reason" to "Initial Kota Gorontalo V1 pilot cloud provisioning",
+            "timestamp" to FieldValue.serverTimestamp()
+        )
+        db.collection("auditLogs").add(auditPayload).await()
+
+        "Cloud setup complete! Registered Kiosk '$kioskId' and synced $createdItems records to Firestore."
+    }
+
     suspend fun syncStudentAttendance(record: StudentAttendanceRecord): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
-        val payload = hashMapOf(
+        val payload = hashMapOf<String, Any?>(
             "studentUid" to record.studentUid,
             "studentName" to record.studentName,
             "branchId" to record.branch.id,
@@ -105,23 +235,34 @@ class FirebasePortalSync(
         db.collection("attendanceRecords").document(record.id).set(payload).await()
     }
 
-    suspend fun syncStaffTimeLog(log: StaffTimeLog): Result<Unit> = runCatching {
+    suspend fun syncStaffTimeLog(log: StaffTimeLog, isUpdate: Boolean = false): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
         val deterministicId = "${log.staffUid}_${log.date}"
-        val payload = hashMapOf<String, Any?>(
-            "staffUid" to log.staffUid,
-            "staffName" to log.staffName,
-            "branchId" to log.branch.id,
-            "date" to log.date,
-            "clockInTime" to log.clockInTime,
-            "clockOutTime" to log.clockOutTime,
-            "clockInAt" to FieldValue.serverTimestamp(),
-            "kioskDeviceId" to log.kioskDeviceId,
-            "note" to log.note,
-            "recordedByUid" to actorUid,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        db.collection("staffTimeLogs").document(deterministicId).set(payload).await()
+        val docRef = db.collection("staffTimeLogs").document(deterministicId)
+        if (isUpdate) {
+            val updates = hashMapOf<String, Any?>(
+                "clockOutTime" to log.clockOutTime,
+                "clockOutAt" to FieldValue.serverTimestamp(),
+                "note" to log.note,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.update(updates).await()
+        } else {
+            val payload = hashMapOf<String, Any?>(
+                "staffUid" to log.staffUid,
+                "staffName" to log.staffName,
+                "branchId" to log.branch.id,
+                "date" to log.date,
+                "clockInTime" to log.clockInTime,
+                "clockOutTime" to log.clockOutTime,
+                "clockInAt" to FieldValue.serverTimestamp(),
+                "kioskDeviceId" to (log.kioskDeviceId ?: "kiosk_${log.branch.id}_fo"),
+                "note" to log.note,
+                "recordedByUid" to actorUid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+        }
     }
 
     suspend fun syncAuditLog(entry: AuditLogEntry, branchId: String): Result<Unit> = runCatching {
@@ -187,5 +328,106 @@ class FirebasePortalSync(
             "academicLevel" to entry.academicLevel?.id
         )
         db.collection("timetables").document(entry.id).set(payload).await()
+    }
+
+    // --- Firestore Document Parsers ---
+    private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
+        val uid = doc.id
+        val roleIds = (doc.get("roles") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        val branchIds = (doc.get("branchIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        val primaryBranch = Branch.entries.firstOrNull { it.id == branchIds.firstOrNull() }
+            ?: Branch.KOTA_GORONTALO
+        val studentDiv = Division.entries.firstOrNull { it.id == doc.getString("studentDivision") }
+        val ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") }
+        val level = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+        val assignments = roleIds.mapNotNull { roleId ->
+            UserRole.entries.firstOrNull { it.id == roleId }?.let { role ->
+                RoleAssignment(role = role, branch = primaryBranch, division = studentDiv)
+            }
+        }.ifEmpty {
+            listOf(RoleAssignment(UserRole.STUDENT, primaryBranch, studentDiv ?: Division.ENGLISH_COURSE))
+        }
+        val email = doc.getString("email") ?: fallbackEmail
+        return PortalUser(
+            uid = uid,
+            displayName = doc.getString("displayName") ?: email.substringBefore("@").ifBlank { "MyLiberty User" },
+            email = email,
+            badgeToken = doc.getString("badgeToken") ?: "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
+            badgeActive = doc.getBoolean("badgeActive") ?: true,
+            assignments = assignments,
+            studentDivision = studentDiv,
+            ageGroup = ageGroup,
+            academicLevel = level,
+            linkedStudentIds = (doc.get("linkedStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        )
+    }
+
+    private fun parseTimetable(doc: DocumentSnapshot): TimetableEntry? {
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: return null
+        val division = Division.entries.firstOrNull { it.id == doc.getString("divisionId") } ?: return null
+        return TimetableEntry(
+            id = doc.id,
+            branch = branch,
+            division = division,
+            className = doc.getString("className") ?: return null,
+            room = doc.getString("room") ?: "TBD",
+            instructorName = doc.getString("instructorName") ?: "Instructor",
+            dayOfWeek = doc.getString("dayOfWeek") ?: "Mon",
+            startTime = doc.getString("startTime") ?: "08:00",
+            endTime = doc.getString("endTime") ?: "09:30",
+            ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") },
+            academicLevel = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+        )
+    }
+
+    private fun parseStudentAttendance(doc: DocumentSnapshot): StudentAttendanceRecord? {
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val status = AttendanceStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: AttendanceStatus.PRESENT
+        val scope = CheckInScope.entries.firstOrNull { it.name == doc.getString("scope") } ?: CheckInScope.BRANCH_ARRIVAL
+        val ts = doc.getTimestamp("recordedAt")?.toDate()
+        val timeLabel = ts?.let { "${timeFormat.format(it)} WITA" } ?: "Synced"
+        return StudentAttendanceRecord(
+            id = doc.id,
+            studentUid = doc.getString("studentUid") ?: return null,
+            studentName = doc.getString("studentName") ?: "Student",
+            branch = branch,
+            className = doc.getString("className") ?: "Class",
+            date = doc.getString("date") ?: "",
+            timeLabel = timeLabel,
+            status = status,
+            scope = scope,
+            recordedBy = doc.getString("recordedByUid") ?: "Kiosk",
+            kioskDeviceId = doc.getString("kioskDeviceId")
+        )
+    }
+
+    private fun parseStaffTimeLog(doc: DocumentSnapshot): StaffTimeLog? {
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val inTs = doc.getTimestamp("clockInAt")?.toDate()
+        val outTs = doc.getTimestamp("clockOutAt")?.toDate()
+        return StaffTimeLog(
+            id = doc.id,
+            staffUid = doc.getString("staffUid") ?: return null,
+            staffName = doc.getString("staffName") ?: "Staff",
+            roleLabel = "Staff",
+            branch = branch,
+            date = doc.getString("date") ?: "",
+            clockInTime = doc.getString("clockInTime") ?: inTs?.let { "${timeFormat.format(it)} WITA" } ?: "Recorded",
+            clockOutTime = doc.getString("clockOutTime") ?: outTs?.let { "${timeFormat.format(it)} WITA" },
+            kioskDeviceId = doc.getString("kioskDeviceId"),
+            note = doc.getString("note")
+        )
+    }
+
+    private fun parseAuditLog(doc: DocumentSnapshot): AuditLogEntry? {
+        val ts = doc.getTimestamp("timestamp")?.toDate() ?: Date()
+        return AuditLogEntry(
+            id = doc.id,
+            timestampLabel = "${dateTimeFormat.format(ts)} WITA",
+            actorName = doc.getString("actorName") ?: doc.getString("actorUid") ?: "Staff",
+            action = doc.getString("action") ?: return null,
+            detail = doc.getString("detail") ?: "",
+            reason = doc.getString("reason") ?: ""
+        )
     }
 }
