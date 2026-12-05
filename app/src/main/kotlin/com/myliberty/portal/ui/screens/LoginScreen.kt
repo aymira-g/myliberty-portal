@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.model.PortalUser
 
 @Composable
@@ -110,54 +111,56 @@ fun LoginScreen(
             }
         }
 
-        HorizontalDivider()
+        if (BuildConfig.DEBUG) {
+            HorizontalDivider()
 
-        Text(
-            text = "Quick Pilot Preview (Tap any role to explore)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
+            Text(
+                text = "Debug Pilot Preview Only (Hidden in Release Builds)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
 
-        demoUsers.forEach { user ->
-            Card(
-                onClick = { onQuickDemoSignIn(user) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+            demoUsers.forEach { user ->
+                Card(
+                    onClick = { onQuickDemoSignIn(user) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = user.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val roleText = user.assignments.joinToString(" · ") { it.role.displayName }
-                        Text(
-                            text = roleText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        val detail = buildString {
-                            append(user.primaryBranch.displayName)
-                            user.studentDivision?.let { append(" · ${it.displayName}") }
-                            user.academicLevel?.let { append(" · ${it.displayName}") }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = user.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val roleText = user.assignments.joinToString(" · ") { it.role.displayName }
+                            Text(
+                                text = roleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val detail = buildString {
+                                append(user.primaryBranch.displayName)
+                                user.studentDivision?.let { append(" · ${it.displayName}") }
+                                user.academicLevel?.let { append(" · ${it.displayName}") }
+                            }
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Text(
-                            text = detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Open →",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Text(
-                        text = "Open →",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
         }

@@ -75,7 +75,8 @@ class FirebasePortalSync(
                 displayName = firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
                 email = firebaseUser.email ?: fallbackEmail,
                 badgeToken = "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
-                assignments = listOf(RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE))
+                assignments = listOf(RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE)),
+                profilePendingAdminSetup = true
             )
         }
     }
@@ -178,10 +179,12 @@ class FirebasePortalSync(
 
         if (isOwner) {
             Branch.entries.forEach { branch ->
+                // Exact schema required by isValidBranch() in firestore.rules
                 val branchPayload = hashMapOf(
-                    "name" to branch.displayName,
-                    "timezone" to "Asia/Makassar",
-                    "active" to true
+                    "displayName" to branch.displayName,
+                    "isPilot" to branch.isPilot,
+                    "active" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
                 db.collection("branches").document(branch.id).set(branchPayload, SetOptions.merge()).await()
                 createdItems++
@@ -233,6 +236,22 @@ class FirebasePortalSync(
             "recordedAt" to FieldValue.serverTimestamp()
         )
         db.collection("attendanceRecords").document(record.id).set(payload).await()
+    }
+
+    /**
+     * Updates ONLY mutable status fields on an existing attendance record so immutable
+     * fields (`studentUid`, `branchId`, `date`, `recordedAt`) remain untouched per `firestore.rules`.
+     */
+    suspend fun updateStudentAttendanceStatus(
+        recordId: String,
+        newStatus: AttendanceStatus
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val updates = mapOf<String, Any>(
+            "status" to newStatus.name,
+            "recordedByUid" to actorUid
+        )
+        db.collection("attendanceRecords").document(recordId).update(updates).await()
     }
 
     suspend fun syncStaffTimeLog(log: StaffTimeLog, isUpdate: Boolean = false): Result<Unit> = runCatching {

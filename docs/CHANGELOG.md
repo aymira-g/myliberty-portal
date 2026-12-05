@@ -50,3 +50,9 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added on-device `720×1120 px` Liberty Navy & Warm Gold lanyard badge PNG renderer (`BadgeCardExporter.kt`) using ZXing QR bitmaps and Android `FileProvider` (`res/xml/file_paths.xml`) for 1-tap printing/sharing at \$0 cost.
   - Wired **"Share / Print Lanyard Badge PNG"** button into every person row in `Manage → People` (strictly Owner & Operational Admin).
   - Added filename safety unit test in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Critical Firebase Sync Fixes + Upgraded 6-Gate Automated Audit:**
+  - Fixed 1-Tap Kota Gorontalo Cloud Setup branch payload (`displayName`, `isPilot`, `active`, `updatedAt`) to match `isValidBranch()` in `firestore.rules`.
+  - Fixed Kiosk scan syncing via `KioskScanOutcome` so ONLY the scanned student or employee record is uploaded, and employee Clock-Out uses `.update()` (`isStaffUpdate = true`).
+  - Fixed attendance status edits via `updateStudentAttendanceStatus()` (preserving immutable `recordedAt`) and surfaced explicit `"Cloud save failed"` banners whenever Firebase rejects any write (zero silent failures).
+  - Separated Quick Pilot Preview behind `BuildConfig.DEBUG`, flagged unprovisioned Firebase accounts clearly (`profilePendingAdminSetup`), and clarified 4-digit Kiosk PIN as a screen-level exit guard.
+  - Upgraded `scripts/run-audit.ps1` and `docs/AUDIT_GUIDE.md` to **6 Gates** (adding Gate 6: Firestore Write-Contract & Release Safety Check) + expanded `PortalGovernanceAuditTest.kt` for `KioskScanOutcome`.

@@ -94,6 +94,11 @@ class PortalViewModel(
             val firebaseResult = firebaseSync.signInWithEmail(email, password)
             if (firebaseResult.isSuccess) {
                 val user = firebaseResult.getOrThrow()
+                val banner = if (user.profilePendingAdminSetup) {
+                    "Signed in — waiting for Owner or Operational Admin to assign your MyLiberty role & branch."
+                } else {
+                    "Live Firebase Sync Connected · ${user.displayName}"
+                }
                 _uiState.update {
                     it.copy(
                         currentUser = user,
@@ -102,7 +107,7 @@ class PortalViewModel(
                         selectedTab = PortalTab.HOME,
                         isKioskModeActive = false,
                         loginError = null,
-                        bannerMessage = "Live Firebase Sync Connected · ${user.displayName}"
+                        bannerMessage = banner
                     )
                 }
                 refreshFromFirebase()
@@ -139,6 +144,11 @@ class PortalViewModel(
             val authResult = firebaseSync.signInWithGoogleIdToken(idToken)
             if (authResult.isSuccess) {
                 val user = authResult.getOrThrow()
+                val banner = if (user.profilePendingAdminSetup) {
+                    "Signed in with Google — waiting for Owner or Operational Admin to assign your role & branch."
+                } else {
+                    "Signed in with Google · ${user.displayName}"
+                }
                 _uiState.update {
                     it.copy(
                         currentUser = user,
@@ -147,7 +157,7 @@ class PortalViewModel(
                         selectedTab = PortalTab.HOME,
                         isKioskModeActive = false,
                         loginError = null,
-                        bannerMessage = "Signed in with Google · ${user.displayName}"
+                        bannerMessage = banner
                     )
                 }
                 refreshFromFirebase()
@@ -343,14 +353,13 @@ class PortalViewModel(
 
     fun scanBadgeAtKiosk(badgeToken: String) {
         val state = _uiState.value
-        val result = repository.scanBadgeAtKiosk(
+        val outcome = repository.scanBadgeAtKiosk(
             badgeToken = badgeToken,
             kioskBranch = state.kioskBranch,
             punchMode = state.kioskPunchMode,
             scope = state.kioskStudentScope
         )
-        val latestStudent = repository.studentAttendance.firstOrNull()
-        val latestStaff = repository.staffTimeLogs.firstOrNull()
+        val result = outcome.confirmation
 
         _uiState.update {
             it.copy(
@@ -363,8 +372,18 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession && result.success && !result.isDuplicateIgnored) {
             viewModelScope.launch {
-                latestStudent?.let { firebaseSync.syncStudentAttendance(it) }
-                latestStaff?.let { firebaseSync.syncStaffTimeLog(it) }
+                val syncResult = when {
+                    outcome.scannedStudentRecord != null ->
+                        firebaseSync.syncStudentAttendance(outcome.scannedStudentRecord)
+                    outcome.scannedStaffTimeLog != null ->
+                        firebaseSync.syncStaffTimeLog(outcome.scannedStaffTimeLog, isUpdate = outcome.isStaffUpdate)
+                    else -> Result.success(Unit)
+                }
+                syncResult.onFailure { err ->
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Kiosk scan): ${err.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
             }
         }
     }
@@ -375,21 +394,34 @@ class PortalViewModel(
         val state = _uiState.value
         val actor = state.currentUser?.displayName ?: "Staff"
         repository.updateStudentStatus(recordId, next, actor)
-        val updatedRec = repository.studentAttendance.firstOrNull { it.id == recordId }
         val latestAudit = repository.auditLogs.firstOrNull()
 
         _uiState.update {
             it.copy(
                 studentAttendance = repository.studentAttendance.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Updated status to ${next.label} (logged in Audit History)"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving ${next.label} to Firebase..."
+                } else {
+                    "Updated status to ${next.label} (Pilot Preview)"
+                }
             )
         }
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                updatedRec?.let { firebaseSync.syncStudentAttendance(it) }
-                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+                val updateRes = firebaseSync.updateStudentAttendanceStatus(recordId, next)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                if (updateRes.isFailure || auditRes.isFailure) {
+                    val err = updateRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed: ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved ${next.label} to Firebase & Audit Log")
+                    }
+                }
             }
         }
     }
@@ -417,14 +449,28 @@ class PortalViewModel(
             it.copy(
                 staffTimeLogs = repository.staffTimeLogs.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Missing Clock-Out fixed (Maker-Checker) & logged in Audit History"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving Clock-Out correction to Firebase..."
+                } else {
+                    "Missing Clock-Out fixed (Maker-Checker · Pilot Preview)"
+                }
             )
         }
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true) }
-                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+                val logRes = updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true) } ?: Result.success(Unit)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                if (logRes.isFailure || auditRes.isFailure) {
+                    val err = logRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed: ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved Clock-Out fix to Firebase & Audit Log")
+                    }
+                }
             }
         }
     }
@@ -447,7 +493,11 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }
+                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }?.onFailure { err ->
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Badge audit): ${err.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
             }
         }
     }
@@ -485,8 +535,14 @@ class PortalViewModel(
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                firebaseSync.syncUserProfile(created)
-                latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) }
+                val res = firebaseSync.syncUserProfile(created)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Add Person): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
             }
         }
     }
@@ -512,9 +568,15 @@ class PortalViewModel(
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                firebaseSync.syncUserProfile(linked.first)
-                firebaseSync.syncGuardianLink(linked.first.uid, linked.second.uid, branchId)
-                latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) }
+                val userRes = firebaseSync.syncUserProfile(linked.first)
+                val linkRes = firebaseSync.syncGuardianLink(linked.first.uid, linked.second.uid, branchId)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
+                if (userRes.isFailure || linkRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: linkRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Guardian Link): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
             }
         }
     }
@@ -558,8 +620,14 @@ class PortalViewModel(
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                firebaseSync.syncTimetableEntry(entry)
-                latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) }
+                val res = firebaseSync.syncTimetableEntry(entry)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
             }
         }
     }

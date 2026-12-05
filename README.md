@@ -25,7 +25,7 @@ It is designed around two core principles:
 - **Email/Password + Google Workspace Sign-In** (native Android Credential Manager + Firebase Auth).
 - **Multi-Role Switching** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) use 1 login and switch roles on the Home screen.
 - **Physical Badge QR + Printable Lanyard Card Exporter** — Every student and employee has an unguessable QR code (`MLB-XXXX-XXXX`) with lost-badge Revoke & Reissue, plus a 1-tap **"Share / Print Lanyard Badge PNG"** button (Owner & Operational Admin) that generates a crisp Liberty Navy & Gold lanyard card ready to print or share.
-- **Unified Branch Kiosk Mode (4-Digit PIN Locked)** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with **4-digit Staff Exit PIN lock** (blocks Back button), 2-minute duplicate scan protection, and an auto-clearing visual verification screen for Front Office.
+- **Unified Branch Kiosk Mode (Screen-Level PIN Exit Guard)** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with a 4-digit Staff Exit PIN guard (pair with Android App Pinning on reception tablets), 2-minute duplicate scan protection, and a 4-second auto-clearing visual verification screen for Front Office.
 - **Timetables, Attendance & Maker-Checker Safety** — Missing Clock-Out flagging (Spark-safe, no paid midnight jobs), **no self-approval** on timecard fixes, verified Parent–Child linking, and an **Append-Only Audit Log**.
 - **In-App Admin Management (`Manage` Tab)** — Strictly restricted to **Owner** and **Operational Admin** (add people, verify guardian links, add timetables, plus **1-Tap Kota Gorontalo Cloud Setup** to register the approved Kiosk device and starter schedules in Firestore).
 - **Two-Way Live Firebase Sync** — Automatically loads live directory, timetables, attendance, timecards, and audit logs from Firestore on sign-in, with a 1-tap Top Bar **Refresh** button designed to stay well under Spark daily read limits.
@@ -38,7 +38,7 @@ It is designed around two core principles:
 - **[docs/BLUEPRINT.md](docs/BLUEPRINT.md)** — Authoritative MyLiberty organization baseline, roles, governance & attendance rules.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
 - **[docs/UI_LAYOUT.md](docs/UI_LAYOUT.md)** — Official Liberty Navy & Warm Gold brand theme, spacing, shared components, and Phone Portrait vs. Kiosk Tablet Landscape layout rules.
-- **[docs/AUDIT_GUIDE.md](docs/AUDIT_GUIDE.md)** — How to run the 1-click **5-Gate Automated Audit** (`Run_MyLiberty_Audit.bat`) to check for regressions, hidden bugs, and architectural drift.
+- **[docs/AUDIT_GUIDE.md](docs/AUDIT_GUIDE.md)** — How to run the 1-click **6-Gate Automated Audit** (`Run_MyLiberty_Audit.bat`) to check for regressions, Firestore write-contract mismatches, hidden bugs, and architectural drift.
 - **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
 
 > [!IMPORTANT]

@@ -9,6 +9,7 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
+import com.myliberty.portal.model.KioskScanOutcome
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
@@ -287,45 +288,51 @@ class PortalRepository {
         punchMode: KioskPunchMode,
         scope: CheckInScope,
         nowMillis: Long = System.currentTimeMillis()
-    ): KioskScanConfirmation {
+    ): KioskScanOutcome {
         val cleanToken = badgeToken.trim().uppercase()
         val nowTimeLabel = "${LocalTime.now().format(timeFormatter)} WITA"
 
         val user = demoUsers.firstOrNull { it.badgeToken.equals(cleanToken, ignoreCase = true) }
-            ?: return KioskScanConfirmation(
-                success = false,
-                title = "Badge Not Recognized",
-                subtitle = "No active MyLiberty profile matches '$cleanToken'.",
-                personName = "Unknown Badge",
-                personInitials = "?",
-                roleOrDivision = "Ask Front Office",
-                timestampLabel = nowTimeLabel
+            ?: return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = false,
+                    title = "Badge Not Recognized",
+                    subtitle = "No active MyLiberty profile matches '$cleanToken'.",
+                    personName = "Unknown Badge",
+                    personInitials = "?",
+                    roleOrDivision = "Ask Front Office",
+                    timestampLabel = nowTimeLabel
+                )
             )
 
         if (!user.badgeActive) {
-            return KioskScanConfirmation(
-                success = false,
-                title = "Revoked Badge",
-                subtitle = "This badge was disabled. Please use the newly reissued badge.",
-                personName = user.displayName,
-                personInitials = user.initials,
-                roleOrDivision = "Badge Disabled",
-                timestampLabel = nowTimeLabel
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = false,
+                    title = "Revoked Badge",
+                    subtitle = "This badge was disabled. Please use the newly reissued badge.",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = "Badge Disabled",
+                    timestampLabel = nowTimeLabel
+                )
             )
         }
 
         // 2-minute accidental double-scan protection
         val lastScan = lastScanMillisByToken[cleanToken]
         if (lastScan != null && (nowMillis - lastScan) < 120_000L) {
-            return KioskScanConfirmation(
-                success = true,
-                title = "Already Recorded",
-                subtitle = "Duplicate scan within 2 minutes was safely ignored.",
-                personName = user.displayName,
-                personInitials = user.initials,
-                roleOrDivision = user.assignments.first().role.displayName,
-                timestampLabel = nowTimeLabel,
-                isDuplicateIgnored = true
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = true,
+                    title = "Already Recorded",
+                    subtitle = "Duplicate scan within 2 minutes was safely ignored.",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = user.assignments.first().role.displayName,
+                    timestampLabel = nowTimeLabel,
+                    isDuplicateIgnored = true
+                )
             )
         }
         lastScanMillisByToken[cleanToken] = nowMillis
@@ -336,57 +343,65 @@ class PortalRepository {
             // Deterministic daily doc ID prevents duplicate open shifts for the same employee on the same day
             val dailyLogId = "${user.uid}_$today"
             val existingToday = staffTimeLogs.indexOfFirst { it.id == dailyLogId }
+            val isUpdate: Boolean
+            val savedLog: StaffTimeLog
             if (punchMode == KioskPunchMode.CLOCK_IN) {
                 if (existingToday >= 0) {
                     val cur = staffTimeLogs[existingToday]
-                    staffTimeLogs[existingToday] = cur.copy(clockInTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
+                    savedLog = cur.copy(clockInTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
+                    staffTimeLogs[existingToday] = savedLog
+                    isUpdate = true
                 } else {
-                    staffTimeLogs.add(
-                        0,
-                        StaffTimeLog(
-                            id = dailyLogId,
-                            staffUid = user.uid,
-                            staffName = user.displayName,
-                            roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
-                            branch = kioskBranch,
-                            date = today,
-                            clockInTime = nowTimeLabel,
-                            clockOutTime = null,
-                            kioskDeviceId = kioskDeviceId
-                        )
+                    savedLog = StaffTimeLog(
+                        id = dailyLogId,
+                        staffUid = user.uid,
+                        staffName = user.displayName,
+                        roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
+                        branch = kioskBranch,
+                        date = today,
+                        clockInTime = nowTimeLabel,
+                        clockOutTime = null,
+                        kioskDeviceId = kioskDeviceId
                     )
+                    staffTimeLogs.add(0, savedLog)
+                    isUpdate = false
                 }
             } else {
                 if (existingToday >= 0) {
                     val cur = staffTimeLogs[existingToday]
-                    staffTimeLogs[existingToday] = cur.copy(clockOutTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
+                    savedLog = cur.copy(clockOutTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
+                    staffTimeLogs[existingToday] = savedLog
+                    isUpdate = true
                 } else {
-                    staffTimeLogs.add(
-                        0,
-                        StaffTimeLog(
-                            id = dailyLogId,
-                            staffUid = user.uid,
-                            staffName = user.displayName,
-                            roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
-                            branch = kioskBranch,
-                            date = today,
-                            clockInTime = "Missing",
-                            clockOutTime = nowTimeLabel,
-                            kioskDeviceId = kioskDeviceId,
-                            note = "Clocked out without prior Clock-In"
-                        )
+                    savedLog = StaffTimeLog(
+                        id = dailyLogId,
+                        staffUid = user.uid,
+                        staffName = user.displayName,
+                        roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
+                        branch = kioskBranch,
+                        date = today,
+                        clockInTime = "Missing",
+                        clockOutTime = nowTimeLabel,
+                        kioskDeviceId = kioskDeviceId,
+                        note = "Clocked out without prior Clock-In"
                     )
+                    staffTimeLogs.add(0, savedLog)
+                    isUpdate = false
                 }
             }
 
-            return KioskScanConfirmation(
-                success = true,
-                title = "Employee ${punchMode.label} Recorded",
-                subtitle = "${kioskBranch.displayName} Kiosk · Visual check for Front Office",
-                personName = user.displayName,
-                personInitials = user.initials,
-                roleOrDivision = user.assignments.joinToString(" · ") { it.role.displayName },
-                timestampLabel = nowTimeLabel
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = true,
+                    title = "Employee ${punchMode.label} Recorded",
+                    subtitle = "${kioskBranch.displayName} Kiosk · Visual check for Front Office",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = user.assignments.joinToString(" · ") { it.role.displayName },
+                    timestampLabel = nowTimeLabel
+                ),
+                scannedStaffTimeLog = savedLog,
+                isStaffUpdate = isUpdate
             )
         } else {
             val divisionLabel = buildString {
@@ -394,30 +409,31 @@ class PortalRepository {
                 user.ageGroup?.let { append(" · ${it.displayName}") }
                 user.academicLevel?.let { append(" · ${it.displayName}") }
             }
-            studentAttendance.add(
-                0,
-                StudentAttendanceRecord(
-                    id = "att_${UUID.randomUUID()}",
-                    studentUid = user.uid,
-                    studentName = user.displayName,
-                    branch = kioskBranch,
-                    className = user.studentDivision?.displayName ?: "Scheduled Class",
-                    date = today,
-                    timeLabel = nowTimeLabel,
-                    status = AttendanceStatus.PRESENT,
-                    scope = scope,
-                    recordedBy = "${kioskBranch.displayName} Kiosk (${scope.label})",
-                    kioskDeviceId = kioskDeviceId
-                )
+            val savedRecord = StudentAttendanceRecord(
+                id = "att_${UUID.randomUUID()}",
+                studentUid = user.uid,
+                studentName = user.displayName,
+                branch = kioskBranch,
+                className = user.studentDivision?.displayName ?: "Scheduled Class",
+                date = today,
+                timeLabel = nowTimeLabel,
+                status = AttendanceStatus.PRESENT,
+                scope = scope,
+                recordedBy = "${kioskBranch.displayName} Kiosk (${scope.label})",
+                kioskDeviceId = kioskDeviceId
             )
-            return KioskScanConfirmation(
-                success = true,
-                title = "Student ${scope.label}",
-                subtitle = "Marked Present · Visual check for Front Office",
-                personName = user.displayName,
-                personInitials = user.initials,
-                roleOrDivision = divisionLabel,
-                timestampLabel = nowTimeLabel
+            studentAttendance.add(0, savedRecord)
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = true,
+                    title = "Student ${scope.label}",
+                    subtitle = "Marked Present · Visual check for Front Office",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = divisionLabel,
+                    timestampLabel = nowTimeLabel
+                ),
+                scannedStudentRecord = savedRecord
             )
         }
     }

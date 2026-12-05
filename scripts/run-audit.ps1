@@ -81,6 +81,26 @@ $testOutput = .\gradlew.bat testDebugUnitTest --no-daemon 2>&1
 $testOk = ($LASTEXITCODE -eq 0)
 Report-Gate "Gate 5: Kotlin Governance & Regression Unit Tests" $testOk $(if ($testOk) { "All PortalGovernanceAuditTest checks passed." } else { ($testOutput | Select-Object -Last 8) -join " " })
 
+# Gate 6: Firestore Write-Contract, Error Reporting & Release Safety Alignment
+$syncFile = Get-Content (Join-Path $root "app\src\main\kotlin\com\myliberty\portal\data\FirebasePortalSync.kt") -Raw
+$vmFile = Get-Content (Join-Path $root "app\src\main\kotlin\com\myliberty\portal\ui\PortalViewModel.kt") -Raw
+$loginFile = Get-Content (Join-Path $root "app\src\main\kotlin\com\myliberty\portal\ui\screens\LoginScreen.kt") -Raw
+$contractErrors = @()
+if ($syncFile -match '"timezone"\s+to' -or ($syncFile -notmatch '"displayName"\s+to\s+branch\.displayName')) {
+    $contractErrors += "Branch cloud setup payload does not match isValidBranch() in firestore.rules."
+}
+if ($syncFile -notmatch 'fun\s+updateStudentAttendanceStatus' -or $syncFile -notmatch 'docRef\.update\(updates\)|\.update\(updates\)') {
+    $contractErrors += "Missing immutable-safe attendance status .update() method in FirebasePortalSync.kt."
+}
+if ($vmFile -notmatch 'Cloud save failed') {
+    $contractErrors += "PortalViewModel.kt must surface explicit cloud save failure messages (no silent failures)."
+}
+if ($loginFile -notmatch 'if\s*\(BuildConfig\.DEBUG\)') {
+    $contractErrors += "LoginScreen.kt must guard Quick Pilot Preview behind BuildConfig.DEBUG."
+}
+$gate6Ok = ($contractErrors.Count -eq 0)
+Report-Gate "Gate 6: Firestore Write-Contract & Release Safety Check" $gate6Ok $(if ($gate6Ok) { "Branch schema, immutable-safe updates, error banners, and DEBUG-only demo guard verified." } else { $contractErrors -join " | " })
+
 Write-Host ""
 Write-Host "=========================================================" -ForegroundColor Cyan
 Write-Host "  AUDIT SUMMARY: $passed PASSED / $failed FAILED" -ForegroundColor $(if ($failed -eq 0) { "Green" } else { "Red" })

@@ -98,7 +98,8 @@ data class PortalUser(
     val studentDivision: Division? = null,
     val ageGroup: AgeGroup? = null,
     val academicLevel: AcademicLevel? = null,
-    val linkedStudentIds: List<String> = emptyList()
+    val linkedStudentIds: List<String> = emptyList(),
+    val profilePendingAdminSetup: Boolean = false
 ) {
     val isEmployee: Boolean get() = assignments.any { it.role.isEmployee }
     val primaryBranch: Branch get() = assignments.first().branch
@@ -180,6 +181,17 @@ data class KioskScanConfirmation(
     val roleOrDivision: String,
     val timestampLabel: String,
     val isDuplicateIgnored: Boolean = false
+)
+
+/**
+ * Exact outcome of a single Kiosk badge scan so Firebase sync ONLY uploads
+ * the specific record that was actually scanned (never both student & staff).
+ */
+data class KioskScanOutcome(
+    val confirmation: KioskScanConfirmation,
+    val scannedStudentRecord: StudentAttendanceRecord? = null,
+    val scannedStaffTimeLog: StaffTimeLog? = null,
+    val isStaffUpdate: Boolean = false
 )
 
 data class AuditLogEntry(

@@ -32,7 +32,7 @@ We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty
 - **Bottom Navigation Bar:**
   - Regular users (12 roles): **4 clean tabs** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
   - **Owner & Operational Admin only:** **5 tabs** — adds `Manage` for directory, guardian links, timetables, and cloud setup.
-  - **Kiosk Mode:** Hides both Top Bar and Bottom Navigation, blocks Android Back navigation, requires a **4-digit Staff PIN** to unlock/exit, and auto-clears the scan verification card after 4 seconds so the counter tablet stays clean and secure.
+  - **Kiosk Mode:** Hides both Top Bar and Bottom Navigation, uses a **4-digit Staff PIN** as a screen-level exit guard (blocking Back/Exit inside the app; pair with Android App Pinning to lock the Home button), and auto-clears the scan verification card after 4 seconds.
 
 ---
 

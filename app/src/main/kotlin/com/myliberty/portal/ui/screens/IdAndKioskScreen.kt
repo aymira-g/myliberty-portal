@@ -210,7 +210,7 @@ fun IdAndKioskScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Turn this tablet or phone into the Kota Gorontalo Front Office or Classroom Badge Kiosk. A 4-digit Staff PIN is required to exit Kiosk Mode.",
+                        text = "Turn this tablet or phone into the Kota Gorontalo Front Office or Classroom Badge Kiosk. The 4-digit PIN acts as a screen-level exit guard (pair with Android Settings -> App Pinning to lock the tablet Home button).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -277,7 +277,7 @@ private fun KioskScannerModeView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Kiosk Mode is locked to protect the Front Office account. Enter the Staff PIN to exit.",
+                        text = "Screen-level exit guard is active. Enter the 4-digit Staff PIN to leave Kiosk Mode.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(

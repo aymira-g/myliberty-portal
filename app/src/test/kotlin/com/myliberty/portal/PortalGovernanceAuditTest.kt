@@ -79,8 +79,10 @@ class PortalGovernanceAuditTest {
             scope = CheckInScope.BRANCH_ARRIVAL,
             nowMillis = t0
         )
-        assertTrue(first.success)
-        assertFalse(first.isDuplicateIgnored)
+        assertTrue(first.confirmation.success)
+        assertFalse(first.confirmation.isDuplicateIgnored)
+        assertTrue("Student scan must populate scannedStudentRecord", first.scannedStudentRecord != null)
+        assertTrue("Student scan must NOT populate scannedStaffTimeLog", first.scannedStaffTimeLog == null)
 
         // Scan again 30 seconds later -> safely ignored
         val second = repo.scanBadgeAtKiosk(
@@ -90,19 +92,25 @@ class PortalGovernanceAuditTest {
             scope = CheckInScope.BRANCH_ARRIVAL,
             nowMillis = t0 + 30_000L
         )
-        assertTrue(second.success)
-        assertTrue("Duplicate scan within 2 minutes must be ignored", second.isDuplicateIgnored)
+        assertTrue(second.confirmation.success)
+        assertTrue("Duplicate scan within 2 minutes must be ignored", second.confirmation.isDuplicateIgnored)
+        assertTrue("Duplicate scan must NOT emit any record to sync", second.scannedStudentRecord == null && second.scannedStaffTimeLog == null)
     }
 
     @Test
-    fun deterministicDailyTimecardId_preventsDuplicateOpenShifts() {
+    fun deterministicDailyTimecardId_preventsDuplicateOpenShiftsAndFlagsClockOutAsUpdate() {
         val repo = PortalRepository()
         val staffBadge = "MLB-4M8R-9N1C" // Dedi Hamzah (Front Office)
         val t0 = 1_700_000_000_000L
 
-        repo.scanBadgeAtKiosk(staffBadge, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, t0)
+        val clockIn = repo.scanBadgeAtKiosk(staffBadge, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, t0)
+        assertTrue("Staff Clock-In must populate scannedStaffTimeLog", clockIn.scannedStaffTimeLog != null)
+        assertTrue("Staff scan must NOT populate scannedStudentRecord", clockIn.scannedStudentRecord == null)
+        assertFalse("First Clock-In of day must be create (isStaffUpdate == false)", clockIn.isStaffUpdate)
+
         // Clock out 4 hours later -> updates the SAME daily record instead of creating a second one
-        repo.scanBadgeAtKiosk(staffBadge, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_OUT, CheckInScope.BRANCH_ARRIVAL, t0 + 4 * 3600_000L)
+        val clockOut = repo.scanBadgeAtKiosk(staffBadge, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_OUT, CheckInScope.BRANCH_ARRIVAL, t0 + 4 * 3600_000L)
+        assertTrue("Staff Clock-Out must be update (isStaffUpdate == true)", clockOut.isStaffUpdate)
 
         val dediLogs = repo.staffTimeLogs.filter { it.staffUid == "usr_dedi" }
         assertEquals("Employee should have exactly 1 timecard record for the day", 1, dediLogs.size)
@@ -122,7 +130,7 @@ class PortalGovernanceAuditTest {
 
         // Old lost badge must be rejected at Kiosk
         val oldScan = repo.scanBadgeAtKiosk(oldToken, Branch.KOTA_GORONTALO, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL)
-        assertFalse("Revoked/old badge token must be rejected", oldScan.success)
+        assertFalse("Revoked/old badge token must be rejected", oldScan.confirmation.success)
     }
 
     @Test
