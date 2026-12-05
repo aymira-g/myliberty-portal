@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.qr.KioskQrCameraView
 import com.myliberty.portal.qr.QrCodeGenerator
 import com.myliberty.portal.ui.PortalUiState
 
@@ -255,6 +256,9 @@ private fun KioskScannerModeView(
                 }
             }
         }
+
+        // Live CameraX + ML Kit Badge QR Scanner
+        KioskQrCameraView(onQrDetected = onScanBadge)
 
         // Visual Verification Confirmation Banner (3-second Front Office check)
         state.lastKioskConfirmation?.let { conf ->
