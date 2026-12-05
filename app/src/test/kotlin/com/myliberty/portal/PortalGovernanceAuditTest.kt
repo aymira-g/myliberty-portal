@@ -4,6 +4,7 @@ import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
@@ -253,5 +254,26 @@ class PortalGovernanceAuditTest {
         // Kids Division student (Aisyah) has no Warrior-Epic level -> must return null
         val kidsPromo = repo.promoteStudentLevel("stu_aisyah", "Kifry Hulalata (Owner)")
         assertTrue("Kids Division students do not use Warrior-Epic levels", kidsPromo == null)
+    }
+
+    @Test
+    fun classRollCall_matchesClassRosterAndPreventsDuplicateDailyRecords() {
+        val repo = PortalRepository()
+        val masterClass = repo.timetableEntries.first { it.id == "tt_2" } // English Course - Master (Sophomore)
+        val roster = repo.getStudentsForClass(masterClass)
+        assertTrue("Nadia Yunus (Master Sophomore) must appear in tt_2 roster", roster.any { it.uid == "stu_nadia" })
+        assertFalse("Aisyah (Kindergarten A) must NOT appear in English Master roster", roster.any { it.uid == "stu_aisyah" })
+
+        val first = repo.markClassRollCall(masterClass, "stu_nadia", AttendanceStatus.PRESENT, "Rina Suleman")
+        assertTrue(first != null && first.second == false)
+        assertEquals(CheckInScope.CLASSROOM, first!!.first.scope)
+
+        // Second tap updates the SAME deterministic record (isUpdate == true) and logs Audit entry
+        val auditBefore = repo.auditLogs.size
+        val second = repo.markClassRollCall(masterClass, "stu_nadia", AttendanceStatus.LATE, "Rina Suleman")
+        assertTrue(second != null && second.second == true)
+        assertEquals(first.first.id, second!!.first.id)
+        assertEquals(AttendanceStatus.LATE, second.first.status)
+        assertEquals(auditBefore + 1, repo.auditLogs.size)
     }
 }

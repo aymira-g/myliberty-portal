@@ -695,6 +695,64 @@ class PortalRepository {
         return updated
     }
 
+    /**
+     * Returns all students matching a timetable class's branch, division, age group, and academic level.
+     */
+    fun getStudentsForClass(entry: TimetableEntry): List<PortalUser> {
+        return demoUsers.filter { u ->
+            com.myliberty.portal.model.UserRole.STUDENT in u.allRoles &&
+                entry.branch in u.allBranches &&
+                u.studentDivision == entry.division &&
+                (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&
+                (entry.academicLevel == null || u.academicLevel == null || u.academicLevel == entry.academicLevel)
+        }
+    }
+
+    /**
+     * Records or updates a single student's CLASSROOM attendance for a specific timetable entry today (WITA).
+     * Uses a deterministic daily ID (`cls_{timetableId}_{studentUid}_{YYYY-MM-DD}`) to prevent duplicates.
+     * Returns Pair(record, isUpdate).
+     */
+    fun markClassRollCall(
+        entry: TimetableEntry,
+        studentUid: String,
+        status: AttendanceStatus,
+        actorName: String
+    ): Pair<StudentAttendanceRecord, Boolean>? {
+        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        val docId = "cls_${entry.id}_${student.uid}_$today"
+        val existingIdx = studentAttendance.indexOfFirst { it.id == docId }
+        val nowTime = WitaClock.nowTimeLabelWita()
+        return if (existingIdx >= 0) {
+            val old = studentAttendance[existingIdx]
+            val updated = old.copy(status = status, recordedBy = actorName)
+            studentAttendance[existingIdx] = updated
+            appendAudit(
+                actorName = actorName,
+                action = "Classroom Roll Call Updated",
+                detail = "${student.displayName} (${entry.className}): ${old.status.label} -> ${status.label}",
+                reason = "Instructor class roll call update"
+            )
+            updated to true
+        } else {
+            val created = StudentAttendanceRecord(
+                id = docId,
+                studentUid = student.uid,
+                studentName = student.displayName,
+                branch = entry.branch,
+                className = entry.className,
+                date = today,
+                timeLabel = nowTime,
+                status = status,
+                scope = CheckInScope.CLASSROOM,
+                recordedBy = actorName,
+                kioskDeviceId = null
+            )
+            studentAttendance.add(0, created)
+            created to false
+        }
+    }
+
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
         val ts = WitaClock.nowDateTimeLabelWita()
         auditLogs.add(

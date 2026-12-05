@@ -60,7 +60,7 @@ One person can hold **multiple roles** at the same time under a single login. In
    - Lost cards can be disabled immediately via **Revoke & Reissue Badge**.
 2. **Real-World Attendance Rules:**
    - **2-Minute Duplicate Protection:** Accidental double-scans within 2 minutes are safely ignored.
-   - **Front Office Arrival vs. Classroom Attendance:** Clearly tracked as separate scopes (`BRANCH_ARRIVAL` vs. `CLASSROOM`).
+   - **Front Office Arrival vs. Classroom Attendance:** Clearly tracked as separate scopes (`BRANCH_ARRIVAL` vs. `CLASSROOM`). Instructors can tap any scheduled class in **Timetable** to take **Class-by-Class Classroom Roll Call** (one deterministic record per student per class per day, showing Front Office arrival and approved excuse clues).
    - **One Timecard Per Employee Per Day:** Uses deterministic daily ID `{staffUid}_{YYYY-MM-DD}` to prevent duplicate open shifts.
    - **Missing Clock-Out (Spark-Safe):** Any past day's Clock-In with no Clock-Out is automatically flagged as **"Incomplete — Missing Clock-Out"** when viewed (no paid midnight server jobs needed).
    - **Maker-Checker (No Self-Approval):** Nobody — not even an Admin or Executive — can edit or approve their own missed Clock-Out or their own child's absence excuse note. Another authorized admin must verify and approve it.

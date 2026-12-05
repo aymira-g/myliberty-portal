@@ -855,4 +855,47 @@ class PortalViewModel(
             }
         }
     }
+
+    fun markClassRollCall(entry: TimetableEntry, studentUid: String, status: AttendanceStatus) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canTakeClassRollCall) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val result = repository.markClassRollCall(entry, studentUid, status, actor) ?: return
+        val (record, isUpdate) = result
+        val latestAudit = if (isUpdate) repository.auditLogs.firstOrNull() else null
+
+        _uiState.update {
+            it.copy(
+                studentAttendance = repository.studentAttendance.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving ${record.studentName}: ${status.label} to Firebase..."
+                } else {
+                    "Marked ${record.studentName} as ${status.label} (${entry.className})"
+                }
+            )
+        }
+
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val attRes = if (isUpdate) {
+                    firebaseSync.updateStudentAttendanceStatus(record.id, status)
+                } else {
+                    firebaseSync.syncStudentAttendance(record)
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, entry.branch.id) } ?: Result.success(Unit)
+                if (attRes.isFailure || auditRes.isFailure) {
+                    val err = attRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Roll Call): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved ${record.studentName}: ${status.label} to Firebase!")
+                    }
+                }
+            }
+        }
+    }
 }

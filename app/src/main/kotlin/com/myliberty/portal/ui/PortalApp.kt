@@ -176,7 +176,8 @@ fun PortalApp(
                     )
                     PortalTab.TIMETABLE -> TimetableScreen(
                         state = state,
-                        onSelectDay = viewModel::selectDay
+                        onSelectDay = viewModel::selectDay,
+                        onMarkClassRollCall = viewModel::markClassRollCall
                     )
                     PortalTab.ID_KIOSK -> IdAndKioskScreen(
                         state = state,
