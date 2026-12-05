@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,6 +41,7 @@ fun PortalApp(
     viewModel: PortalViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     if (state.currentUser == null) {
         Scaffold { innerPadding ->
@@ -48,7 +50,7 @@ fun PortalApp(
                     demoUsers = state.demoUsers,
                     errorMessage = state.loginError,
                     onEmailSignIn = viewModel::signInWithEmail,
-                    onGoogleWorkspaceSignIn = viewModel::signInWithGoogleWorkspaceDemo,
+                    onGoogleWorkspaceSignIn = { viewModel.signInWithGoogleWorkspace(context) },
                     onQuickDemoSignIn = viewModel::signInAs
                 )
             }

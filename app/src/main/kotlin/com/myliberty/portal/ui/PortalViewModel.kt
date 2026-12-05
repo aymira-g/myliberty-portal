@@ -1,7 +1,9 @@
 package com.myliberty.portal.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myliberty.portal.auth.GoogleSignInHelper
 import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.model.AttendanceStatus
@@ -105,8 +107,43 @@ class PortalViewModel(
         }
     }
 
-    fun signInWithGoogleWorkspaceDemo() {
-        signInAs(repository.demoUsers.first())
+    fun signInWithGoogleWorkspace(context: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(loginError = null) }
+            val tokenResult = GoogleSignInHelper.requestGoogleIdToken(context)
+            if (tokenResult.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        loginError = tokenResult.exceptionOrNull()?.localizedMessage
+                            ?: "Google Sign-In failed."
+                    )
+                }
+                return@launch
+            }
+            val idToken = tokenResult.getOrThrow()
+            val authResult = firebaseSync.signInWithGoogleIdToken(idToken)
+            if (authResult.isSuccess) {
+                val user = authResult.getOrThrow()
+                _uiState.update {
+                    it.copy(
+                        currentUser = user,
+                        isLiveFirebaseSession = true,
+                        activeAssignmentIndex = 0,
+                        selectedTab = PortalTab.HOME,
+                        isKioskModeActive = false,
+                        loginError = null,
+                        bannerMessage = "Signed in with Google · ${user.displayName}"
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        loginError = authResult.exceptionOrNull()?.localizedMessage
+                            ?: "Firebase Google Sign-In failed."
+                    )
+                }
+            }
+        }
     }
 
     fun signInAs(user: PortalUser) {

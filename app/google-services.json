@@ -12,7 +12,20 @@
           "package_name": "com.myliberty.portal"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "742294408247-1pumpesrucg8gq96ddh9tfocl88j5i8i.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.myliberty.portal",
+            "certificate_hash": "518dfbf0476e4e7177d62824892877ed9cbc6416"
+          }
+        },
+        {
+          "client_id": "742294408247-h3pj30md8qme4jlp4rmekn65m4mea80e.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDWAZPD4H4L6BaREPmBivO-rnvKm_31-x4"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "742294408247-h3pj30md8qme4jlp4rmekn65m4mea80e.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

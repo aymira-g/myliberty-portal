@@ -1,6 +1,8 @@
 package com.myliberty.portal.data
 
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.myliberty.portal.model.AuditLogEntry
@@ -31,11 +33,20 @@ class FirebasePortalSync(
     suspend fun signInWithEmail(email: String, password: String): Result<PortalUser> = runCatching {
         val authResult = auth.signInWithEmailAndPassword(email.trim(), password).await()
         val firebaseUser = authResult.user ?: error("Sign-in did not return a user.")
-        val uid = firebaseUser.uid
+        loadPortalUser(firebaseUser, fallbackEmail = email)
+    }
 
-        // Load the user's profile, roles, and branch assignments from /users/{uid}
-        val doc = db.collection("users").document(uid).get().await()
-        if (doc.exists()) {
+    suspend fun signInWithGoogleIdToken(idToken: String): Result<PortalUser> = runCatching {
+        val credential = GoogleAuthProvider.getCredential(idToken, null)
+        val authResult = auth.signInWithCredential(credential).await()
+        val firebaseUser = authResult.user ?: error("Google Sign-In did not return a user.")
+        loadPortalUser(firebaseUser, fallbackEmail = firebaseUser.email ?: "google-user@myliberty.sch.id")
+    }
+
+    private suspend fun loadPortalUser(firebaseUser: FirebaseUser, fallbackEmail: String): PortalUser {
+        val uid = firebaseUser.uid
+        val doc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+        return if (doc != null && doc.exists()) {
             val roleIds = (doc.get("roles") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val branchIds = (doc.get("branchIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val primaryBranch = Branch.entries.firstOrNull { it.id == branchIds.firstOrNull() }
@@ -50,8 +61,8 @@ class FirebasePortalSync(
 
             PortalUser(
                 uid = uid,
-                displayName = doc.getString("displayName") ?: firebaseUser.displayName ?: email.substringBefore("@"),
-                email = firebaseUser.email ?: email,
+                displayName = doc.getString("displayName") ?: firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
+                email = firebaseUser.email ?: fallbackEmail,
                 badgeToken = doc.getString("badgeToken") ?: "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
                 badgeActive = doc.getBoolean("badgeActive") ?: true,
                 assignments = assignments,
@@ -60,8 +71,8 @@ class FirebasePortalSync(
         } else {
             PortalUser(
                 uid = uid,
-                displayName = firebaseUser.displayName ?: email.substringBefore("@"),
-                email = firebaseUser.email ?: email,
+                displayName = firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
+                email = firebaseUser.email ?: fallbackEmail,
                 badgeToken = "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
                 assignments = listOf(RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE))
             )
