@@ -48,7 +48,8 @@ flowchart TD
 | `data/FirebasePortalSync.kt` | Two-way live connector: handles Email/Password + Google logins, role/branch-scoped Firestore reads (`fetchLiveSnapshot`), 1-tap Kota Gorontalo cloud setup (`initializeKotaGorontaloCloud`), and server-timestamped writes for attendance, timecards, users, guardian links, timetables, and audit logs. |
 | `ui/PortalViewModel.kt` | Holds the live app state and coordinates all user actions cleanly. |
 | `ui/PortalApp.kt` | Main app shell with role-aware bottom navigation (shows `Manage` tab only for `Owner` and `Operational Admin`). |
-| `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen`, `AttendanceScreen`, `AdminManageScreen`, `InstructorAiScreen`. |
+| `ui/theme/*` & `ui/components/LibertyComponents.kt` | Official Liberty Navy Blue & Warm Gold Material 3 theme (Light-first + Dark Mode) and shared components (`LibertyHeroBanner`, `LibertyMetricCard`, `LibertyStatusBadge`). See [`docs/UI_LAYOUT.md`](./UI_LAYOUT.md). |
+| `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen` (adaptive Portrait + Landscape Tablet Split-Screen Kiosk), `AttendanceScreen`, `AdminManageScreen`, `InstructorAiScreen`. |
 
 ---
 

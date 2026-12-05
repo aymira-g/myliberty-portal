@@ -1,0 +1,59 @@
+# MyLiberty Portal — Official UI & Layout Guide
+
+**Status:** Approved Visual & Layout Baseline  
+**Brand Palette:** Liberty Navy Blue (`#12355B`) & Warm Gold (`#D99B26`)  
+**Appearance:** Clean, bright Light Mode first + automatic Dark Mode support  
+**Device Support:** Portrait for Android phones · Adaptive Landscape Split-Screen for Kiosk tablets (`>= 600dp` wide)
+
+---
+
+## 1. Brand Color System
+
+We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty Portal always looks unmistakably like MyLiberty** on every phone and Front Office tablet.
+
+| Role | Light Mode | Dark Mode | Where It Is Used |
+| :--- | :--- | :--- | :--- |
+| **Primary (Liberty Navy)** | `#12355B` | `#9EC5FE` | Primary buttons, active navigation tabs, hero banners, Digital ID header |
+| **Secondary (Warm Gold)** | `#D99B26` | `#F5C451` | Brand accent badges, level highlights (`Warrior → Epic`), AI Helper accent |
+| **Background Canvas** | `#F6F8FB` | `#0E141B` | Main screen background (soft, glare-free) |
+| **Card Surface** | `#FFFFFF` | `#161F2A` | Schedule cards, attendance rows, directory cards, Kiosk panels |
+| **Success (Present / On-Time)** | `#1E8E5A` | `#57D19A` | Checked-in badges, verified Kiosk scan banner |
+| **Warning (Late / Pending)** | `#D97706` | `#FBBF24` | Late badges, caution banners |
+| **Error (Absent / Missing Out)** | `#C62828` | `#F87171` | Missing Clock-Out alerts, revoked badges, self-approval blocks |
+
+---
+
+## 2. Global App Shell & Spacing
+
+- **Outer Screen Padding:** `16dp` on phones, `20dp` on tablets.
+- **Card Corners:** `16dp` for standard cards, `20dp` for hero banners & the Digital ID card.
+- **Vertical Rhythm:** `12dp–14dp` gap between cards; clear bold section titles above each group.
+- **Top App Bar:** Shows **MyLiberty Portal**, active **Role · Branch** subtitle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**.
+- **Bottom Navigation Bar:**
+  - Regular users (12 roles): **4 clean tabs** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
+  - **Owner & Operational Admin only:** **5 tabs** — adds `Manage` for directory, guardian links, timetables, and cloud setup.
+  - **Kiosk Mode:** Hides both Top Bar and Bottom Navigation so the screen stays distraction-free at Front Office.
+
+---
+
+## 3. Adaptive Layouts (Phone Portrait vs. Kiosk Tablet Landscape)
+
+### Android Phones (Portrait `< 600dp` wide)
+- Single vertical scrollable column.
+- Large thumb-friendly buttons at the top of each workflow (**My Badge QR**, **Open Kiosk**, **Instructor AI Helper**).
+- Kiosk Mode stacks vertically: **Live Camera Scanner** → **3-Second Verification Banner** → **Clock-In/Out & Location Toggles** → **Manual Backup**.
+
+### Branch Kiosk Tablets (Landscape `>= 600dp` wide)
+- **Automatic Split-Screen Kiosk Layout:**
+  - **Left Panel (50%):** Large **Live Camera QR Scanner** with Front/Back camera toggle and bright target frame.
+  - **Right Panel (50%):** Prominent **3-Second Visual Verification Card** (Name, Role/Division, WITA time for Front Office glance check) + **Employee Clock-In / Clock-Out** toggle + **Front Office / Classroom** toggle + manual fallback.
+
+---
+
+## 4. Reusable Components (`ui/components/LibertyComponents.kt`)
+
+Every new screen or feature should reuse these standard building blocks so the whole app stays visually consistent:
+- **`LibertyHeroBanner`** — Navy branded header card with subtle gold accent tag.
+- **`LibertySectionHeader`** — Consistent section title + optional subtitle.
+- **`LibertyStatusBadge`** — Color-coded rounded pill (`Present`, `Late`, `Absent`, `Excused`, `Missing Out`, `Pilot Live`).
+- **`LibertyMetricCard`** — Clean 2-column summary tile with big bold number and muted caption.

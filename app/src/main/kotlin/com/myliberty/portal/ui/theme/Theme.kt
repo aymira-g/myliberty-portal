@@ -1,60 +1,77 @@
-/*
- * Copyright 2026 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package com.myliberty.portal.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = primaryDark,
-    primaryContainer = primaryContainerDark,
-    secondary = secondaryDark,
-    tertiary = tertiaryDark
+private val LibertyLightColorScheme = lightColorScheme(
+    primary = LibertyNavy,
+    onPrimary = Color.White,
+    primaryContainer = LibertyNavyLight,
+    onPrimaryContainer = LibertyNavyDark,
+    secondary = LibertyGold,
+    onSecondary = Color.White,
+    secondaryContainer = LibertyGoldSoft,
+    onSecondaryContainer = LibertyGoldDark,
+    tertiary = LibertyGold,
+    onTertiary = Color.White,
+    tertiaryContainer = LibertyGoldSoft,
+    onTertiaryContainer = LibertyGoldDark,
+    background = LightBackground,
+    onBackground = LightOnSurface,
+    surface = LightSurface,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceContainer,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
+    error = StatusError,
+    onError = Color.White,
+    errorContainer = StatusErrorContainer,
+    onErrorContainer = StatusError
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = primaryLight,
-    primaryContainer = primaryContainerLight,
-    secondary = secondaryLight,
-    tertiary = tertiaryLight
+private val LibertyDarkColorScheme = darkColorScheme(
+    primary = LibertyNavyOnDark,
+    onPrimary = LibertyNavyDark,
+    primaryContainer = LibertyNavy,
+    onPrimaryContainer = LibertyNavyLight,
+    secondary = LibertyGoldOnDark,
+    onSecondary = LibertyGoldDark,
+    secondaryContainer = Color(0xFF3E2B05),
+    onSecondaryContainer = LibertyGoldSoft,
+    tertiary = LibertyGoldOnDark,
+    onTertiary = LibertyGoldDark,
+    tertiaryContainer = Color(0xFF3E2B05),
+    onTertiaryContainer = LibertyGoldSoft,
+    background = DarkBackground,
+    onBackground = DarkOnSurface,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceContainer,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    error = Color(0xFFF87171),
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF5C1515),
+    onErrorContainer = Color(0xFFFEE2E2)
 )
 
+/**
+ * Official MyLiberty Portal Material 3 Theme (Liberty Navy Blue & Warm Gold).
+ * Uses brand colors consistently across all phones & Front Office Kiosk tablets,
+ * with clean Light Mode first and automatic Dark Mode support.
+ */
 @Composable
 fun MyLibertyPortalTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
+    val colorScheme = if (darkTheme) LibertyDarkColorScheme else LibertyLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,
@@ -62,4 +79,3 @@ fun MyLibertyPortalTheme(
         content = content
     )
 }
-

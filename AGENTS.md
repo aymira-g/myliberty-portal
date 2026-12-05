@@ -11,4 +11,5 @@ Any developer or AI assistant working in `e:\myliberty-portal` MUST follow these
    - `README.md` — if features, setup steps, or commands changed.
    - `docs/BLUEPRINT.md` — if organization structure, roles, permissions, or policies changed.
    - `docs/ARCHITECTURE.md` — if screens, files, Firebase services, or security rules changed.
+   - `docs/UI_LAYOUT.md` — if brand colors, layout structure, or shared UI components changed.
    - `docs/CHANGELOG.md` — **always** add an entry recording what was built or changed.

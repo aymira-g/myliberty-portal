@@ -29,7 +29,12 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` as the permanent project baseline and development record.
 - **Mandatory Documentation Sync Rule (`df3248a`):**
   - Made it an explicit, mandatory working rule in `AGENTS.md`, `README.md`, and `docs/BLUEPRINT.md` that every future change must update all affected docs (`README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`) in the same commit.
-- **Two-Way Live Firestore Sync + 1-Tap Kota Gorontalo Cloud Setup:**
+- **Two-Way Live Firestore Sync + 1-Tap Kota Gorontalo Cloud Setup (`f2aea3e`):**
   - Added role- and branch-scoped live Firestore reads (`fetchLiveSnapshot`) in `FirebasePortalSync.kt` with automatic pull on Firebase sign-in and a 1-tap Top Bar **Refresh** button (read-efficient for the free Spark Plan).
   - Added **1-Tap Kota Gorontalo Cloud Setup** inside the `Manage` tab (Owner & Operational Admin only) to register the approved `kiosk_kota_gorontalo_fo` device in `/kioskDevices`, seed all 6 equal Gorontalo branches (Owner), and seed starter Kota Gorontalo timetables with Audit Log tracking.
   - Updated `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md` per `AGENTS.md`.
+- **Official Brand Theme & Adaptive Layout System (`docs/UI_LAYOUT.md`):**
+  - Locked in **Liberty Navy Blue (`#12355B`) & Warm Gold (`#D99B26`)** brand theme (clean Light Mode first + automatic Dark Mode) in `Color.kt` and `Theme.kt`.
+  - Created shared layout components (`LibertyHeroBanner`, `LibertyMetricCard`, `LibertyStatusBadge`) in `ui/components/LibertyComponents.kt`.
+  - Upgraded `HomeScreen` and `IdAndKioskScreen` with branded Navy & Gold ID cards and **adaptive Tablet Landscape Split-Screen Kiosk Mode** (`>= 600dp` wide: Camera on Left, Verification & Controls on Right).
+  - Synced `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.

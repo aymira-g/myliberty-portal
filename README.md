@@ -37,6 +37,7 @@ It is designed around two core principles:
 ## Project Documentation (`docs/`)
 - **[docs/BLUEPRINT.md](docs/BLUEPRINT.md)** — Authoritative MyLiberty organization baseline, roles, governance & attendance rules.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
+- **[docs/UI_LAYOUT.md](docs/UI_LAYOUT.md)** — Official Liberty Navy & Warm Gold brand theme, spacing, shared components, and Phone Portrait vs. Kiosk Tablet Landscape layout rules.
 - **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
 
 > [!IMPORTANT]

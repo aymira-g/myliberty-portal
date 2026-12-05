@@ -19,11 +19,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
+import com.myliberty.portal.ui.components.LibertyHeroBanner
+import com.myliberty.portal.ui.components.LibertyMetricCard
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,33 +74,17 @@ fun HomeScreen(
             }
         }
 
-        // Welcome & Branch Status Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = if (activeRole.canViewAllBranches) {
-                        "All 6 Gorontalo Branches · Pilot Active"
-                    } else {
-                        "${activeBranch.displayName} Branch"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "Welcome, ${user.displayName}",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "Active Role: ${activeRole.displayName} (${activeRole.orgGroup})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                if (user.studentDivision != null) {
+        // Welcome & Branch Status Hero Banner (Liberty Navy & Warm Gold)
+        LibertyHeroBanner(
+            badgeText = if (activeRole.canViewAllBranches) {
+                "ALL 6 GORONTALO BRANCHES"
+            } else {
+                "${activeBranch.displayName.uppercase()} BRANCH"
+            },
+            title = "Welcome, ${user.displayName}",
+            subtitle = "Active Role: ${activeRole.displayName} (${activeRole.orgGroup})",
+            extraContent = if (user.studentDivision != null) {
+                {
                     val studentInfo = buildString {
                         append(user.studentDivision.displayName)
                         user.ageGroup?.let { append(" · ${it.displayName} (${it.ageOrGradeHint})") }
@@ -105,13 +92,13 @@ fun HomeScreen(
                     }
                     Text(
                         text = studentInfo,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = Color(0xFFFFE099)
                     )
                 }
-            }
-        }
+            } else null
+        )
 
         // Quick Actions
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -163,38 +150,19 @@ fun HomeScreen(
 
         // Pilot Overview Metrics
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Student Check-ins", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = "${state.studentAttendance.size}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text("Kota Gorontalo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Staff Timecards", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        text = "${state.staffTimeLogs.size}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (missingClockOuts > 0) "$missingClockOuts missing out" else "All complete",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (missingClockOuts > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            LibertyMetricCard(
+                label = "Student Check-ins",
+                value = "${state.studentAttendance.size}",
+                caption = activeBranch.displayName,
+                modifier = Modifier.weight(1f)
+            )
+            LibertyMetricCard(
+                label = "Staff Timecards",
+                value = "${state.staffTimeLogs.size}",
+                caption = if (missingClockOuts > 0) "$missingClockOuts missing out" else "All complete",
+                isAlert = missingClockOuts > 0,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         // All 6 Gorontalo Branches overview for Owner / Executives
