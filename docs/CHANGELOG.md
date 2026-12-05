@@ -70,3 +70,5 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Single Unified Multi-Role Dashboard (Removed Role Switcher):**
   - Added union capability properties on `PortalUser` (`allRoles`, `canOperateKiosk`, `canUseInstructorAi`, `canManageDirectory`, `isParent`, etc.) so multi-role employees (like Instructor + Operational Leader + Parent) have all their capabilities active simultaneously on one unified Home dashboard without switching roles.
   - Added a dedicated **"My Children (Parent View)"** card on `HomeScreen.kt`, displayed all user roles cleanly inside the Liberty Navy Hero Banner, added a multi-role union test in `PortalGovernanceAuditTest.kt`, and synced `README.md`, `docs/BLUEPRINT.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Kota Gorontalo Real-Device Pilot Launch Checklist:**
+  - Added `docs/PILOT_LAUNCH_CHECKLIST.md` with plain-language 4-step instructions to create the first real Owner account in Firebase (`myliberty-portal-gtlo`), install the APK on a real Android phone, run 1-Tap Kota Gorontalo Cloud Setup, and test live camera QR scanning end-to-end; synced `README.md` and `docs/CHANGELOG.md`.

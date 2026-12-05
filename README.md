@@ -39,6 +39,7 @@ It is designed around two core principles:
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
 - **[docs/UI_LAYOUT.md](docs/UI_LAYOUT.md)** — Official Liberty Navy & Warm Gold brand theme, spacing, shared components, and Phone Portrait vs. Kiosk Tablet Landscape layout rules.
 - **[docs/AUDIT_GUIDE.md](docs/AUDIT_GUIDE.md)** — How to run the 1-click **7-Gate Automated Audit** (`Run_MyLiberty_Audit.bat`) including live local Firestore Security Rules Emulator tests.
+- **[docs/PILOT_LAUNCH_CHECKLIST.md](docs/PILOT_LAUNCH_CHECKLIST.md)** — 5-minute plain-language checklist to launch the live Kota Gorontalo pilot on real Android phones & Front Office tablet.
 - **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
 
 > [!IMPORTANT]
