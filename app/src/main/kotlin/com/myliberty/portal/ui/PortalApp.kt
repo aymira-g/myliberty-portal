@@ -34,6 +34,7 @@ import com.myliberty.portal.ui.screens.AdminManageScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
 import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
+import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
 
@@ -136,39 +137,50 @@ fun PortalApp(
                 }
             }
 
-            when (state.selectedTab) {
-                PortalTab.HOME -> HomeScreen(
+            if (state.isInstructorAiOpen) {
+                InstructorAiScreen(
                     state = state,
-                    onSelectRoleIndex = viewModel::selectRoleAssignment,
-                    onNavigateTab = viewModel::selectTab,
-                    onLaunchKiosk = {
-                        viewModel.selectTab(PortalTab.ID_KIOSK)
-                        viewModel.setKioskMode(true)
-                    }
+                    onClose = { viewModel.setInstructorAiOpen(false) },
+                    onGenerateWarmup = viewModel::generateClassWarmup,
+                    onSummarizeAttendance = viewModel::summarizeAttendanceWithAi,
+                    onAskQuestion = viewModel::askInstructorAiQuestion
                 )
-                PortalTab.TIMETABLE -> TimetableScreen(
-                    state = state,
-                    onSelectDay = viewModel::selectDay
-                )
-                PortalTab.ID_KIOSK -> IdAndKioskScreen(
-                    state = state,
-                    onToggleKioskMode = viewModel::setKioskMode,
-                    onSetPunchMode = viewModel::setKioskPunchMode,
-                    onSetStudentScope = viewModel::setKioskStudentScope,
-                    onScanBadge = viewModel::scanBadgeAtKiosk,
-                    onReissueBadge = viewModel::reissueCurrentUserBadge
-                )
-                PortalTab.ATTENDANCE -> AttendanceScreen(
-                    state = state,
-                    onCycleStudentStatus = viewModel::cycleStudentAttendance,
-                    onResolveMissingClockOut = viewModel::resolveMissingClockOut
-                )
-                PortalTab.MANAGE -> AdminManageScreen(
-                    state = state,
-                    onAddPerson = viewModel::addPerson,
-                    onLinkGuardian = viewModel::linkGuardian,
-                    onAddTimetable = viewModel::addTimetableEntry
-                )
+            } else {
+                when (state.selectedTab) {
+                    PortalTab.HOME -> HomeScreen(
+                        state = state,
+                        onSelectRoleIndex = viewModel::selectRoleAssignment,
+                        onNavigateTab = viewModel::selectTab,
+                        onLaunchKiosk = {
+                            viewModel.selectTab(PortalTab.ID_KIOSK)
+                            viewModel.setKioskMode(true)
+                        },
+                        onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) }
+                    )
+                    PortalTab.TIMETABLE -> TimetableScreen(
+                        state = state,
+                        onSelectDay = viewModel::selectDay
+                    )
+                    PortalTab.ID_KIOSK -> IdAndKioskScreen(
+                        state = state,
+                        onToggleKioskMode = viewModel::setKioskMode,
+                        onSetPunchMode = viewModel::setKioskPunchMode,
+                        onSetStudentScope = viewModel::setKioskStudentScope,
+                        onScanBadge = viewModel::scanBadgeAtKiosk,
+                        onReissueBadge = viewModel::reissueCurrentUserBadge
+                    )
+                    PortalTab.ATTENDANCE -> AttendanceScreen(
+                        state = state,
+                        onCycleStudentStatus = viewModel::cycleStudentAttendance,
+                        onResolveMissingClockOut = viewModel::resolveMissingClockOut
+                    )
+                    PortalTab.MANAGE -> AdminManageScreen(
+                        state = state,
+                        onAddPerson = viewModel::addPerson,
+                        onLinkGuardian = viewModel::linkGuardian,
+                        onAddTimetable = viewModel::addTimetableEntry
+                    )
+                }
             }
         }
     }

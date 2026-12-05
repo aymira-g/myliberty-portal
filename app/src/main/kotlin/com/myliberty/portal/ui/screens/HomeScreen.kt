@@ -31,7 +31,8 @@ fun HomeScreen(
     state: PortalUiState,
     onSelectRoleIndex: (Int) -> Unit,
     onNavigateTab: (PortalTab) -> Unit,
-    onLaunchKiosk: () -> Unit
+    onLaunchKiosk: () -> Unit,
+    onOpenInstructorAi: () -> Unit
 ) {
     val user = state.currentUser ?: return
     val activeRole = state.activeAssignment?.role ?: return
@@ -133,6 +134,29 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Timetable")
+                }
+            }
+        }
+
+        // Instructor Class Helper (Gemini AI) button for Instructors & Executives
+        if (activeRole.canUseInstructorAi) {
+            Card(
+                onClick = onOpenInstructorAi,
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "✨ Instructor AI Helper (Gemini)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                        text = "Generate 5-minute class warmups (Warrior → Epic & Kids) or summarize today's attendance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
                 }
             }
         }

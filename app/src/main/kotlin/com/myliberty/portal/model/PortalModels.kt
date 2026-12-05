@@ -72,6 +72,10 @@ enum class UserRole(
     /** Strictly restricted to Owner and Operational Admin per MyLiberty policy. */
     val canManageDirectory: Boolean
         get() = this in setOf(OWNER, OPERATIONAL_ADMIN)
+
+    /** Instructor Class Helper (Gemini AI via Firebase AI Logic). */
+    val canUseInstructorAi: Boolean
+        get() = this in setOf(INSTRUCTOR, INSTRUCTOR_LEADER, OWNER, DIRECTOR, VICE_DIRECTOR)
 }
 
 data class RoleAssignment(

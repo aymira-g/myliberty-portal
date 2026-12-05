@@ -3,6 +3,7 @@ package com.myliberty.portal.ui
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myliberty.portal.ai.InstructorAiHelper
 import com.myliberty.portal.auth.GoogleSignInHelper
 import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.PortalRepository
@@ -42,6 +43,10 @@ data class PortalUiState(
     val selectedTab: PortalTab = PortalTab.HOME,
     val selectedDay: String = "Mon",
     val isKioskModeActive: Boolean = false,
+    val isInstructorAiOpen: Boolean = false,
+    val isAiLoading: Boolean = false,
+    val aiResponse: String? = null,
+    val aiError: String? = null,
     val kioskBranch: Branch = Branch.KOTA_GORONTALO,
     val kioskPunchMode: KioskPunchMode = KioskPunchMode.CLOCK_IN,
     val kioskStudentScope: CheckInScope = CheckInScope.BRANCH_ARRIVAL,
@@ -61,7 +66,8 @@ data class PortalUiState(
 
 class PortalViewModel(
     private val repository: PortalRepository = PortalRepository(),
-    private val firebaseSync: FirebasePortalSync = FirebasePortalSync()
+    private val firebaseSync: FirebasePortalSync = FirebasePortalSync(),
+    private val instructorAi: InstructorAiHelper = InstructorAiHelper()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -192,7 +198,82 @@ class PortalViewModel(
     }
 
     fun selectTab(tab: PortalTab) {
-        _uiState.update { it.copy(selectedTab = tab, bannerMessage = null) }
+        _uiState.update { it.copy(selectedTab = tab, isInstructorAiOpen = false, bannerMessage = null) }
+    }
+
+    fun setInstructorAiOpen(open: Boolean) {
+        _uiState.update { it.copy(isInstructorAiOpen = open, aiError = null) }
+    }
+
+    fun generateClassWarmup(
+        division: Division,
+        ageGroup: AgeGroup,
+        academicLevel: AcademicLevel?,
+        topic: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiLoading = true, aiError = null) }
+            val result = instructorAi.generateClassWarmup(division, ageGroup, academicLevel, topic)
+            _uiState.update {
+                if (result.isSuccess) {
+                    it.copy(isAiLoading = false, aiResponse = result.getOrNull(), aiError = null)
+                } else {
+                    it.copy(
+                        isAiLoading = false,
+                        aiError = friendlyAiError(result.exceptionOrNull())
+                    )
+                }
+            }
+        }
+    }
+
+    fun summarizeAttendanceWithAi() {
+        val state = _uiState.value
+        val branch = state.activeAssignment?.branch ?: Branch.KOTA_GORONTALO
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiLoading = true, aiError = null) }
+            val result = instructorAi.summarizeAttendance(branch, state.studentAttendance)
+            _uiState.update {
+                if (result.isSuccess) {
+                    it.copy(isAiLoading = false, aiResponse = result.getOrNull(), aiError = null)
+                } else {
+                    it.copy(
+                        isAiLoading = false,
+                        aiError = friendlyAiError(result.exceptionOrNull())
+                    )
+                }
+            }
+        }
+    }
+
+    fun askInstructorAiQuestion(
+        division: Division,
+        academicLevel: AcademicLevel?,
+        question: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiLoading = true, aiError = null) }
+            val result = instructorAi.askClassQuestion(division, academicLevel, question)
+            _uiState.update {
+                if (result.isSuccess) {
+                    it.copy(isAiLoading = false, aiResponse = result.getOrNull(), aiError = null)
+                } else {
+                    it.copy(
+                        isAiLoading = false,
+                        aiError = friendlyAiError(result.exceptionOrNull())
+                    )
+                }
+            }
+        }
+    }
+
+    private fun friendlyAiError(error: Throwable?): String {
+        val msg = error?.localizedMessage ?: "Unknown error"
+        return if (msg.contains("PERMISSION_DENIED", ignoreCase = true) || msg.contains("not enabled", ignoreCase = true)) {
+            "Firebase AI Logic isn't enabled yet on myliberty-portal-gtlo. Open Firebase Console -> AI Logic -> click Get Started (Free Gemini Developer API)."
+        } else {
+            msg
+        }
     }
 
     fun selectDay(day: String) {

@@ -1,0 +1,24 @@
+[debug] [2026-12-05T04:13:09.519Z] ----------------------------------------------------------------------
+[debug] [2026-12-05T04:13:09.521Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\kifli\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\bin\firebase.js init ailogic --project myliberty-portal-gtlo --non-interactive
+[debug] [2026-12-05T04:13:09.522Z] CLI Version:   15.38.1
+[debug] [2026-12-05T04:13:09.522Z] Platform:      win32
+[debug] [2026-12-05T04:13:09.522Z] Node Version:  v24.20.0
+[debug] [2026-12-05T04:13:09.522Z] Detected Agent: antigravity
+[debug] [2026-12-05T04:13:09.522Z] Time:          Sat Dec 05 2026 12:13:09 GMT+0800 (Central Indonesia Time)
+[debug] [2026-12-05T04:13:09.522Z] ----------------------------------------------------------------------
+[debug] 
+[info] 
+     ######## #### ########  ######## ########     ###     ######  ########
+     ##        ##  ##     ## ##       ##     ##  ##   ##  ##       ##
+     ######    ##  ########  ######   ########  #########  ######  ######
+     ##        ##  ##    ##  ##       ##     ## ##     ##       ## ##
+     ##       #### ##     ## ######## ########  ##     ##  ######  ########
+
+You're about to initialize a Firebase project in this directory:
+
+  E:\myliberty-portal
+
+Before we get started, keep in mind:
+
+  * You are initializing within an existing Firebase project directory
+
