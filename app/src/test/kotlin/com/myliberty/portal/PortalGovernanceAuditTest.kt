@@ -3,6 +3,7 @@ package com.myliberty.portal
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
@@ -234,5 +235,23 @@ class PortalGovernanceAuditTest {
         )
         assertEquals(6, created.allBranches.size)
         assertTrue(created.hasProvinceWideAcademicScope)
+    }
+
+    @Test
+    fun studentLevelPromotion_advancesCourseStudentToEpicAndBlocksKidsDivision() {
+        val repo = PortalRepository()
+        // Nadia Yunus starts at Master -> Grand Master -> Epic -> null (max rank)
+        val auditBefore = repo.auditLogs.size
+        val toGm = repo.promoteStudentLevel("stu_nadia", "Kifry Hulalata (Owner)")
+        assertEquals(AcademicLevel.GRAND_MASTER, toGm?.academicLevel)
+        val toEpic = repo.promoteStudentLevel("stu_nadia", "Kifry Hulalata (Owner)")
+        assertEquals(AcademicLevel.EPIC, toEpic?.academicLevel)
+        val beyondEpic = repo.promoteStudentLevel("stu_nadia", "Kifry Hulalata (Owner)")
+        assertTrue("Cannot promote past Epic", beyondEpic == null)
+        assertEquals(auditBefore + 2, repo.auditLogs.size)
+
+        // Kids Division student (Aisyah) has no Warrior-Epic level -> must return null
+        val kidsPromo = repo.promoteStudentLevel("stu_aisyah", "Kifry Hulalata (Owner)")
+        assertTrue("Kids Division students do not use Warrior-Epic levels", kidsPromo == null)
     }
 }

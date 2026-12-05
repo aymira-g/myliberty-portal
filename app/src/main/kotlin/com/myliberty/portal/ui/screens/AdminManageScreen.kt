@@ -15,13 +15,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -74,7 +74,9 @@ fun AdminManageScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
     ) -> Unit,
-    onRunCloudSetup: () -> Unit
+    onRunCloudSetup: () -> Unit,
+    onPromoteStudent: (studentUid: String) -> Unit,
+    onReissueUserBadge: (targetUid: String) -> Unit
 ) {
     val user = state.currentUser ?: return
     if (!user.canManageDirectory) {
@@ -163,7 +165,9 @@ fun AdminManageScreen(
                 state = state,
                 isOwner = isOwner,
                 defaultBranch = user.primaryBranch,
-                onAddPerson = onAddPerson
+                onAddPerson = onAddPerson,
+                onPromoteStudent = onPromoteStudent,
+                onReissueUserBadge = onReissueUserBadge
             )
             1 -> ManageGuardiansSection(
                 state = state,
@@ -201,7 +205,7 @@ private fun <T> LibertyDropdown(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
         ExposedDropdownMenu(
@@ -232,7 +236,9 @@ private fun ManagePeopleSection(
     state: PortalUiState,
     isOwner: Boolean,
     defaultBranch: Branch,
-    onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit
+    onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
+    onPromoteStudent: (String) -> Unit,
+    onReissueUserBadge: (String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -418,7 +424,36 @@ private fun ManagePeopleSection(
     }
 
     HorizontalDivider()
-    Text("Directory (${state.demoUsers.size} People)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredUsers = remember(state.demoUsers, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            state.demoUsers
+        } else {
+            state.demoUsers.filter { u ->
+                u.displayName.lowercase().contains(q) ||
+                    u.email.lowercase().contains(q) ||
+                    u.badgeToken.lowercase().contains(q) ||
+                    u.rolesSummary.lowercase().contains(q) ||
+                    u.allBranches.any { it.displayName.lowercase().contains(q) } ||
+                    (u.academicLevel?.displayName?.lowercase()?.contains(q) == true)
+            }
+        }
+    }
+
+    Text(
+        text = "Directory (${filteredUsers.size} of ${state.demoUsers.size} People)",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold
+    )
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        label = { Text("Search name, email, role, level, or badge code...") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+
     val context = LocalContext.current
     var badgeExportStatus by remember { mutableStateOf<String?>(null) }
     badgeExportStatus?.let { statusMsg ->
@@ -428,11 +463,23 @@ private fun ManagePeopleSection(
             color = MaterialTheme.colorScheme.primary
         )
     }
-    state.demoUsers.forEach { u ->
+    if (filteredUsers.isEmpty()) {
+        Text(
+            text = "No people match \"$searchQuery\".",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    filteredUsers.forEach { u ->
         val branchDisplay = if (u.allBranches.size == Branch.entries.size) {
             "All 6 Gorontalo Branches"
         } else {
             u.allBranches.joinToString(", ") { it.displayName }
+        }
+        val nextLevel = if (u.studentDivision?.hasAcademicLevels == true && u.academicLevel != null) {
+            AcademicLevel.entries.sortedBy { it.rank }.firstOrNull { it.rank > u.academicLevel.rank }
+        } else {
+            null
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -440,7 +487,7 @@ private fun ManagePeopleSection(
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(u.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
@@ -448,23 +495,52 @@ private fun ManagePeopleSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (u.studentDivision != null) {
+                    val studentMeta = buildString {
+                        append(u.studentDivision.displayName)
+                        u.ageGroup?.let { append(" · ${it.displayName}") }
+                        u.academicLevel?.let { append(" · Level: ${it.displayName}") }
+                    }
+                    Text(
+                        text = studentMeta,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
                 Text(
                     text = "$branchDisplay · Badge: ${u.badgeToken}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(
-                    onClick = {
-                        val res = BadgeCardExporter.sharePrintableBadge(context, u)
-                        badgeExportStatus = if (res.isSuccess) {
-                            "Opened print/share sheet for ${u.displayName}'s Navy & Gold lanyard badge."
-                        } else {
-                            "Could not export badge: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Share / Print Lanyard Badge PNG")
+                if (nextLevel != null) {
+                    Button(
+                        onClick = { onPromoteStudent(u.uid) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Promote Level: ${u.academicLevel?.displayName} → ${nextLevel.displayName}")
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val res = BadgeCardExporter.sharePrintableBadge(context, u)
+                            badgeExportStatus = if (res.isSuccess) {
+                                "Opened print/share sheet for ${u.displayName}'s Navy & Gold lanyard badge."
+                            } else {
+                                "Could not export badge: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Print Badge")
+                    }
+                    OutlinedButton(
+                        onClick = { onReissueUserBadge(u.uid) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Reissue Badge")
+                    }
                 }
             }
         }

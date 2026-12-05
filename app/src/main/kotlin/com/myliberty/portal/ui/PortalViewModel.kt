@@ -786,4 +786,73 @@ class PortalViewModel(
             }
         }
     }
+
+    fun promoteStudentLevel(studentUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val promoted = repository.promoteStudentLevel(studentUid, actor) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val newLevelLabel = promoted.academicLevel?.displayName ?: ""
+
+        _uiState.update {
+            it.copy(
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving ${promoted.displayName}'s promotion to $newLevelLabel..."
+                } else {
+                    "Promoted ${promoted.displayName} to $newLevelLabel & logged in Audit History"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val userRes = firebaseSync.syncUserProfile(promoted)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, promoted.primaryBranch.id) } ?: Result.success(Unit)
+                if (userRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Promote Level): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Promoted ${promoted.displayName} to $newLevelLabel (Saved to Firebase!)")
+                    }
+                }
+            }
+        }
+    }
+
+    fun reissueUserBadgeByAdmin(targetUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val newToken = repository.reissueBadge(targetUid, actor) ?: return
+        val updatedTarget = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+
+        _uiState.update {
+            it.copy(
+                currentUser = if (it.currentUser?.uid == targetUid) updatedTarget else it.currentUser,
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Reissued badge for ${updatedTarget.displayName}: $newToken"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val userRes = firebaseSync.syncUserProfile(updatedTarget)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updatedTarget.primaryBranch.id) } ?: Result.success(Unit)
+                if (userRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Reissue Badge): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
 }

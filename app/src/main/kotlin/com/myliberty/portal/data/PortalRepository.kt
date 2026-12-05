@@ -672,6 +672,29 @@ class PortalRepository {
         return true
     }
 
+    /**
+     * Promotes a Course student one academic rank up (Warrior -> Elite -> Master -> Grand Master -> Epic).
+     * Returns the updated user, or null if not a Course student or already at Epic.
+     */
+    fun promoteStudentLevel(studentUid: String, actorName: String): PortalUser? {
+        val idx = demoUsers.indexOfFirst { it.uid == studentUid }
+        if (idx < 0) return null
+        val old = demoUsers[idx]
+        if (old.studentDivision?.hasAcademicLevels != true) return null
+        val currentLevel = old.academicLevel ?: return null
+        val levels = AcademicLevel.entries.sortedBy { it.rank }
+        val nextLevel = levels.firstOrNull { it.rank > currentLevel.rank } ?: return null
+        val updated = old.copy(academicLevel = nextLevel)
+        demoUsers[idx] = updated
+        appendAudit(
+            actorName = actorName,
+            action = "Student Level Promoted",
+            detail = "${old.displayName}: ${currentLevel.displayName} -> ${nextLevel.displayName}",
+            reason = "Course academic level progression"
+        )
+        return updated
+    }
+
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
         val ts = WitaClock.nowDateTimeLabelWita()
         auditLogs.add(

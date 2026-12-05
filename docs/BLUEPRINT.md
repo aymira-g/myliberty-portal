@@ -28,7 +28,7 @@ All **6 Gorontalo branches** are treated equally in the organization model (no "
 
 ## 2. Student Taxonomy
 
-- **Course Academic Levels** *(Course divisions only)*:
+- **Course Academic Levels** *(Course divisions only — promoted step-by-step by Owner or Operational Admin with Audit Log tracking)*:
   `Warrior` → `Elite` → `Master` → `Grand Master` → `Epic`
 - **Age Groupings:**
   - **Course Division:** `Freshman` (1st–5th grade) · `Sophomore` (6th–9th grade) · `General` (10th grade+)

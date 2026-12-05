@@ -201,7 +201,9 @@ fun PortalApp(
                         onAddPerson = viewModel::addPerson,
                         onLinkGuardian = viewModel::linkGuardian,
                         onAddTimetable = viewModel::addTimetableEntry,
-                        onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup
+                        onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
+                        onPromoteStudent = viewModel::promoteStudentLevel,
+                        onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
                     )
                 }
             }
