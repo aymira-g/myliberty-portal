@@ -12,6 +12,7 @@
 app/build/
 .qodo/
 *.apk
+firebase-debug.log
 /captures
 .externalNativeBuild
 .cxx
