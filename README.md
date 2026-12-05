@@ -15,9 +15,10 @@ It is designed around two core principles:
 2. Double-click **`Open_MyLiberty_Phone.bat`**.
 3. Wait ~30–60 seconds — it boots the virtual phone, automatically installs the newest app build (`app-debug.apk`), and opens **MyLiberty Portal**.
 
-### On a Real Android Phone
-1. Copy `app\build\outputs\apk\debug\app-debug.apk` to your Android phone.
+### On a Real Android Phone (Production Pilot APK)
+1. Copy `app\build\outputs\apk\release\app-release.apk` (clean signed release build — debug demo accounts hidden, Play Integrity App Check enabled) to your Android phone or Front Office Kiosk tablet.
 2. Tap the file on your phone to install and open **MyLiberty Portal**.
+*(For local testing with Quick Pilot Preview accounts, use `app\build\outputs\apk\debug\app-debug.apk`.)*
 
 ---
 

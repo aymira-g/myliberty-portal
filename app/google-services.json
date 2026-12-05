@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "742294408247-svac902kse2a91giq85f83i0oltlqe9d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.myliberty.portal",
+            "certificate_hash": "35f7af3c1a6c64afc8c0fadde3a66db3c6e7609b"
+          }
+        },
+        {
           "client_id": "742294408247-h3pj30md8qme4jlp4rmekn65m4mea80e.apps.googleusercontent.com",
           "client_type": 3
         }

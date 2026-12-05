@@ -76,3 +76,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Replaced cluttered chip walls in `AdminManageScreen.kt` with clean Material 3 dropdowns (`LibertyDropdown`) across People, Guardians, and Timetables.
   - Added **"All 6 Gorontalo Branches"** branch option for `Owner`, `Director`, `Vice Director`, and `Instructor Leader` (updating `addPerson` to support multi-branch assignments).
   - Fixed silent "Create Profile" taps by adding immediate inline validation and save confirmation right above the Create button, added a 6-branch `addPerson` unit test in `PortalGovernanceAuditTest.kt`, and synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Signed Production Release APK (`app-release.apk`) & Keystore Protection:**
+  - Generated local private release signing keystore (`C:\Users\kifli\.android\myliberty-release.jks`, stored completely outside git), ignored `*.jks`/`*.keystore`/`keystore.properties` in `.gitignore`, and added a git-tracked secret check to Gate 6 of `scripts/run-audit.ps1`.
+  - Registered Release SHA-1 on Firebase (`myliberty-portal-gtlo`) and refreshed `app/google-services.json` so Google Workspace Sign-In works in release builds.
+  - Configured `signingConfigs.release` in `app/build.gradle.kts`, built signed `app-release.apk` (debug demo accounts hidden, Play Integrity App Check active), and synced `README.md`, `docs/PILOT_LAUNCH_CHECKLIST.md`, and `docs/CHANGELOG.md`.

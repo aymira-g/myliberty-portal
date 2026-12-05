@@ -30,9 +30,9 @@ Because `firestore.rules` strictly blocks anyone from granting themselves `owner
 
 ---
 
-## Step 3 — Install the App on Your Real Android Phone
-1. Copy `E:\myliberty-portal\app\build\outputs\apk\debug\app-debug.apk` to your Android phone (via USB, WhatsApp, or Google Drive).
-2. Tap `app-debug.apk` on your phone to install *(tap Allow if Android asks about installing from File Manager/Chrome)*.
+## Step 3 — Install the Signed Release App on Your Real Android Phone / Kiosk Tablet
+1. Copy `E:\myliberty-portal\app\build\outputs\apk\release\app-release.apk` (clean signed release build — debug demo accounts automatically hidden!) to your Android phone or Kota Gorontalo Front Office tablet (via USB, WhatsApp, or Google Drive).
+2. Tap `app-release.apk` on your phone to install *(tap Allow if Android asks about installing from File Manager/Chrome)*.
 
 ---
 

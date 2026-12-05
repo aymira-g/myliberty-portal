@@ -112,6 +112,10 @@ foreach ($f in $kotlinFiles) {
 if ($rawClockHits.Count -gt 0) {
     $contractErrors += "Found unguarded device-timezone calls (use WitaClock instead): $($rawClockHits -join '; ')"
 }
+$trackedSecrets = git ls-files | Select-String "\.(jks|keystore)$|keystore\.properties$"
+if ($trackedSecrets) {
+    $contractErrors += "Private signing keystore or keystore.properties must NEVER be tracked in git!"
+}
 $gate6Ok = ($contractErrors.Count -eq 0)
 Report-Gate "Gate 6: Firestore Write-Contract, WITA Clock & Release Safety" $gate6Ok $(if ($gate6Ok) { "Branch schema, immutable-safe updates, error banners, WitaClock, and DEBUG-only demo guard verified." } else { $contractErrors -join " | " })
 

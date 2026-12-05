@@ -12,6 +12,9 @@
 app/build/
 .qodo/
 *.apk
+*.jks
+*.keystore
+keystore.properties
 firebase-debug.log
 firestore-debug.log
 rules-tests/node_modules/
