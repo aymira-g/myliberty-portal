@@ -38,3 +38,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Created shared layout components (`LibertyHeroBanner`, `LibertyMetricCard`, `LibertyStatusBadge`) in `ui/components/LibertyComponents.kt`.
   - Upgraded `HomeScreen` and `IdAndKioskScreen` with branded Navy & Gold ID cards and **adaptive Tablet Landscape Split-Screen Kiosk Mode** (`>= 600dp` wide: Camera on Left, Verification & Controls on Right).
   - Synced `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **5-Gate Automated Regression & Drift Audit System:**
+  - Removed 6 unused starter template files left over from initial project creation (`Navigation.kt`, `NavigationKeys.kt`, `DataRepository.kt`, `ui/main/*`).
+  - Added automated Kotlin governance & regression unit tests (`PortalGovernanceAuditTest.kt`) verifying equal 6 branches, Owner/Operational Admin directory authority, province-wide Instructor Leader scope, Maker-Checker no self-approval, 2-minute duplicate scan guard, deterministic daily timecard IDs, and revoked badge rejection.
+  - Added `scripts/run-audit.ps1`, 1-click `Run_MyLiberty_Audit.bat`, and `docs/AUDIT_GUIDE.md`; synced `README.md` and `docs/CHANGELOG.md`.
