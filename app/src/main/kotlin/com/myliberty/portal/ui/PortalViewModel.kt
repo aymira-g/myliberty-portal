@@ -352,8 +352,20 @@ class PortalViewModel(
 
     fun resolveMissingClockOut(logId: String) {
         val state = _uiState.value
-        val actor = state.currentUser?.displayName ?: "Operational Admin"
-        repository.resolveMissingClockOut(logId, "17:00 WITA", actor)
+        val currentUser = state.currentUser ?: return
+        val actor = currentUser.displayName
+        val ok = repository.resolveMissingClockOut(
+            logId = logId,
+            resolvedClockOutTime = "17:00 WITA",
+            actorUid = currentUser.uid,
+            actorName = actor
+        )
+        if (!ok) {
+            _uiState.update {
+                it.copy(bannerMessage = "Self-approval blocked: another authorized admin must fix your own missed Clock-Out.")
+            }
+            return
+        }
         val updatedLog = repository.staffTimeLogs.firstOrNull { it.id == logId }
         val latestAudit = repository.auditLogs.firstOrNull()
 
@@ -361,7 +373,7 @@ class PortalViewModel(
             it.copy(
                 staffTimeLogs = repository.staffTimeLogs.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Missing Clock-Out fixed & recorded in Audit Log"
+                bannerMessage = "Missing Clock-Out fixed (Maker-Checker) & logged in Audit History"
             )
         }
 

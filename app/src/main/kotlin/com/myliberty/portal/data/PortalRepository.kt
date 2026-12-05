@@ -215,17 +215,18 @@ class PortalRepository {
 
     val staffTimeLogs: MutableList<StaffTimeLog> = mutableListOf(
         StaffTimeLog(
-            id = "log_today_rina",
+            id = "usr_rina_$today",
             staffUid = "usr_rina",
             staffName = "Rina Suleman",
             roleLabel = "Instructor · Operational Leader",
             branch = Branch.KOTA_GORONTALO,
             date = today,
             clockInTime = "07:48 WITA",
-            clockOutTime = null
+            clockOutTime = null,
+            kioskDeviceId = "kiosk_kota_gorontalo_fo"
         ),
         StaffTimeLog(
-            id = "log_yesterday_budi",
+            id = "usr_budi_$yesterday",
             staffUid = "usr_budi",
             staffName = "Budianto Latif",
             roleLabel = "Janitor",
@@ -233,6 +234,7 @@ class PortalRepository {
             date = yesterday,
             clockInTime = "06:30 WITA",
             clockOutTime = null,
+            kioskDeviceId = "kiosk_kota_gorontalo_fo",
             note = "Forgot to scan out at end of shift"
         )
     )
@@ -301,36 +303,41 @@ class PortalRepository {
         }
         lastScanMillisByToken[cleanToken] = nowMillis
 
+        val kioskDeviceId = "kiosk_${kioskBranch.id}_fo"
+
         if (user.isEmployee) {
-            val existingToday = staffTimeLogs.indexOfFirst { it.staffUid == user.uid && it.date == today }
+            // Deterministic daily doc ID prevents duplicate open shifts for the same employee on the same day
+            val dailyLogId = "${user.uid}_$today"
+            val existingToday = staffTimeLogs.indexOfFirst { it.id == dailyLogId }
             if (punchMode == KioskPunchMode.CLOCK_IN) {
                 if (existingToday >= 0) {
                     val cur = staffTimeLogs[existingToday]
-                    staffTimeLogs[existingToday] = cur.copy(clockInTime = nowTimeLabel)
+                    staffTimeLogs[existingToday] = cur.copy(clockInTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
                 } else {
                     staffTimeLogs.add(
                         0,
                         StaffTimeLog(
-                            id = "log_${UUID.randomUUID()}",
+                            id = dailyLogId,
                             staffUid = user.uid,
                             staffName = user.displayName,
                             roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
                             branch = kioskBranch,
                             date = today,
                             clockInTime = nowTimeLabel,
-                            clockOutTime = null
+                            clockOutTime = null,
+                            kioskDeviceId = kioskDeviceId
                         )
                     )
                 }
             } else {
                 if (existingToday >= 0) {
                     val cur = staffTimeLogs[existingToday]
-                    staffTimeLogs[existingToday] = cur.copy(clockOutTime = nowTimeLabel)
+                    staffTimeLogs[existingToday] = cur.copy(clockOutTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
                 } else {
                     staffTimeLogs.add(
                         0,
                         StaffTimeLog(
-                            id = "log_${UUID.randomUUID()}",
+                            id = dailyLogId,
                             staffUid = user.uid,
                             staffName = user.displayName,
                             roleLabel = user.assignments.joinToString(" · ") { it.role.displayName },
@@ -338,6 +345,7 @@ class PortalRepository {
                             date = today,
                             clockInTime = "Missing",
                             clockOutTime = nowTimeLabel,
+                            kioskDeviceId = kioskDeviceId,
                             note = "Clocked out without prior Clock-In"
                         )
                     )
@@ -371,7 +379,8 @@ class PortalRepository {
                     timeLabel = nowTimeLabel,
                     status = AttendanceStatus.PRESENT,
                     scope = scope,
-                    recordedBy = "${kioskBranch.displayName} Kiosk (${scope.label})"
+                    recordedBy = "${kioskBranch.displayName} Kiosk (${scope.label})",
+                    kioskDeviceId = kioskDeviceId
                 )
             )
             return KioskScanConfirmation(
@@ -400,21 +409,30 @@ class PortalRepository {
         }
     }
 
-    fun resolveMissingClockOut(logId: String, resolvedClockOutTime: String, actorName: String) {
+    /**
+     * Maker-Checker rule: blocks self-approval so no employee can fix their own missing Clock-Out.
+     */
+    fun resolveMissingClockOut(
+        logId: String,
+        resolvedClockOutTime: String,
+        actorUid: String,
+        actorName: String
+    ): Boolean {
         val idx = staffTimeLogs.indexOfFirst { it.id == logId }
-        if (idx >= 0) {
-            val old = staffTimeLogs[idx]
-            staffTimeLogs[idx] = old.copy(
-                clockOutTime = resolvedClockOutTime,
-                note = "Corrected by $actorName"
-            )
-            appendAudit(
-                actorName = actorName,
-                action = "Missing Clock-Out Resolved",
-                detail = "${old.staffName} (${old.date}): set Clock-Out to $resolvedClockOutTime",
-                reason = "Operational Admin manual timecard correction"
-            )
-        }
+        if (idx < 0) return false
+        val old = staffTimeLogs[idx]
+        if (old.staffUid == actorUid) return false
+        staffTimeLogs[idx] = old.copy(
+            clockOutTime = resolvedClockOutTime,
+            note = "Verified & corrected by $actorName"
+        )
+        appendAudit(
+            actorName = actorName,
+            action = "Missing Clock-Out Resolved",
+            detail = "${old.staffName} (${old.date}): set Clock-Out to $resolvedClockOutTime",
+            reason = "Independent Maker-Checker timecard correction"
+        )
+        return true
     }
 
     fun reissueBadge(uid: String, actorName: String): String? {

@@ -73,20 +73,26 @@ rules_version = '2';
 //   - timeLabel: string (optional/nullable, 1..32 chars)
 //   - status: string (required, PRESENT | LATE | ABSENT | EXCUSED)
 //   - scope: string (required, BRANCH_ARRIVAL | CLASSROOM)
+//   - kioskDeviceId: string (optional/nullable, 0..128 chars; if non-empty, must reference an active /kioskDevices doc for branchId)
 //   - recordedByUid: string (required, 1..128 chars)
 //   - recordedAt: timestamp (required, == request.time on create, immutable)
 //
 // Collection: staffTimeLogs
-// Document ID: logId
+// Document ID: {staffUid}_{date} (deterministic daily timecard ID)
 // Fields:
 //   - staffUid: string (required, 1..128 chars, immutable)
 //   - staffName: string (optional/nullable, 1..100 chars)
 //   - roleLabel: string (optional/nullable, 1..100 chars)
 //   - branchId: string (required, 1..64 chars, immutable)
 //   - date: string (required, YYYY-MM-DD, immutable)
-//   - clockInAt: timestamp (optional/nullable; at least one of clockInAt/clockOutAt required)
+//   - clockInTime: string (optional/nullable, 0..32 chars)
+//   - clockOutTime: string (optional/nullable, 0..32 chars)
+//   - clockInAt: timestamp (required == request.time on create; optional/nullable on update)
 //   - clockOutAt: timestamp (optional/nullable)
+//   - kioskDeviceId: string (required on create, 1..128 chars, active /kioskDevices doc for branchId)
 //   - note: string (optional/nullable, 0..500 chars)
+//   - recordedByUid: string (optional/nullable, 1..128 chars)
+//   - updatedAt: timestamp (optional/nullable; == request.time when present)
 //
 // Collection: auditLogs (STRICTLY APPEND-ONLY)
 // Document ID: logId
@@ -190,6 +196,10 @@ service cloud.firestore {
 
     function isOperationalAdmin() {
       return hasAnyRole(operationalAdminRoles());
+    }
+
+    function isInstructorLeader() {
+      return hasAnyRole(['instructor_leader']);
     }
 
     function isInstructor() {
@@ -305,6 +315,22 @@ service cloud.firestore {
       ];
     }
 
+    function isActiveKioskForBranch(deviceId, branchId) {
+      return validStringLength(deviceId, 1, 128) &&
+             exists(/databases/$(database)/documents/kioskDevices/$(deviceId)) &&
+             get(/databases/$(database)/documents/kioskDevices/$(deviceId)).data.active == true &&
+             get(/databases/$(database)/documents/kioskDevices/$(deviceId)).data.branchId == branchId;
+    }
+
+    function hasValidOptionalKioskDevice(data) {
+      return !('kioskDeviceId' in data) ||
+             data.kioskDeviceId == null ||
+             (data.kioskDeviceId is string && data.kioskDeviceId.size() == 0) ||
+             (data.kioskDeviceId is string &&
+              data.kioskDeviceId.size() > 0 &&
+              isActiveKioskForBranch(data.kioskDeviceId, data.branchId));
+    }
+
     // ===============================================================
     // Domain Validators (Called in BOTH create and update rules)
     // ===============================================================
@@ -406,7 +432,8 @@ service cloud.firestore {
     function isValidAttendanceRecord(data) {
       return hasOnlyAllowedFields([
                'studentUid', 'studentName', 'branchId', 'className',
-               'date', 'timeLabel', 'status', 'scope', 'recordedByUid', 'recordedAt'
+               'date', 'timeLabel', 'status', 'scope', 'kioskDeviceId',
+               'recordedByUid', 'recordedAt'
              ]) &&
              hasRequiredFields([
                'studentUid', 'branchId', 'className', 'date',
@@ -422,6 +449,7 @@ service cloud.firestore {
              data.status in ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'] &&
              data.scope is string &&
              data.scope in ['BRANCH_ARRIVAL', 'CLASSROOM'] &&
+             isValidOptionalString('kioskDeviceId', 0, 128) &&
              validStringLength(data.recordedByUid, 1, 128) &&
              data.recordedAt is timestamp;
     }
@@ -429,7 +457,9 @@ service cloud.firestore {
     function isValidStaffTimeLog(data) {
       return hasOnlyAllowedFields([
                'staffUid', 'staffName', 'roleLabel', 'branchId',
-               'date', 'clockInAt', 'clockOutAt', 'note'
+               'date', 'clockInTime', 'clockOutTime',
+               'clockInAt', 'clockOutAt', 'kioskDeviceId',
+               'note', 'recordedByUid', 'updatedAt'
              ]) &&
              hasRequiredFields(['staffUid', 'branchId', 'date']) &&
              validStringLength(data.staffUid, 1, 128) &&
@@ -437,11 +467,16 @@ service cloud.firestore {
              isValidOptionalString('roleLabel', 1, 100) &&
              validStringLength(data.branchId, 1, 64) &&
              isValidDateYmd(data.date) &&
+             isValidOptionalString('clockInTime', 0, 32) &&
+             isValidOptionalString('clockOutTime', 0, 32) &&
              isValidOptionalTimestamp('clockInAt') &&
              isValidOptionalTimestamp('clockOutAt') &&
              (('clockInAt' in data && data.clockInAt is timestamp) ||
               ('clockOutAt' in data && data.clockOutAt is timestamp)) &&
-             isValidOptionalString('note', 0, 500);
+             isValidOptionalString('kioskDeviceId', 1, 128) &&
+             isValidOptionalString('note', 0, 500) &&
+             isValidOptionalString('recordedByUid', 1, 128) &&
+             isValidOptionalTimestamp('updatedAt');
     }
 
     function isValidAuditLog(data) {
@@ -559,7 +594,11 @@ service cloud.firestore {
     // 4. /timetables/{entryId}
     // ===============================================================
     match /timetables/{entryId} {
-      allow read: if isExecutive() || isAssignedToBranch(resource.data.branchId);
+      // Executives and Instructor Leaders have province-wide academic read access
+      // across all Gorontalo branches; regular instructors and other users stay branch-scoped.
+      allow read: if isExecutive() ||
+                     isInstructorLeader() ||
+                     isAssignedToBranch(resource.data.branchId);
 
       allow create: if isValidTimetableEntry(request.resource.data) &&
                        isDirectoryManager() &&
@@ -605,20 +644,26 @@ service cloud.firestore {
     // 6. /attendanceRecords/{recordId}
     // ===============================================================
     match /attendanceRecords/{recordId} {
+      // Executives and Instructor Leaders have province-wide academic read access
+      // across all Gorontalo branches; regular instructors remain branch-scoped.
       allow read: if isAuthenticated() &&
                      (resource.data.studentUid == request.auth.uid ||
                       isLinkedParentOf(resource.data.studentUid) ||
                       isExecutive() ||
+                      isInstructorLeader() ||
                       (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
       allow create: if isValidAttendanceRecord(request.resource.data) &&
                        request.resource.data.recordedByUid == request.auth.uid &&
                        request.resource.data.recordedAt == request.time &&
+                       hasValidOptionalKioskDevice(request.resource.data) &&
                        (isExecutive() ||
                         (isBranchStaff() && isAssignedToBranch(request.resource.data.branchId)));
 
       allow update: if isValidAttendanceRecord(request.resource.data) &&
                        areImmutableFieldsUnchanged(['studentUid', 'branchId', 'date', 'recordedAt']) &&
+                       (areImmutableFieldsUnchanged(['kioskDeviceId']) ||
+                        hasValidOptionalKioskDevice(request.resource.data)) &&
                        (request.resource.data.recordedByUid == request.auth.uid ||
                         areImmutableFieldsUnchanged(['recordedByUid'])) &&
                        (isExecutive() ||
@@ -636,12 +681,37 @@ service cloud.firestore {
                       isExecutive() ||
                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
 
+      // Deterministic daily timecard ID ({staffUid}_{date}), server-authoritative clockInAt,
+      // and verified active kioskDeviceId belonging to the target branch.
       allow create: if isValidStaffTimeLog(request.resource.data) &&
+                       logId == request.resource.data.staffUid + '_' + request.resource.data.date &&
+                       request.resource.data.clockInAt == request.time &&
+                       request.resource.data.kioskDeviceId is string &&
+                       isActiveKioskForBranch(request.resource.data.kioskDeviceId, request.resource.data.branchId) &&
+                       (!('updatedAt' in request.resource.data) ||
+                        request.resource.data.updatedAt == null ||
+                        request.resource.data.updatedAt == request.time) &&
+                       (!('recordedByUid' in request.resource.data) ||
+                        request.resource.data.recordedByUid == null ||
+                        request.resource.data.recordedByUid == request.auth.uid) &&
                        (isExecutive() ||
                         (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
 
+      // Maker-Checker: no employee (not even operational admin or executive) may edit or
+      // approve their own timecard. Server-authoritative updatedAt when present.
       allow update: if isValidStaffTimeLog(request.resource.data) &&
+                       resource.data.staffUid != request.auth.uid &&
                        areImmutableFieldsUnchanged(['staffUid', 'branchId', 'date']) &&
+                       (!('updatedAt' in request.resource.data) ||
+                        request.resource.data.updatedAt == null ||
+                        request.resource.data.updatedAt == request.time) &&
+                       (areImmutableFieldsUnchanged(['kioskDeviceId']) ||
+                        (request.resource.data.kioskDeviceId is string &&
+                         isActiveKioskForBranch(request.resource.data.kioskDeviceId, request.resource.data.branchId))) &&
+                       (!('recordedByUid' in request.resource.data) ||
+                        request.resource.data.recordedByUid == null ||
+                        request.resource.data.recordedByUid == request.auth.uid ||
+                        areImmutableFieldsUnchanged(['recordedByUid'])) &&
                        (isExecutive() ||
                         (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
 

@@ -98,6 +98,7 @@ class FirebasePortalSync(
             "date" to record.date,
             "status" to record.status.name,
             "scope" to record.scope.name,
+            "kioskDeviceId" to record.kioskDeviceId,
             "recordedByUid" to actorUid,
             "recordedAt" to FieldValue.serverTimestamp()
         )
@@ -106,18 +107,21 @@ class FirebasePortalSync(
 
     suspend fun syncStaffTimeLog(log: StaffTimeLog): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
-        val payload = hashMapOf(
+        val deterministicId = "${log.staffUid}_${log.date}"
+        val payload = hashMapOf<String, Any?>(
             "staffUid" to log.staffUid,
             "staffName" to log.staffName,
             "branchId" to log.branch.id,
             "date" to log.date,
             "clockInTime" to log.clockInTime,
             "clockOutTime" to log.clockOutTime,
+            "clockInAt" to FieldValue.serverTimestamp(),
+            "kioskDeviceId" to log.kioskDeviceId,
             "note" to log.note,
             "recordedByUid" to actorUid,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        db.collection("staffTimeLogs").document(log.id).set(payload).await()
+        db.collection("staffTimeLogs").document(deterministicId).set(payload).await()
     }
 
     suspend fun syncAuditLog(entry: AuditLogEntry, branchId: String): Result<Unit> = runCatching {

@@ -109,8 +109,16 @@ fun AttendanceScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 if (activeRole.canEditOrReviewAttendance) {
-                                    Button(onClick = { onResolveMissingClockOut(log.id) }) {
-                                        Text("Fix Clock-Out (17:00 WITA)")
+                                    if (log.staffUid == user.uid) {
+                                        Text(
+                                            text = "Self-approval blocked — another authorized admin must fix your timecard.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    } else {
+                                        Button(onClick = { onResolveMissingClockOut(log.id) }) {
+                                            Text("Fix Clock-Out (17:00 WITA)")
+                                        }
                                     }
                                 }
                             }

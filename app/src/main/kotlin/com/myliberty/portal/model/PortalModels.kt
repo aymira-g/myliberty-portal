@@ -60,6 +60,10 @@ enum class UserRole(
     val canViewAllBranches: Boolean
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR)
 
+    /** Instructor Leader oversees academics across all 6 branches. */
+    val hasProvinceWideAcademicScope: Boolean
+        get() = this == INSTRUCTOR_LEADER || canViewAllBranches
+
     val canOperateKiosk: Boolean
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
 
@@ -138,7 +142,8 @@ data class StudentAttendanceRecord(
     val timeLabel: String,
     val status: AttendanceStatus,
     val scope: CheckInScope,
-    val recordedBy: String
+    val recordedBy: String,
+    val kioskDeviceId: String? = null
 )
 
 enum class KioskPunchMode(val label: String) {
@@ -155,6 +160,7 @@ data class StaffTimeLog(
     val date: String, // YYYY-MM-DD
     val clockInTime: String,
     val clockOutTime: String? = null,
+    val kioskDeviceId: String? = null,
     val note: String? = null
 ) {
     /**
