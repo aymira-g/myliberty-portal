@@ -3,7 +3,7 @@
 Use this checklist to test **every single feature and security rule** in MyLiberty Portal from start to finish — **100% safely on your PC** without touching your real live Firebase database (`myliberty-portal-gtlo`).
 
 > [!TIP]
-> **Want to run all 5 flows automatically in 20 seconds?** Double-click **`Run_E2E_Sandbox_Test.bat`** in `e:\myliberty-portal`! It starts the local Auth + Firestore Emulators, seeds all 5 accounts, executes Flows 1–5 automatically against your real `firestore.rules`, and prints a PASS/FAIL summary — zero manual tapping needed.
+> **Want to run all 5 flows automatically?** Double-click **`Run_MyLiberty_Audit.bat`** in `e:\myliberty-portal`! It runs all 8 automated gates (including Gate 8: the full 5-Flow Local Auth + Firestore Sandbox Suite) and prints a PASS/FAIL summary — zero manual tapping needed.
 
 Estimated time (manual UI walkthrough): **15–20 minutes**.
 
@@ -141,7 +141,7 @@ Tap **Sign In as Sandbox Student (Master)** (`student@sandbox.myliberty.local`).
 
 Use this summary to see at a glance what is **already verified automatically on your PC** and the **5 quick physical-phone checks** that still need a manual tap before launching to real staff.
 
-### Already Covered Automatically (`Run_MyLiberty_Audit.bat` + `Run_E2E_Sandbox_Test.bat`)
+### Already Covered Automatically (`Run_MyLiberty_Audit.bat` — All 8 Gates)
 - [x] **All 5 Role Flows End-to-End** (Owner, Front Office, Instructor + Leader + Parent, Operational Admin, Student) against real local Auth & Firestore Emulators.
 - [x] **All Live Firestore Security Rules** (`/branches`, `/users`, `/guardianLinks`, `/timetables`, `/kioskDevices`, `/attendanceRecords`, `/staffTimeLogs`, `/auditLogs`, `/excuseRequests`, `/announcements`).
 - [x] **Strict Governance & Anti-Tampering** (Maker-Checker no self-approval on timecards & excuses, Executive protection, Notice Board strictly Owner & branch-scoped Front Office, Append-Only Audit Log).

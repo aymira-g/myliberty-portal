@@ -173,4 +173,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Clean Modular Refactor (Zero Behavior Change):**
   - Extracted Kota Gorontalo pilot demo seed data out of `PortalRepository.kt` into `data/PilotSeedData.kt` (cutting `PortalRepository.kt` by ~257 lines).
   - Split `AdminManageScreen.kt` (1,643 → 315 lines) into focused per-tab files: `ManagePeopleSection.kt`, `ManageGuardiansSection.kt`, and `ManageTimetablesSection.kt` alongside `StudentIntakeSection.kt`; synced `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md`.
+- **Removed Redundant `Run_E2E_Sandbox_Test.bat`:**
+  - Deleted `Run_E2E_Sandbox_Test.bat` now that `Run_MyLiberty_Audit.bat` runs all 8 gates including Gate 8 (the full 5-Flow End-to-End Sandbox Suite), leaving just 3 clean root `.bat` launchers (`Open_MyLiberty_Phone.bat`, `Start_Local_Sandbox.bat`, `Run_MyLiberty_Audit.bat`); synced `README.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
 
