@@ -1,5 +1,7 @@
 package com.myliberty.portal.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -33,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.export.ParsedRosterRow
+import com.myliberty.portal.export.RosterCsvImporter
+import com.myliberty.portal.export.RosterImportParseResult
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.Branch
@@ -63,6 +68,7 @@ fun AdminManageScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
     ) -> Unit,
+    onImportRoster: (List<ParsedRosterRow>) -> Unit,
     onUpdatePerson: (
         targetUid: String,
         displayName: String,
@@ -194,6 +200,7 @@ fun AdminManageScreen(
                 isOwner = isOwner,
                 defaultBranch = user.primaryBranch,
                 onAddPerson = onAddPerson,
+                onImportRoster = onImportRoster,
                 onUpdatePerson = onUpdatePerson,
                 onSetPersonActive = onSetPersonActive,
                 onPromoteStudent = onPromoteStudent,
@@ -228,6 +235,7 @@ private fun ManagePeopleSection(
     isOwner: Boolean,
     defaultBranch: Branch,
     onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
+    onImportRoster: (List<ParsedRosterRow>) -> Unit,
     onUpdatePerson: (String, String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
     onSetPersonActive: (String, Boolean) -> Unit,
     onPromoteStudent: (String) -> Unit,
@@ -449,8 +457,165 @@ private fun ManagePeopleSection(
 
     val context = LocalContext.current
     var badgeExportStatus by remember { mutableStateOf<String?>(null) }
+    var importFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingImportResult by remember { mutableStateOf<RosterImportParseResult?>(null) }
     var editingUser by remember { mutableStateOf<PortalUser?>(null) }
     var pendingDeactivateUser by remember { mutableStateOf<PortalUser?>(null) }
+
+    val allowedImportBranches = remember(isOwner, defaultBranch) {
+        if (isOwner) Branch.entries else listOf(defaultBranch)
+    }
+
+    val csvPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("Could not read selected file.")
+            }.onSuccess { csvText ->
+                val existingEmails = state.demoUsers.map { it.email }.toSet()
+                pendingImportResult = RosterCsvImporter.parseRosterCsv(
+                    csvText = csvText,
+                    isOwner = isOwner,
+                    allowedBranches = allowedImportBranches,
+                    existingEmails = existingEmails
+                )
+                importFeedback = null
+            }.onFailure { err ->
+                importFeedback = "Could not open CSV file: ${err.localizedMessage ?: "unknown error"}"
+            }
+        }
+    }
+
+    pendingImportResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { pendingImportResult = null },
+            title = { Text("Preview Roster Import") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Ready to import ${result.validRows.size} person(s) with auto-generated QR badges.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (result.validRows.isNotEmpty()) {
+                        result.validRows.take(6).forEach { row ->
+                            val roleNames = row.roles.joinToString(", ") { it.displayName }
+                            val branchName = if (row.branches.size == Branch.entries.size) {
+                                "All 6 Gorontalo Branches"
+                            } else {
+                                row.branches.joinToString(", ") { it.displayName }
+                            }
+                            Text(
+                                text = "• ${row.displayName} ($roleNames · $branchName)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (result.validRows.size > 6) {
+                            Text(
+                                text = "...and ${result.validRows.size - 6} more people.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (result.skippedReasons.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = "Skipped (${result.skippedReasons.size} row(s)):",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        result.skippedReasons.take(6).forEach { reason ->
+                            Text(
+                                text = "• $reason",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (result.skippedReasons.size > 6) {
+                            Text(
+                                text = "...and ${result.skippedReasons.size - 6} more skipped.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onImportRoster(result.validRows)
+                        importFeedback = "Imported ${result.validRows.size} people (${result.skippedReasons.size} skipped)."
+                        pendingImportResult = null
+                    },
+                    enabled = result.validRows.isNotEmpty()
+                ) {
+                    Text("Import ${result.validRows.size} People")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportResult = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // 1-Tap Bulk Roster CSV Import Card
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Bulk Import Roster (.csv from Excel / Sheets)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Upload 50–100 students or staff at once. Every person automatically gets a unique QR badge code, and duplicate emails are safely skipped.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val res = RosterCsvImporter.shareSampleTemplate(context)
+                        importFeedback = if (res.isSuccess) {
+                            "Opened sample CSV template! Fill it in Excel or Google Sheets, then tap 'Import CSV File'."
+                        } else {
+                            "Could not share template: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Sample CSV")
+                }
+                Button(
+                    onClick = {
+                        csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
+                    },
+                    enabled = !state.isCloudSyncing,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import CSV File")
+                }
+            }
+            importFeedback?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
 
     editingUser?.let { target ->
         EditPersonDialog(

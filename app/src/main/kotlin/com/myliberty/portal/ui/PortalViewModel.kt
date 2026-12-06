@@ -7,6 +7,7 @@ import com.myliberty.portal.ai.InstructorAiHelper
 import com.myliberty.portal.auth.GoogleSignInHelper
 import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.PortalRepository
+import com.myliberty.portal.export.ParsedRosterRow
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
@@ -1186,6 +1187,65 @@ class PortalViewModel(
                     _uiState.update {
                         it.copy(bannerMessage = "Removed notice '${removed.title}' from Firebase")
                     }
+                }
+            }
+        }
+    }
+
+    fun importRosterRows(rows: List<ParsedRosterRow>) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory || rows.isEmpty()) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val createdUsers = rows.map { row ->
+            repository.addPerson(
+                displayName = row.displayName,
+                email = row.email,
+                roles = row.roles,
+                branches = row.branches,
+                studentDivision = row.studentDivision,
+                ageGroup = row.ageGroup,
+                academicLevel = row.academicLevel,
+                actorName = actor
+            )
+        }
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Uploading ${createdUsers.size} imported profiles to Firebase..."
+                } else {
+                    "Imported ${createdUsers.size} profiles with unique QR badges!"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isCloudSyncing = true) }
+                var savedCount = 0
+                var failedCount = 0
+                var firstError: String? = null
+                for (created in createdUsers) {
+                    val res = firebaseSync.syncUserProfile(created)
+                    if (res.isSuccess) {
+                        savedCount++
+                    } else {
+                        failedCount++
+                        if (firstError == null) firstError = res.exceptionOrNull()?.localizedMessage
+                    }
+                }
+                latestAudit?.let { firebaseSync.syncAuditLog(it, user.primaryBranch.id) }
+                _uiState.update {
+                    it.copy(
+                        isCloudSyncing = false,
+                        bannerMessage = if (failedCount == 0) {
+                            "Imported $savedCount people to Firebase with unique QR badges!"
+                        } else {
+                            "Imported $savedCount people ($failedCount failed: ${firstError ?: "rejected by Firebase"})"
+                        }
+                    )
                 }
             }
         }

@@ -107,3 +107,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Replaced default Android launcher icons with the official MyLiberty mark across all densities (`mipmap-mdpi` .. `mipmap-xxxhdpi` + adaptive `mipmap-anydpi-v26`).
   - Added Android 12+ Splash Screen (`androidx.core:core-splashscreen`) with Liberty Navy (`#12355B`) background and the official circular **MY LIBERTY International English School** seal (`myliberty_seal_splash.png`), plus added the circular seal header to `LoginScreen.kt`.
   - Synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **1-Tap Bulk Roster CSV Import (`Manage → People`):**
+  - Added on-device `export/RosterCsvImporter.kt` with a 1-tap **Sample CSV** template generator and a forgiving RFC-4180 CSV parser (handles quoted commas, Excel UTF-8 BOM, multi-role `Instructor; Parent`, `"All 6 Gorontalo Branches"`, automatic duplicate-email skipping, and strict Owner vs. Operational Admin governance checks).
+  - Added **Bulk Import Roster (.csv)** card and **Preview & Confirm Dialog** inside `AdminManageScreen.kt` + batch Firebase profile upload in `PortalViewModel.kt` (automatically generating unique `MLB-XXXX-XXXX` QR badges for every imported person).
+  - Added unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.

@@ -202,6 +202,7 @@ fun PortalApp(
                     PortalTab.MANAGE -> AdminManageScreen(
                         state = state,
                         onAddPerson = viewModel::addPerson,
+                        onImportRoster = viewModel::importRosterRows,
                         onUpdatePerson = viewModel::updatePerson,
                         onSetPersonActive = viewModel::setPersonActiveStatus,
                         onLinkGuardian = viewModel::linkGuardian,

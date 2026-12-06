@@ -5,6 +5,7 @@ import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.ReportPeriod
+import com.myliberty.portal.export.RosterCsvImporter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
@@ -480,5 +481,41 @@ class PortalGovernanceAuditTest {
         assertTrue("Front Office must NOT delete Owner's 'all' notice", repo.deleteAnnouncement(ownerAll!!.id, frontOffice) == null)
         assertTrue(repo.deleteAnnouncement(ownerAll.id, owner) != null)
         assertTrue(repo.deleteAnnouncement(foOwnBranch!!.id, frontOffice) != null)
+    }
+
+    @Test
+    fun rosterCsvImporter_parsesValidRowsSkipsDuplicatesAndEnforcesGovernance() {
+        val sampleCsv = RosterCsvImporter.buildSampleTemplateCsv()
+        val parsed = RosterCsvImporter.parseRosterCsv(
+            csvText = sampleCsv,
+            isOwner = true,
+            allowedBranches = Branch.entries,
+            existingEmails = setOf("nadia.putri@myliberty.sch.id")
+        )
+        // 4 rows in template: 1 skipped as duplicate email -> 3 valid
+        assertEquals(3, parsed.validRows.size)
+        assertEquals(1, parsed.skippedReasons.size)
+        val kidsRow = parsed.validRows.first { it.displayName == "Aisyah Rahman" }
+        assertEquals(Division.KIDS_DIVISION, kidsRow.studentDivision)
+        assertEquals(AgeGroup.KINDERGARTEN_A, kidsRow.ageGroup)
+        assertTrue("Kids Division student has no Warrior-Epic level", kidsRow.academicLevel == null)
+
+        // Operational Admin must be blocked from importing Executive roles or other branches
+        val restrictedCsv = """
+            Full Name,Email,Role,Branch,Division,Age Group,Academic Level
+            Fake Director,fake.dir@myliberty.sch.id,Director,Kota Gorontalo,,,
+            Boalemo Student,boalemo@myliberty.sch.id,Student,Kabupaten Boalemo,English Course,Freshman,Warrior
+            "Putri, Multi",multi@myliberty.sch.id,Instructor; Parent,Kota Gorontalo,,,
+        """.trimIndent()
+        val opParsed = RosterCsvImporter.parseRosterCsv(
+            csvText = restrictedCsv,
+            isOwner = false,
+            allowedBranches = listOf(Branch.KOTA_GORONTALO),
+            existingEmails = emptySet()
+        )
+        assertEquals(1, opParsed.validRows.size)
+        assertEquals(2, opParsed.skippedReasons.size)
+        assertEquals("Putri, Multi", opParsed.validRows.first().displayName)
+        assertEquals(setOf(UserRole.INSTRUCTOR, UserRole.PARENT), opParsed.validRows.first().roles.toSet())
     }
 }

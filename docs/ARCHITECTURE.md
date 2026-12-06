@@ -43,7 +43,7 @@ flowchart TD
 | `core/WitaClock.kt` | Single authoritative Gorontalo clock (`Asia/Makassar` / WITA, UTC+8) so dates & times stay accurate even on phones set to another timezone. |
 | `auth/GoogleSignInHelper.kt` | Launches Android's native Google Sign-In popup (Credential Manager) using your Firebase OAuth Web Client ID. |
 | `qr/QrCodeGenerator.kt` & `qr/BadgeCardExporter.kt` | Draws real scannable Badge QR images offline (ZXing) and renders print-ready `720×1120` Liberty Navy & Gold lanyard badge PNGs shared via Android `FileProvider` (100% on-device, \$0 cost). |
-| `export/AttendanceCsvExporter.kt` & `export/PayrollSummaryCalculator.kt` | Calculates Weekly/Monthly Staff Payroll Hours and Student Attendance Rates on-device (\$0), builds formula-injection-safe `.csv` spreadsheets (Payroll Summary, Student Attendance, Staff Timecards), and shares them via Android `FileProvider` to Excel, Google Sheets, WhatsApp, or Email. |
+| `export/AttendanceCsvExporter.kt`, `export/PayrollSummaryCalculator.kt` & `export/RosterCsvImporter.kt` | Calculates Weekly/Monthly Staff Payroll Hours and Student Attendance Rates on-device (\$0), builds formula-injection-safe `.csv` spreadsheets (Payroll Summary, Student Attendance, Staff Timecards, Sample Roster Template), and parses Excel/Sheets `.csv` rosters for 1-tap bulk import with duplicate & governance checks. |
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
 | `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
 | `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |
