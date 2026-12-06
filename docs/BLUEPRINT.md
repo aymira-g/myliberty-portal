@@ -43,7 +43,7 @@ One person can hold **multiple roles** at the same time under a single login. In
 | Org Group | Roles | Key Authority & Scope |
 | :--- | :--- | :--- |
 | **Ownership** | `Owner` | All 6 branches, all 4 divisions, full directory management (`Manage` tab), executive oversight. |
-| **Executives** | `Director`, `Vice Director` | All 6 branches visibility & oversight (separate from day-to-day directory edits). |
+| **Executives** | `Director`, `Vice Director` | All 6 branches visibility & oversight via the **Executive 6-Branch Performance Cockpit** on Home (strictly Owner, Director, Vice Director — `Operational Leader` excluded; separate from day-to-day directory edits). |
 | **Operational** | `Division Manager`, `Operational Leader`, `Front Office`, `Operational Admin`, `Janitor` | Assigned branch(es)/division(s). **Only `Operational Admin` (and `Owner`) can manage people, guardian links, and timetables** — and `Operational Admin` cannot grant executive roles or write outside their branch. **Only `Owner` and branch-scoped `Front Office` can post Branch Notices (`/announcements`) and record Tuition Payments (`/tuitionPayments`)** (`Operational Admin` is explicitly excluded). |
 | **Academics** | `Instructor Leader`, `Instructor` | `Instructor Leader` has **province-wide academic read & progress-report scope** across all 6 branches; `Instructor` is scoped to assigned branch(es). Both have classroom backup roll call, **Academic Progress Reports & At-Risk Alerts (`/progressReports`)**, and **Instructor AI Helper (Gemini)**. |
 | **Marketing** | `Division Marketing`, `Social Media Marketing` | Digital Staff ID, Kiosk Clock-In/Out, shift schedule, personal timecard. |

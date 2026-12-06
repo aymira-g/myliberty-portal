@@ -607,44 +607,15 @@ fun HomeScreen(
             )
         }
 
-        // All 6 Equal Gorontalo Branches overview for Owner / Executives
+        // Executive Multi-Branch Performance Cockpit (STRICTLY Owner, Director, Vice Director — Operational Leader excluded)
         if (user.canViewAllBranches) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Gorontalo Branch Rollout Status",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Branch.entries.forEach { branch ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(branch.displayName, style = MaterialTheme.typography.bodyMedium)
-                            LibertyStatusBadge(
-                                text = if (branch.isPilot) "V1 Pilot Live" else "Ready for V2",
-                                containerColor = if (branch.isPilot) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                contentColor = if (branch.isPilot) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            ExecutiveBranchCockpit(
+                state = state,
+                onNavigateTab = onNavigateTab,
+                onOpenStudentIntake = onOpenStudentIntake,
+                onOpenTuition = onOpenTuition,
+                onOpenProgress = onOpenProgress
+            )
         }
     }
 }

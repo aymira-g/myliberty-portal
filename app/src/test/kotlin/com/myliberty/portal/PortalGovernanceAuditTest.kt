@@ -4,6 +4,7 @@ import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
 import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
@@ -826,5 +827,35 @@ class PortalGovernanceAuditTest {
             "Student with latest score < 65% must be flagged At-Risk",
             alerts.any { it.student.uid == student.uid && it.reasons.any { r -> r.contains("Low academic score") } }
         )
+    }
+
+    @Test
+    fun executiveBranchCockpit_coversAllSixEqualBranchesAndExcludesOperationalLeader() {
+        // Strictly Owner, Director, Vice Director — Operational Leader MUST be excluded
+        assertTrue(UserRole.OWNER.canViewAllBranches)
+        assertTrue(UserRole.DIRECTOR.canViewAllBranches)
+        assertTrue(UserRole.VICE_DIRECTOR.canViewAllBranches)
+        assertFalse(
+            "Operational Leader must be excluded from Executive 6-Branch Cockpit",
+            UserRole.OPERATIONAL_LEADER.canViewAllBranches
+        )
+
+        val repo = PortalRepository()
+        val summary = ExecutiveBranchMetricsCalculator.calculate(
+            users = repo.demoUsers,
+            studentAttendance = repo.studentAttendance,
+            staffTimeLogs = repo.staffTimeLogs,
+            studentApplications = repo.studentApplications,
+            excuseRequests = repo.excuseRequests,
+            tuitionPayments = repo.tuitionPayments,
+            progressReports = repo.progressReports,
+            todayYmd = WitaClock.todayYmd()
+        )
+        assertEquals(6, summary.branchSnapshots.size)
+        val kota = summary.branchSnapshots.first { it.branch == Branch.KOTA_GORONTALO }
+        assertTrue("Kota Gorontalo pilot should have active students", kota.activeStudents >= 2)
+        assertTrue("Kota Gorontalo pilot should aggregate collected tuition", kota.tuitionCollectedIdr > 0L)
+        assertTrue("Bottleneck radar should detect pilot missing clock-out", summary.totalMissingClockOuts >= 1)
+        assertTrue("Bottleneck radar should detect pilot pending intake", summary.totalPendingIntake >= 1)
     }
 }
