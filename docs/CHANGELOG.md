@@ -103,3 +103,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added `BranchAnnouncement` model and `canPostAnnouncements` capability (`Owner` and `Front Office` only) in `PortalModels.kt`, `PortalRepository.kt`, `PortalViewModel.kt`, `FirebasePortalSync.kt`, and `HomeScreen.kt`.
   - **Owner** can post, pin, and remove notices for any branch or **All 6 Gorontalo Branches** (`"all"`); **Front Office** can post, pin, and remove notices strictly for their own assigned branch; Operational Admin, Instructors, Students, and Parents are read-only for their branch + province-wide notices.
   - Hardened and deployed `/announcements/{announcementId}` rules in `firestore.rules` (authored via `firestore-rules-author`), added Kotlin unit tests in `PortalGovernanceAuditTest.kt` and Emulator Test #10 in `rules-tests/firestore.rules.test.mjs`, and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Official MyLiberty App Icon, Splash Screen & Login Seal:**
+  - Replaced default Android launcher icons with the official MyLiberty mark across all densities (`mipmap-mdpi` .. `mipmap-xxxhdpi` + adaptive `mipmap-anydpi-v26`).
+  - Added Android 12+ Splash Screen (`androidx.core:core-splashscreen`) with Liberty Navy (`#12355B`) background and the official circular **MY LIBERTY International English School** seal (`myliberty_seal_splash.png`), plus added the circular seal header to `LoginScreen.kt`.
+  - Synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.

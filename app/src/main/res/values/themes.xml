@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
     <style name="Theme.MyLibertyPortal" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.MyLibertyPortal.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_navy_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/myliberty_seal_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.MyLibertyPortal</item>
+    </style>
 </resources>
