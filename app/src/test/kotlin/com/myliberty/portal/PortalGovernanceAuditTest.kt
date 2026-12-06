@@ -451,4 +451,34 @@ class PortalGovernanceAuditTest {
         assertTrue(csv.contains("\"8.5 hrs\""))
         assertTrue(csv.contains("\"Kota Gorontalo\""))
     }
+
+    @Test
+    fun announcements_restrictedStrictlyToOwnerAndBranchScopedFrontOffice() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles && !it.isOwner }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+
+        // Operational Admin & Student must be BLOCKED from posting announcements
+        assertFalse(opAdmin.canPostAnnouncements)
+        assertFalse(student.canPostAnnouncements)
+        assertTrue(repo.postAnnouncement("Blocked", "No access", Branch.KOTA_GORONTALO.id, false, opAdmin) == null)
+
+        // Front Office CAN post to their assigned branch, CANNOT post to "all" or another branch
+        assertTrue(frontOffice.canPostAnnouncements)
+        val foAllBlocked = repo.postAnnouncement("Province Notice", "Body", "all", false, frontOffice)
+        assertTrue("Front Office must NOT post province-wide ('all')", foAllBlocked == null)
+        val foOtherBranchBlocked = repo.postAnnouncement("Other Branch", "Body", Branch.KAB_BOALEMO.id, false, frontOffice)
+        assertTrue("Front Office must NOT post to unassigned branch", foOtherBranchBlocked == null)
+        val foOwnBranch = repo.postAnnouncement("Front Desk Notice", "Bring badge tomorrow", Branch.KOTA_GORONTALO.id, false, frontOffice)
+        assertTrue("Front Office MUST be able to post to own branch", foOwnBranch != null)
+
+        // Owner CAN post to "all" (All 6 Gorontalo Branches) and delete any notice
+        val ownerAll = repo.postAnnouncement("Holiday Schedule", "Closed next Monday", "all", true, owner)
+        assertTrue(ownerAll != null && ownerAll.branchLabel == "All 6 Gorontalo Branches")
+        assertTrue("Front Office must NOT delete Owner's 'all' notice", repo.deleteAnnouncement(ownerAll!!.id, frontOffice) == null)
+        assertTrue(repo.deleteAnnouncement(ownerAll.id, owner) != null)
+        assertTrue(repo.deleteAnnouncement(foOwnBranch!!.id, frontOffice) != null)
+    }
 }

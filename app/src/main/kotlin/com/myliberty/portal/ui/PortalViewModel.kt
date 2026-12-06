@@ -12,6 +12,7 @@ import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
@@ -63,7 +64,8 @@ data class PortalUiState(
     val studentAttendance: List<StudentAttendanceRecord> = emptyList(),
     val staffTimeLogs: List<StaffTimeLog> = emptyList(),
     val auditLogs: List<AuditLogEntry> = emptyList(),
-    val excuseRequests: List<ExcuseRequest> = emptyList()
+    val excuseRequests: List<ExcuseRequest> = emptyList(),
+    val announcements: List<BranchAnnouncement> = emptyList()
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -83,7 +85,8 @@ class PortalViewModel(
             studentAttendance = repository.studentAttendance.toList(),
             staffTimeLogs = repository.staffTimeLogs.toList(),
             auditLogs = repository.auditLogs.toList(),
-            excuseRequests = repository.excuseRequests.toList()
+            excuseRequests = repository.excuseRequests.toList(),
+            announcements = repository.announcements.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -668,6 +671,7 @@ class PortalViewModel(
                         staffTimeLogs = repository.staffTimeLogs.toList(),
                         auditLogs = repository.auditLogs.toList(),
                         excuseRequests = repository.excuseRequests.toList(),
+                        announcements = repository.announcements.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1103,6 +1107,84 @@ class PortalViewModel(
                 } else {
                     _uiState.update {
                         it.copy(bannerMessage = "Removed '${removed.className}' from Firebase & Audit Log")
+                    }
+                }
+            }
+        }
+    }
+
+    fun postAnnouncement(title: String, body: String, branchId: String, pinned: Boolean) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canPostAnnouncements) return
+        val created = repository.postAnnouncement(title, body, branchId, pinned, user)
+        if (created == null) {
+            _uiState.update {
+                it.copy(bannerMessage = "Could not post notice: Front Office can only post to their assigned branch.")
+            }
+            return
+        }
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val auditBranch = if (branchId == "all") user.primaryBranch.id else branchId
+        _uiState.update {
+            it.copy(
+                announcements = repository.announcements.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Posting '${created.title}' to Firebase..."
+                } else {
+                    "Posted notice '${created.title}' (${created.branchLabel})"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.createAnnouncement(created)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Notice): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Posted '${created.title}' to Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteAnnouncement(announcementId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canPostAnnouncements) return
+        val removed = repository.deleteAnnouncement(announcementId, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val auditBranch = if (removed.branchId == "all") user.primaryBranch.id else removed.branchId
+        _uiState.update {
+            it.copy(
+                announcements = repository.announcements.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Removing notice '${removed.title}' from Firebase..."
+                } else {
+                    "Removed notice '${removed.title}'"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteAnnouncement(announcementId)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud delete failed (Notice): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Removed notice '${removed.title}' from Firebase")
                     }
                 }
             }

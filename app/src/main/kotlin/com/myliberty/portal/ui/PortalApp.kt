@@ -172,7 +172,9 @@ fun PortalApp(
                             viewModel.selectTab(PortalTab.ID_KIOSK)
                             viewModel.setKioskMode(true)
                         },
-                        onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) }
+                        onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
+                        onPostAnnouncement = viewModel::postAnnouncement,
+                        onDeleteAnnouncement = viewModel::deleteAnnouncement
                     )
                     PortalTab.TIMETABLE -> TimetableScreen(
                         state = state,

@@ -43,7 +43,7 @@ flowchart TD
 | `core/WitaClock.kt` | Single authoritative Gorontalo clock (`Asia/Makassar` / WITA, UTC+8) so dates & times stay accurate even on phones set to another timezone. |
 | `auth/GoogleSignInHelper.kt` | Launches Android's native Google Sign-In popup (Credential Manager) using your Firebase OAuth Web Client ID. |
 | `qr/QrCodeGenerator.kt` & `qr/BadgeCardExporter.kt` | Draws real scannable Badge QR images offline (ZXing) and renders print-ready `720×1120` Liberty Navy & Gold lanyard badge PNGs shared via Android `FileProvider` (100% on-device, \$0 cost). |
-| `export/AttendanceCsvExporter.kt` | Builds formula-injection-safe `.csv` spreadsheets for Student Attendance and Staff Timecards on-device (\$0) and shares them via Android `FileProvider` to Excel, Google Sheets, WhatsApp, or Email. |
+| `export/AttendanceCsvExporter.kt` & `export/PayrollSummaryCalculator.kt` | Calculates Weekly/Monthly Staff Payroll Hours and Student Attendance Rates on-device (\$0), builds formula-injection-safe `.csv` spreadsheets (Payroll Summary, Student Attendance, Staff Timecards), and shares them via Android `FileProvider` to Excel, Google Sheets, WhatsApp, or Email. |
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
 | `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
 | `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |
@@ -65,3 +65,4 @@ flowchart TD
   - Maker-Checker no self-approval (`resource.data.staffUid != request.auth.uid`) on `/staffTimeLogs` updates.
   - Deterministic daily timecard ID (`{staffUid}_{YYYY-MM-DD}`), server timestamps (`request.time`), and active `kioskDeviceId` verification against `/kioskDevices`.
   - Strictly append-only `/auditLogs` (updates and deletes always blocked) + root default-deny.
+  - Branch Notice Board `/announcements`: create & delete strictly restricted to `owner` (any branch or `'all'`) and branch-scoped `front_office` (assigned branch only); updates disabled; read scoped to matching branch or `'all'`.

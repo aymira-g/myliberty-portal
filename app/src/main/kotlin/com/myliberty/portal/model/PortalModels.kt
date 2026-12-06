@@ -80,6 +80,10 @@ enum class UserRole(
     /** Instructor Class Helper (Gemini AI via Firebase AI Logic). */
     val canUseInstructorAi: Boolean
         get() = this in setOf(INSTRUCTOR, INSTRUCTOR_LEADER, OWNER, DIRECTOR, VICE_DIRECTOR)
+
+    /** Branch Announcements / Notice Board: strictly Owner and Front Office. */
+    val canPostAnnouncements: Boolean
+        get() = this in setOf(OWNER, FRONT_OFFICE)
 }
 
 data class RoleAssignment(
@@ -113,6 +117,7 @@ data class PortalUser(
     val canEditOrReviewAttendance: Boolean get() = allRoles.any { it.canEditOrReviewAttendance }
     val canManageDirectory: Boolean get() = allRoles.any { it.canManageDirectory }
     val canUseInstructorAi: Boolean get() = allRoles.any { it.canUseInstructorAi }
+    val canPostAnnouncements: Boolean get() = allRoles.any { it.canPostAnnouncements }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -234,3 +239,21 @@ data class ExcuseRequest(
     val reviewedByName: String? = null,
     val createdAtLabel: String
 )
+
+data class BranchAnnouncement(
+    val id: String,
+    val title: String,
+    val body: String,
+    val branchId: String, // "all" or Branch.id (e.g. "kota_gorontalo")
+    val pinned: Boolean = false,
+    val authorUid: String,
+    val authorName: String,
+    val createdAtLabel: String
+) {
+    val branchLabel: String
+        get() = if (branchId == "all") {
+            "All 6 Gorontalo Branches"
+        } else {
+            Branch.entries.firstOrNull { it.id == branchId }?.displayName ?: branchId
+        }
+}

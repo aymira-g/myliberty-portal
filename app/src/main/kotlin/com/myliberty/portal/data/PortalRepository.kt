@@ -6,6 +6,7 @@ import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
@@ -266,6 +267,19 @@ class PortalRepository {
         )
     )
 
+    val announcements: MutableList<BranchAnnouncement> = mutableListOf(
+        BranchAnnouncement(
+            id = "ann_pilot_welcome",
+            title = "Kota Gorontalo Pilot Live",
+            body = "Please scan your MyLiberty QR badge at the Front Office Kiosk when arriving and clocking out.",
+            branchId = Branch.KOTA_GORONTALO.id,
+            pinned = true,
+            authorUid = "usr_owner",
+            authorName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 07:00 WITA"
+        )
+    )
+
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
     }
@@ -298,6 +312,10 @@ class PortalRepository {
         if (snapshot.excuseRequests.isNotEmpty()) {
             excuseRequests.clear()
             excuseRequests.addAll(snapshot.excuseRequests)
+        }
+        if (snapshot.announcements.isNotEmpty()) {
+            announcements.clear()
+            announcements.addAll(snapshot.announcements)
         }
     }
 
@@ -761,6 +779,68 @@ class PortalRepository {
             reason = "Removed via In-App Admin Management"
         )
         return removed
+    }
+
+    /**
+     * Posts a Branch Announcement to the Home Notice Board.
+     * Strictly limited to Owner (any branch or "all") and Front Office (their assigned branch only).
+     */
+    fun postAnnouncement(
+        title: String,
+        body: String,
+        branchId: String,
+        pinned: Boolean,
+        author: PortalUser
+    ): BranchAnnouncement? {
+        if (!author.canPostAnnouncements) return null
+        val cleanTitle = title.trim()
+        val cleanBody = body.trim()
+        if (cleanTitle.isEmpty() || cleanBody.isEmpty()) return null
+        val authorBranchIds = author.allBranches.map { it.id }
+        if (!author.isOwner) {
+            if (branchId == "all" || branchId !in authorBranchIds) return null
+        }
+        val created = BranchAnnouncement(
+            id = "ann_${UUID.randomUUID().toString().take(8)}",
+            title = cleanTitle,
+            body = cleanBody,
+            branchId = branchId,
+            pinned = pinned,
+            authorUid = author.uid,
+            authorName = "${author.displayName} (${author.rolesSummary})",
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        announcements.add(0, created)
+        appendAudit(
+            actorName = created.authorName,
+            action = "Announcement Posted",
+            detail = "${created.title} · ${created.branchLabel}",
+            reason = "Notice board update"
+        )
+        return created
+    }
+
+    /**
+     * Removes a Branch Announcement from the Home Notice Board.
+     * Strictly limited to Owner (any notice) and Front Office (their assigned branch only).
+     */
+    fun deleteAnnouncement(announcementId: String, actor: PortalUser): BranchAnnouncement? {
+        if (!actor.canPostAnnouncements) return null
+        val idx = announcements.indexOfFirst { it.id == announcementId }
+        if (idx < 0) return null
+        val target = announcements[idx]
+        val actorBranchIds = actor.allBranches.map { it.id }
+        if (!actor.isOwner) {
+            if (target.branchId == "all" || target.branchId !in actorBranchIds) return null
+        }
+        announcements.removeAt(idx)
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Announcement Removed",
+            detail = "${target.title} · ${target.branchLabel}",
+            reason = "Notice board cleanup"
+        )
+        return target
     }
 
     /**

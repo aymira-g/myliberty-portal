@@ -121,6 +121,17 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //   - reviewedAt: timestamp (optional/nullable on create; == request.time on update)
 //
+// Collection: announcements (CREATE & DELETE ONLY — NO UPDATES)
+// Document ID: announcementId
+// Fields:
+//   - title: string (required, 1..120 chars)
+//   - body: string (required, 1..1000 chars)
+//   - branchId: string (required, 'all' or one of the 6 equal Gorontalo branches)
+//   - pinned: bool (optional/nullable)
+//   - authorUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - authorName: string (required, 1..100 chars)
+//   - createdAt: timestamp (required, == request.time on create)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -204,6 +215,10 @@ service cloud.firestore {
 
     function isStrictOperationalAdmin() {
       return hasAnyRole(['operational_admin']);
+    }
+
+    function isFrontOffice() {
+      return hasAnyRole(['front_office']);
     }
 
     function isDirectoryManager() {
@@ -329,6 +344,22 @@ service cloud.firestore {
       return level is string && level in [
         'warrior', 'elite', 'master', 'grand_master', 'epic'
       ];
+    }
+
+    function validGorontaloBranchIds() {
+      return [
+        'kota_gorontalo',
+        'kab_gorontalo',
+        'kab_bone_bolango',
+        'kab_boalemo',
+        'kab_pohuwato',
+        'kab_gorontalo_utara'
+      ];
+    }
+
+    function isValidAnnouncementBranchId(branchId) {
+      return branchId is string &&
+             (branchId == 'all' || branchId in validGorontaloBranchIds());
     }
 
     function isActiveKioskForBranch(deviceId, branchId) {
@@ -534,6 +565,26 @@ service cloud.firestore {
              isValidOptionalString('reviewedByName', 1, 100) &&
              data.createdAt is timestamp &&
              isValidOptionalTimestamp('reviewedAt');
+    }
+
+    function isValidAnnouncement(data) {
+      return hasOnlyAllowedFields([
+               'title', 'body', 'branchId', 'pinned',
+               'authorUid', 'authorName', 'createdAt'
+             ]) &&
+             hasRequiredFields([
+               'title', 'body', 'branchId',
+               'authorUid', 'authorName', 'createdAt'
+             ]) &&
+             validStringLength(data.title, 1, 120) &&
+             validStringLength(data.body, 1, 1000) &&
+             isValidAnnouncementBranchId(data.branchId) &&
+             isValidOptionalBool('pinned') &&
+             validStringLength(data.authorUid, 1, 128) &&
+             data.authorUid == request.auth.uid &&
+             validStringLength(data.authorName, 1, 100) &&
+             data.createdAt is timestamp &&
+             data.createdAt == request.time;
     }
 
     // ===============================================================
@@ -812,7 +863,38 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 10. Default Deny Catch-All
+    // 10. /announcements/{announcementId} (CREATE & DELETE ONLY)
+    // ===============================================================
+    match /announcements/{announcementId} {
+      // Any authenticated user can read province-wide ('all') notices, notices
+      // for their assigned Gorontalo branch, or (for executives) all notices.
+      allow read: if isAuthenticated() &&
+                     (isExecutive() ||
+                      resource.data.branchId == 'all' ||
+                      isAssignedToBranch(resource.data.branchId));
+
+      // STRICT: ONLY owner (for 'all' or any of the 6 equal Gorontalo branches)
+      // and front_office (ONLY for their own assigned branch, never 'all')
+      // may create announcements.
+      allow create: if isValidAnnouncement(request.resource.data) &&
+                       (isOwnerRole() ||
+                        (isFrontOffice() &&
+                         request.resource.data.branchId != 'all' &&
+                         isAssignedToBranch(request.resource.data.branchId)));
+
+      // Immutable for clean auditability (create & delete only).
+      allow update: if false;
+
+      // STRICT: ONLY owner (for 'all' or any branch) and front_office
+      // (ONLY for their own assigned branch, never 'all') may delete.
+      allow delete: if isOwnerRole() ||
+                       (isFrontOffice() &&
+                        resource.data.branchId != 'all' &&
+                        isAssignedToBranch(resource.data.branchId));
+    }
+
+    // ===============================================================
+    // 11. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

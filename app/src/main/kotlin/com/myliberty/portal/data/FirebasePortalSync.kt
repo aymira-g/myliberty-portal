@@ -13,6 +13,7 @@ import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
@@ -32,7 +33,8 @@ data class CloudSnapshot(
     val studentAttendance: List<StudentAttendanceRecord>,
     val staffTimeLogs: List<StaffTimeLog>,
     val auditLogs: List<AuditLogEntry>,
-    val excuseRequests: List<ExcuseRequest> = emptyList()
+    val excuseRequests: List<ExcuseRequest> = emptyList(),
+    val announcements: List<BranchAnnouncement> = emptyList()
 )
 
 /**
@@ -167,13 +169,25 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseExcuseRequest(it) }
         }.getOrDefault(emptyList())
 
+        // 7. Branch Announcements / Notice Board
+        val announcements = runCatching {
+            val snap = if (user.canViewAllBranches) {
+                db.collection("announcements").limit(50).get().await()
+            } else {
+                val allowedTargets = (branchIds + "all").distinct().take(10)
+                db.collection("announcements").whereIn("branchId", allowedTargets).limit(50).get().await()
+            }
+            snap.documents.mapNotNull { parseAnnouncement(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
             studentAttendance = studentAttendance,
             staffTimeLogs = staffTimeLogs,
             auditLogs = auditLogs,
-            excuseRequests = excuseRequests
+            excuseRequests = excuseRequests,
+            announcements = announcements
         )
     }
 
@@ -398,6 +412,25 @@ class FirebasePortalSync(
         db.collection("excuseRequests").document(requestId).update(updates).await()
     }
 
+    suspend fun createAnnouncement(announcement: BranchAnnouncement): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val payload = hashMapOf(
+            "title" to announcement.title,
+            "body" to announcement.body,
+            "branchId" to announcement.branchId,
+            "pinned" to announcement.pinned,
+            "authorUid" to actorUid,
+            "authorName" to announcement.authorName,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("announcements").document(announcement.id).set(payload).await()
+    }
+
+    suspend fun deleteAnnouncement(announcementId: String): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        db.collection("announcements").document(announcementId).delete().await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id
@@ -514,6 +547,23 @@ class FirebasePortalSync(
             reason = doc.getString("reason") ?: "",
             status = status,
             reviewedByName = doc.getString("reviewedByName"),
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
+        )
+    }
+
+    private fun parseAnnouncement(doc: DocumentSnapshot): BranchAnnouncement? {
+        val title = doc.getString("title") ?: return null
+        val body = doc.getString("body") ?: return null
+        val branchId = doc.getString("branchId") ?: Branch.KOTA_GORONTALO.id
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return BranchAnnouncement(
+            id = doc.id,
+            title = title,
+            body = body,
+            branchId = branchId,
+            pinned = doc.getBoolean("pinned") ?: false,
+            authorUid = doc.getString("authorUid") ?: "",
+            authorName = doc.getString("authorName") ?: "MyLiberty Staff",
             createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }

@@ -394,3 +394,80 @@ test('9. /excuseRequests enforces linked parent create + Maker-Checker no self-a
     }),
   );
 });
+
+test('10. /announcements allows ONLY Owner (any/all) & branch-scoped Front Office; blocks Operational Admin & updates', async () => {
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const staffDb = testEnv.authenticatedContext('uid_budi').firestore();
+
+  // Owner CAN post province-wide ("all") notice
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'announcements', 'ann_all'), {
+      title: 'Holiday Notice',
+      body: 'All 6 Gorontalo branches closed next Monday.',
+      branchId: 'all',
+      pinned: true,
+      authorUid: 'uid_owner',
+      authorName: 'Hendra Podungge',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Front Office CAN post to own branch (kota_gorontalo)
+  await assertSucceeds(
+    setDoc(doc(foDb, 'announcements', 'ann_kota'), {
+      title: 'Front Desk Reminder',
+      body: 'Please bring your lanyard badge.',
+      branchId: 'kota_gorontalo',
+      pinned: false,
+      authorUid: 'uid_fo_kota',
+      authorName: 'Dedi Hamzah',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Front Office CANNOT post province-wide ("all") or to another branch
+  await assertFails(
+    setDoc(doc(foDb, 'announcements', 'ann_fo_all_bad'), {
+      title: 'Unauthorized All',
+      body: 'Should fail',
+      branchId: 'all',
+      authorUid: 'uid_fo_kota',
+      authorName: 'Dedi Hamzah',
+      createdAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    setDoc(doc(foDb, 'announcements', 'ann_fo_other_bad'), {
+      title: 'Unauthorized Branch',
+      body: 'Should fail',
+      branchId: 'kab_boalemo',
+      authorUid: 'uid_fo_kota',
+      authorName: 'Dedi Hamzah',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Operational Admin CANNOT post announcements (strictly Owner & Front Office)
+  await assertFails(
+    setDoc(doc(opsDb, 'announcements', 'ann_ops_bad'), {
+      title: 'Ops Notice',
+      body: 'Should fail',
+      branchId: 'kota_gorontalo',
+      authorUid: 'uid_ops_kota',
+      authorName: 'Siti Rahmawati',
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  // Branch staff CAN read both "all" and own branch notices, CANNOT update
+  await assertSucceeds(getDoc(doc(staffDb, 'announcements', 'ann_all')));
+  await assertSucceeds(getDoc(doc(staffDb, 'announcements', 'ann_kota')));
+  await assertFails(updateDoc(doc(ownerDb, 'announcements', 'ann_all'), { title: 'Edited' }));
+
+  // Front Office CANNOT delete Owner's "all" notice, CAN delete own branch notice
+  await assertFails(deleteDoc(doc(foDb, 'announcements', 'ann_all')));
+  await assertSucceeds(deleteDoc(doc(foDb, 'announcements', 'ann_kota')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'announcements', 'ann_all')));
+});
