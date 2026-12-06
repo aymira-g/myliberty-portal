@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.myliberty.portal.ai.InstructorAiHelper
 import com.myliberty.portal.auth.GoogleSignInHelper
 import com.myliberty.portal.data.FirebasePortalSync
+import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.ParsedRosterRow
 import com.myliberty.portal.model.AcademicLevel
@@ -66,7 +67,8 @@ data class PortalUiState(
     val staffTimeLogs: List<StaffTimeLog> = emptyList(),
     val auditLogs: List<AuditLogEntry> = emptyList(),
     val excuseRequests: List<ExcuseRequest> = emptyList(),
-    val announcements: List<BranchAnnouncement> = emptyList()
+    val announcements: List<BranchAnnouncement> = emptyList(),
+    val lastOfflineCacheLabel: String? = null
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -91,6 +93,44 @@ class PortalViewModel(
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
+
+    private var appContext: Context? = null
+
+    /**
+     * Attaches the application context once so Timetable & Notice Board are immediately
+     * restored from the phone's local offline cache and automatically saved on every sync/edit.
+     */
+    fun attachOfflineCache(context: Context) {
+        if (appContext != null) return
+        val ctx = context.applicationContext
+        appContext = ctx
+        val cached = OfflinePortalCache.load(ctx) ?: return
+        if (cached.timetables.isNotEmpty()) {
+            repository.timetableEntries.clear()
+            repository.timetableEntries.addAll(cached.timetables)
+        }
+        if (cached.announcements.isNotEmpty()) {
+            repository.announcements.clear()
+            repository.announcements.addAll(cached.announcements)
+        }
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                announcements = repository.announcements.toList(),
+                lastOfflineCacheLabel = cached.savedAtLabel
+            )
+        }
+    }
+
+    private fun persistOfflineCache() {
+        val ctx = appContext ?: return
+        val savedAt = OfflinePortalCache.save(
+            context = ctx,
+            timetables = repository.timetableEntries.toList(),
+            announcements = repository.announcements.toList()
+        )
+        _uiState.update { it.copy(lastOfflineCacheLabel = savedAt) }
+    }
 
     fun signInWithEmail(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
@@ -636,6 +676,7 @@ class PortalViewModel(
                 bannerMessage = "Added '${entry.className}' to ${entry.dayOfWeek} Timetable"
             )
         }
+        persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(entry)
@@ -663,6 +704,7 @@ class PortalViewModel(
             if (result.isSuccess) {
                 val snapshot = result.getOrThrow()
                 repository.applyCloudSnapshot(snapshot)
+                persistOfflineCache()
                 _uiState.update {
                     it.copy(
                         isCloudSyncing = false,
@@ -1060,6 +1102,7 @@ class PortalViewModel(
                 }
             )
         }
+        persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(updated)
@@ -1096,6 +1139,7 @@ class PortalViewModel(
                 }
             )
         }
+        persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.deleteTimetableEntry(entryId)
@@ -1138,6 +1182,7 @@ class PortalViewModel(
                 }
             )
         }
+        persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.createAnnouncement(created)
@@ -1174,6 +1219,7 @@ class PortalViewModel(
                 }
             )
         }
+        persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.deleteAnnouncement(announcementId)

@@ -1,6 +1,7 @@
 package com.myliberty.portal
 
 import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.PayrollSummaryCalculator
@@ -10,6 +11,7 @@ import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
@@ -517,5 +519,32 @@ class PortalGovernanceAuditTest {
         assertEquals(2, opParsed.skippedReasons.size)
         assertEquals("Putri, Multi", opParsed.validRows.first().displayName)
         assertEquals(setOf(UserRole.INSTRUCTOR, UserRole.PARENT), opParsed.validRows.first().roles.toSet())
+    }
+
+    @Test
+    fun offlinePortalCache_roundTripsTimetablesAndMultiLineAnnouncements() {
+        val repo = PortalRepository()
+        val encodedTt = OfflinePortalCache.serializeTimetables(repo.timetableEntries)
+        val decodedTt = OfflinePortalCache.deserializeTimetables(encodedTt)
+        assertEquals(repo.timetableEntries.size, decodedTt.size)
+        assertEquals(repo.timetableEntries.first().className, decodedTt.first().className)
+        assertEquals(repo.timetableEntries.first().academicLevel, decodedTt.first().academicLevel)
+
+        val notices = listOf(
+            BranchAnnouncement(
+                id = "ann_multi",
+                title = "Exam Week\tSchedule",
+                body = "Line 1: Bring badge\nLine 2: Arrive 15 min early\\nNote",
+                branchId = "all",
+                pinned = true,
+                authorUid = "usr_owner",
+                authorName = "Owner",
+                createdAtLabel = "2026-12-06 12:30 WITA"
+            )
+        )
+        val encodedAnn = OfflinePortalCache.serializeAnnouncements(notices)
+        val decodedAnn = OfflinePortalCache.deserializeAnnouncements(encodedAnn)
+        assertEquals(1, decodedAnn.size)
+        assertEquals(notices.first(), decodedAnn.first())
     }
 }

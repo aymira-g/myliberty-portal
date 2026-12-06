@@ -73,11 +73,18 @@ fun TimetableScreen(
             text = if (canTakeRollCall) {
                 "Tap any class below to open Class-by-Class Classroom Roll Call."
             } else {
-                "Saved locally on your phone so checking class times uses zero extra database reads."
+                "Saved locally on your phone so checking class times works offline and uses zero extra database reads."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        state.lastOfflineCacheLabel?.let { savedAt ->
+            Text(
+                text = "Offline copy saved on this phone · $savedAt",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

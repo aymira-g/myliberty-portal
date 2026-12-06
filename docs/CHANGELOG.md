@@ -111,3 +111,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added on-device `export/RosterCsvImporter.kt` with a 1-tap **Sample CSV** template generator and a forgiving RFC-4180 CSV parser (handles quoted commas, Excel UTF-8 BOM, multi-role `Instructor; Parent`, `"All 6 Gorontalo Branches"`, automatic duplicate-email skipping, and strict Owner vs. Operational Admin governance checks).
   - Added **Bulk Import Roster (.csv)** card and **Preview & Confirm Dialog** inside `AdminManageScreen.kt` + batch Firebase profile upload in `PortalViewModel.kt` (automatically generating unique `MLB-XXXX-XXXX` QR badges for every imported person).
   - Added unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Offline Timetable & Notice Cache (`OfflinePortalCache.kt`):**
+  - Added lightweight on-device `data/OfflinePortalCache.kt` (`SharedPreferences` with pure-Kotlin escaped serialization) that automatically caches Timetables and Home Notice Board announcements on every Firebase sync or admin update, and restores them immediately on app startup.
+  - Added an offline save timestamp caption in `TimetableScreen.kt`, added round-trip unit tests in `PortalGovernanceAuditTest.kt`, and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
