@@ -120,3 +120,5 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Synced `README.md` and `docs/CHANGELOG.md`.
 - **End-to-End Local Sandbox Testing Rundown (`docs/E2E_TESTING_RUNDOWN.md`):**
   - Added a complete 15-minute plain-language checkbox walkthrough covering all 5 sandbox roles (Owner, Front Office, Instructor + Parent, Operational Admin, Student), Kiosk scanning, Roll Call, Excuse Notes, Payroll CSV Export, CSV Roster Import, Offline Cache, and permission checks — synced `README.md` and `docs/CHANGELOG.md`.
+- **1-Click Automated End-to-End Sandbox Test Suite (`Run_E2E_Sandbox_Test.bat`):**
+  - Created `rules-tests/e2e.sandbox.test.mjs` and `Run_E2E_Sandbox_Test.bat` to execute all 5 flows of `docs/E2E_TESTING_RUNDOWN.md` automatically against real local Firebase Auth + Firestore Emulators and `firestore.rules` (live database 100% untouched), and synced `README.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.

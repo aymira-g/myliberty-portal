@@ -1,0 +1,331 @@
+/**
+ * Automated End-to-End (E2E) Sandbox Test Suite — MyLiberty Portal
+ * Executes Flows 1 through 5 of docs/E2E_TESTING_RUNDOWN.md automatically
+ * against REAL local Firebase Auth (9099) + Firestore (8088) Emulators + real firestore.rules.
+ * Live production database (myliberty-portal-gtlo) is NEVER touched.
+ */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { initializeApp, deleteApp } from 'firebase/app';
+import {
+  getAuth,
+  connectAuthEmulator,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const seedScriptPath = resolve(__dirname, '..', 'scripts', 'seed-local-sandbox.mjs');
+
+const app = initializeApp({
+  apiKey: 'fake-sandbox-api-key',
+  authDomain: 'myliberty-portal-gtlo.firebaseapp.com',
+  projectId: 'myliberty-portal-gtlo',
+});
+const auth = getAuth(app);
+const db = getFirestore(app);
+connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+connectFirestoreEmulator(db, '127.0.0.1', 8088);
+
+const TODAY_YMD = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+let ownerUid = '';
+let instrUid = '';
+let studentUid = '';
+
+async function expectDenied(promise, label) {
+  let succeeded = false;
+  try {
+    await promise;
+    succeeded = true;
+  } catch (_) {
+    // expected permission-denied
+  }
+  assert.equal(succeeded, false, `Expected Firestore rules to DENY: ${label}`);
+}
+
+async function loginAs(email) {
+  const cred = await signInWithEmailAndPassword(auth, email, 'sandbox123');
+  return cred.user.uid;
+}
+
+before(() => {
+  // Seed the 5 sandbox accounts, 6 branches, Kiosk device, timetables & starter notice
+  execFileSync(process.execPath, [seedScriptPath], { stdio: 'inherit' });
+});
+
+after(async () => {
+  await signOut(auth).catch(() => {});
+  await deleteApp(app).catch(() => {});
+});
+
+test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Add/Edit/Remove Timetable', async () => {
+  ownerUid = await loginAs('owner@sandbox.myliberty.local');
+
+  // Verify Owner profile
+  const ownerSnap = await getDoc(doc(db, 'users', ownerUid));
+  assert.equal(ownerSnap.exists(), true);
+  assert.equal(ownerSnap.data().roles.includes('owner'), true);
+
+  // 1A. Post pinned "All 6 Gorontalo Branches" notice
+  await setDoc(doc(db, 'announcements', 'ann_e2e_owner_all'), {
+    title: 'Exam Week Starts Monday',
+    body: 'Please arrive 15 minutes early.',
+    branchId: 'all',
+    pinned: true,
+    authorUid: ownerUid,
+    authorName: 'Sandbox Owner (Owner)',
+    createdAt: serverTimestamp(),
+  });
+  const annSnap = await getDoc(doc(db, 'announcements', 'ann_e2e_owner_all'));
+  assert.equal(annSnap.data().branchId, 'all');
+
+  // 1B. Add Student -> Promote (Warrior -> Elite) -> Edit -> Deactivate -> Reactivate
+  const budiRef = doc(db, 'users', 'stu_e2e_budi');
+  await setDoc(budiRef, {
+    displayName: 'Budi Santoso',
+    email: 'budi.student@sandbox.local',
+    roles: ['student'],
+    branchIds: ['kota_gorontalo'],
+    badgeToken: 'MLB-E2E1-BUDI',
+    badgeActive: true,
+    studentDivision: 'english_course',
+    ageGroup: 'freshman',
+    academicLevel: 'warrior',
+  });
+  await updateDoc(budiRef, { academicLevel: 'elite' });
+  await updateDoc(budiRef, { displayName: 'Budi Santoso Jr.' });
+  await updateDoc(budiRef, { badgeActive: false });
+  assert.equal((await getDoc(budiRef)).data().badgeActive, false);
+  await updateDoc(budiRef, { badgeActive: true });
+  const budiFinal = (await getDoc(budiRef)).data();
+  assert.equal(budiFinal.displayName, 'Budi Santoso Jr.');
+  assert.equal(budiFinal.academicLevel, 'elite');
+  assert.equal(budiFinal.badgeActive, true);
+
+  // 1C. Add Timetable -> Edit Room -> Remove
+  const ttRef = doc(db, 'timetables', 'tt_e2e_temp');
+  await setDoc(ttRef, {
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    className: 'English Elite Test',
+    room: 'Room 105',
+    instructorName: 'Sandbox Instructor & Parent',
+    dayOfWeek: 'Mon',
+    startTime: '16:00',
+    endTime: '17:30',
+    ageGroup: 'freshman',
+    academicLevel: 'elite',
+  });
+  await updateDoc(ttRef, { room: 'Room 201' });
+  assert.equal((await getDoc(ttRef)).data().room, 'Room 201');
+  await deleteDoc(ttRef);
+  assert.equal((await getDoc(ttRef)).exists(), false);
+});
+
+test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Student Arrival', async () => {
+  // Capture instructor & student UIDs quickly for Kiosk scan payloads
+  instrUid = await loginAs('instructor@sandbox.myliberty.local');
+  studentUid = await loginAs('student@sandbox.myliberty.local');
+  const foUid = await loginAs('frontoffice@sandbox.myliberty.local');
+
+  // 2A. Front Office CAN post to own branch (kota_gorontalo)
+  await setDoc(doc(db, 'announcements', 'ann_e2e_fo_kota'), {
+    title: 'Front Desk Open at 07:30',
+    body: 'Scan your QR badge on arrival.',
+    branchId: 'kota_gorontalo',
+    pinned: false,
+    authorUid: foUid,
+    authorName: 'Sandbox Front Office',
+    createdAt: serverTimestamp(),
+  });
+
+  // Front Office CANNOT post to "all" and CANNOT delete Owner's "all" notice
+  await expectDenied(
+    setDoc(doc(db, 'announcements', 'ann_e2e_fo_bad'), {
+      title: 'Unauthorized Province Notice',
+      body: 'Should be blocked',
+      branchId: 'all',
+      authorUid: foUid,
+      authorName: 'Sandbox Front Office',
+      createdAt: serverTimestamp(),
+    }),
+    'Front Office posting branchId=all',
+  );
+  await expectDenied(
+    deleteDoc(doc(db, 'announcements', 'ann_e2e_owner_all')),
+    'Front Office deleting Owner province-wide notice',
+  );
+
+  // 2B. Kiosk Employee Clock-In (deterministic daily ID + verified kioskDeviceId)
+  await setDoc(doc(db, 'staffTimeLogs', `${instrUid}_${TODAY_YMD}`), {
+    staffUid: instrUid,
+    staffName: 'Sandbox Instructor & Parent',
+    branchId: 'kota_gorontalo',
+    date: TODAY_YMD,
+    clockInTime: '07:55 WITA',
+    clockOutTime: null,
+    clockInAt: serverTimestamp(),
+    kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    recordedByUid: foUid,
+    updatedAt: serverTimestamp(),
+  });
+
+  // 2C. Kiosk Student Front Office Arrival
+  await setDoc(doc(db, 'attendanceRecords', `arr_${studentUid}_${TODAY_YMD}`), {
+    studentUid,
+    studentName: 'Sandbox Student (Master)',
+    branchId: 'kota_gorontalo',
+    className: 'Branch Arrival',
+    date: TODAY_YMD,
+    status: 'PRESENT',
+    scope: 'BRANCH_ARRIVAL',
+    kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    recordedByUid: foUid,
+    recordedAt: serverTimestamp(),
+  });
+});
+
+test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + No Self-Approval', async () => {
+  await loginAs('instructor@sandbox.myliberty.local');
+
+  // 3A. Read Kota Gorontalo timetable & Front Office arrival record
+  const ttSnap = await getDoc(doc(db, 'timetables', 'tt_sbx_1'));
+  assert.equal(ttSnap.exists(), true);
+  const arrSnap = await getDoc(doc(db, 'attendanceRecords', `arr_${studentUid}_${TODAY_YMD}`));
+  assert.equal(arrSnap.exists(), true);
+
+  // 3B. Class-by-Class Roll Call (deterministic daily ID) + status update preserving recordedAt
+  const rollCallRef = doc(db, 'attendanceRecords', `cls_tt_sbx_1_${studentUid}_${TODAY_YMD}`);
+  await setDoc(rollCallRef, {
+    studentUid,
+    studentName: 'Sandbox Student (Master)',
+    branchId: 'kota_gorontalo',
+    className: 'English Course — Master (Sophomore)',
+    date: TODAY_YMD,
+    status: 'PRESENT',
+    scope: 'CLASSROOM',
+    kioskDeviceId: null,
+    recordedByUid: instrUid,
+    recordedAt: serverTimestamp(),
+  });
+  await updateDoc(rollCallRef, { status: 'LATE', recordedByUid: instrUid });
+  assert.equal((await getDoc(rollCallRef)).data().status, 'LATE');
+
+  // 3C. Submit Parent Digital Excuse Note for linked child
+  const excRef = doc(db, 'excuseRequests', 'exc_e2e_1');
+  await setDoc(excRef, {
+    studentUid,
+    studentName: 'Sandbox Student (Master)',
+    parentUid: instrUid,
+    parentName: 'Sandbox Instructor & Parent',
+    branchId: 'kota_gorontalo',
+    date: TODAY_YMD,
+    reason: 'Dentist appointment',
+    status: 'PENDING',
+    createdAt: serverTimestamp(),
+  });
+
+  // Parent CANNOT self-approve own child's excuse note
+  await expectDenied(
+    updateDoc(excRef, {
+      status: 'APPROVED',
+      reviewedByUid: instrUid,
+      reviewedByName: 'Sandbox Instructor & Parent',
+      reviewedAt: serverTimestamp(),
+    }),
+    'Parent self-approving own child excuse note',
+  );
+});
+
+test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Permission Guards', async () => {
+  const adminUid = await loginAs('admin@sandbox.myliberty.local');
+
+  // 4A. Operational Admin CANNOT post announcements (strictly Owner & Front Office)
+  await expectDenied(
+    setDoc(doc(db, 'announcements', 'ann_e2e_ops_bad'), {
+      title: 'Ops Notice',
+      body: 'Should be denied',
+      branchId: 'kota_gorontalo',
+      authorUid: adminUid,
+      authorName: 'Sandbox Op Admin',
+      createdAt: serverTimestamp(),
+    }),
+    'Operational Admin posting announcement',
+  );
+
+  // 4B. Operational Admin CANNOT edit or deactivate Owner (Executive protection)
+  await expectDenied(
+    updateDoc(doc(db, 'users', ownerUid), { displayName: 'Tampered Owner' }),
+    'Operational Admin editing Owner',
+  );
+
+  // 4C. Approve Parent Excuse Note + write Append-Only Audit Log
+  const excRef = doc(db, 'excuseRequests', 'exc_e2e_1');
+  await updateDoc(excRef, {
+    status: 'APPROVED',
+    reviewedByUid: adminUid,
+    reviewedByName: 'Sandbox Op Admin',
+    reviewedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(excRef)).data().status, 'APPROVED');
+
+  const auditRef = doc(db, 'auditLogs', 'aud_e2e_1');
+  await setDoc(auditRef, {
+    actorUid: adminUid,
+    actorName: 'Sandbox Op Admin',
+    branchId: 'kota_gorontalo',
+    action: 'Excuse Note Approved',
+    detail: 'Approved Dentist appointment',
+    reason: 'Maker-Checker review',
+    timestamp: serverTimestamp(),
+  });
+  // Audit Log is strictly append-only (update & delete must fail)
+  await expectDenied(updateDoc(auditRef, { detail: 'Tampered' }), 'Updating audit log');
+  await expectDenied(deleteDoc(auditRef), 'Deleting audit log');
+});
+
+test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Attendance & Write Blocks', async () => {
+  await loginAs('student@sandbox.myliberty.local');
+
+  // 5A. Student CAN read own profile, timetable, "all" notice, own branch notice, and own attendance
+  assert.equal((await getDoc(doc(db, 'users', studentUid))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'timetables', 'tt_sbx_1'))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'announcements', 'ann_e2e_owner_all'))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'announcements', 'ann_e2e_fo_kota'))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'attendanceRecords', `cls_tt_sbx_1_${studentUid}_${TODAY_YMD}`))).exists(), true);
+
+  // 5B. Student CANNOT escalate own role, level, or badgeActive, and CANNOT post notices
+  await expectDenied(
+    updateDoc(doc(db, 'users', studentUid), { roles: ['owner'] }),
+    'Student self-escalating role',
+  );
+  await expectDenied(
+    updateDoc(doc(db, 'users', studentUid), { academicLevel: 'epic' }),
+    'Student self-promoting academic level',
+  );
+  await expectDenied(
+    setDoc(doc(db, 'announcements', 'ann_e2e_stu_bad'), {
+      title: 'Student Notice',
+      body: 'Blocked',
+      branchId: 'kota_gorontalo',
+      authorUid: studentUid,
+      authorName: 'Student',
+      createdAt: serverTimestamp(),
+    }),
+    'Student posting announcement',
+  );
+});

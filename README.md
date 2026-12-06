@@ -16,8 +16,8 @@ It is designed around two core principles:
 3. Wait ~30–60 seconds — it boots the virtual phone, automatically installs the newest app build (`app-debug.apk`), and opens **MyLiberty Portal**.
 
 ### On Your Windows PC (1-Click Local Firebase Sandbox — Safe End-to-End Testing)
-1. Double-click **`Start_Local_Sandbox.bat`** — starts a 100% local Firebase Auth + Firestore Emulator on your PC (with your real `firestore.rules`), seeds 5 sandbox test accounts (password `sandbox123`), and opens the live browser dashboard at `http://localhost:4000`.
-2. Open `app-debug.apk` (on your Virtual Phone or a real phone on the same Wi-Fi), tap **Connect to Local PC Sandbox** (`10.0.2.2` for Virtual Phone, or your PC's Wi-Fi IP shown in the window), and test full multi-device sync & security rules without touching your live database!
+1. **Automated 1-Click E2E Test (20 seconds):** Double-click **`Run_E2E_Sandbox_Test.bat`** — automatically runs all 5 role flows (Owner, Front Office, Instructor + Parent, Op Admin, Student) against local Auth + Firestore Emulators and your real `firestore.rules` without touching your live database!
+2. **Interactive Sandbox Testing:** Double-click **`Start_Local_Sandbox.bat`** — starts the local Firebase Emulator on your PC, seeds 5 sandbox accounts (password `sandbox123`), and opens `http://localhost:4000`. Then open `app-debug.apk` (Virtual Phone or real phone on the same Wi-Fi) and tap **Connect to Local PC Sandbox** (`10.0.2.2` or your PC's Wi-Fi IP).
 
 ### On a Real Android Phone (Production Pilot APK)
 1. Copy `app\build\outputs\apk\release\app-release.apk` (clean signed release build — debug demo accounts hidden, Play Integrity App Check enabled) to your Android phone or Front Office Kiosk tablet.

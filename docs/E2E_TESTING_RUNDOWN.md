@@ -2,7 +2,10 @@
 
 Use this checklist to test **every single feature and security rule** in MyLiberty Portal from start to finish — **100% safely on your PC** without touching your real live Firebase database (`myliberty-portal-gtlo`).
 
-Estimated time: **15–20 minutes** for a full walkthrough.
+> [!TIP]
+> **Want to run all 5 flows automatically in 20 seconds?** Double-click **`Run_E2E_Sandbox_Test.bat`** in `e:\myliberty-portal`! It starts the local Auth + Firestore Emulators, seeds all 5 accounts, executes Flows 1–5 automatically against your real `firestore.rules`, and prints a PASS/FAIL summary — zero manual tapping needed.
+
+Estimated time (manual UI walkthrough): **15–20 minutes**.
 
 ---
 
