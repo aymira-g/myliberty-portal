@@ -61,6 +61,8 @@ fun PortalApp(
                     LoginScreen(
                         demoUsers = state.demoUsers,
                         errorMessage = state.loginError,
+                        localSandboxHost = state.localSandboxHost,
+                        onConnectLocalSandbox = viewModel::connectToLocalSandbox,
                         onEmailSignIn = viewModel::signInWithEmail,
                         onGoogleWorkspaceSignIn = { viewModel.signInWithGoogleWorkspace(context) },
                         onQuickDemoSignIn = viewModel::signInAs

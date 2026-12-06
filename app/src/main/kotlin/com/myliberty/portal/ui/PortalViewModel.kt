@@ -68,7 +68,8 @@ data class PortalUiState(
     val auditLogs: List<AuditLogEntry> = emptyList(),
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
-    val lastOfflineCacheLabel: String? = null
+    val lastOfflineCacheLabel: String? = null,
+    val localSandboxHost: String? = null
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -130,6 +131,24 @@ class PortalViewModel(
             announcements = repository.announcements.toList()
         )
         _uiState.update { it.copy(lastOfflineCacheLabel = savedAt) }
+    }
+
+    fun connectToLocalSandbox(host: String) {
+        val result = firebaseSync.connectToLocalEmulator(host)
+        if (result.isSuccess) {
+            val activeHost = result.getOrThrow()
+            _uiState.update {
+                it.copy(
+                    localSandboxHost = activeHost,
+                    loginError = null,
+                    bannerMessage = "Connected to Local PC Sandbox ($activeHost) · Live DB untouched"
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(loginError = "Could not connect to Local Sandbox: ${result.exceptionOrNull()?.localizedMessage ?: "restart app first"}")
+            }
+        }
     }
 
     fun signInWithEmail(email: String, password: String) {

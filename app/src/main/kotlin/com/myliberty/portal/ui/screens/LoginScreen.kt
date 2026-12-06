@@ -42,12 +42,15 @@ import com.myliberty.portal.model.PortalUser
 fun LoginScreen(
     demoUsers: List<PortalUser>,
     errorMessage: String?,
+    localSandboxHost: String?,
+    onConnectLocalSandbox: (String) -> Unit,
     onEmailSignIn: (String, String) -> Unit,
     onGoogleWorkspaceSignIn: () -> Unit,
     onQuickDemoSignIn: (PortalUser) -> Unit
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var sandboxHostInput by remember { mutableStateOf(localSandboxHost ?: "10.0.2.2") }
 
     Column(
         modifier = Modifier
@@ -136,8 +139,82 @@ fun LoginScreen(
         if (BuildConfig.DEBUG) {
             HorizontalDivider()
 
+            // Local PC Firebase Sandbox Card (Debug Builds ONLY — Live DB stays 100% untouched)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (localSandboxHost != null) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (localSandboxHost != null) {
+                            "✓ Connected to Local PC Sandbox ($localSandboxHost)"
+                        } else {
+                            "Local PC Sandbox (Safe E2E Testing · Debug Only)"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (localSandboxHost != null) {
+                            "Your real live database is 100% untouched. Tap any sandbox account below to sign in and test full Firebase sync & rules!"
+                        } else {
+                            "Run Start_Local_Sandbox.bat on your PC first. Use 10.0.2.2 on Virtual Phone, or your PC's Wi-Fi IP on a real phone."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (localSandboxHost == null) {
+                        OutlinedTextField(
+                            value = sandboxHostInput,
+                            onValueChange = { sandboxHostInput = it },
+                            label = { Text("PC Sandbox IP (10.0.2.2 or 192.168.x.x)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = { onConnectLocalSandbox(sandboxHostInput) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Connect to Local PC Sandbox")
+                        }
+                    } else {
+                        val sandboxAccounts = listOf(
+                            "Owner" to "owner@sandbox.myliberty.local",
+                            "Op Admin" to "admin@sandbox.myliberty.local",
+                            "Front Office" to "frontoffice@sandbox.myliberty.local",
+                            "Instructor + Parent" to "instructor@sandbox.myliberty.local",
+                            "Student (Master)" to "student@sandbox.myliberty.local"
+                        )
+                        sandboxAccounts.forEach { (roleLabel, sbxEmail) ->
+                            OutlinedButton(
+                                onClick = {
+                                    email = sbxEmail
+                                    password = "sandbox123"
+                                    onEmailSignIn(sbxEmail, "sandbox123")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Sign In as Sandbox $roleLabel")
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
             Text(
-                text = "Debug Pilot Preview Only (Hidden in Release Builds)",
+                text = "Debug Pilot Preview Only (Offline Single-Device · Hidden in Release)",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )

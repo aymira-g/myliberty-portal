@@ -3,8 +3,18 @@
     "rules": "firestore.rules"
   },
   "emulators": {
+    "auth": {
+      "host": "0.0.0.0",
+      "port": 9099
+    },
     "firestore": {
+      "host": "0.0.0.0",
       "port": 8088
+    },
+    "ui": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 4000
     }
   }
 }

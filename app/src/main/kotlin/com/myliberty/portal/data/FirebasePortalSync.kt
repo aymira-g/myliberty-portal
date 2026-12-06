@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
@@ -51,6 +52,27 @@ class FirebasePortalSync(
 
     val currentFirebaseUid: String?
         get() = auth.currentUser?.uid
+
+    private var connectedEmulatorHost: String? = null
+
+    val isUsingLocalEmulator: Boolean
+        get() = connectedEmulatorHost != null
+
+    /**
+     * Debug-only: switches Firebase Auth (port 9099) and Firestore (port 8088)
+     * to the local PC Firebase Emulator Suite so live production data is never touched.
+     */
+    fun connectToLocalEmulator(host: String): Result<String> = runCatching {
+        check(BuildConfig.DEBUG) { "Local Sandbox Emulator is only available in debug builds." }
+        val cleanHost = host.trim().ifBlank { "10.0.2.2" }
+        if (connectedEmulatorHost != null) {
+            return@runCatching connectedEmulatorHost!!
+        }
+        auth.useEmulator(cleanHost, 9099)
+        db.useEmulator(cleanHost, 8088)
+        connectedEmulatorHost = cleanHost
+        cleanHost
+    }
 
     suspend fun signInWithEmail(email: String, password: String): Result<PortalUser> = runCatching {
         val authResult = auth.signInWithEmailAndPassword(email.trim(), password).await()

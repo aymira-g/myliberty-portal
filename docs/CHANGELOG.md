@@ -114,3 +114,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Offline Timetable & Notice Cache (`OfflinePortalCache.kt`):**
   - Added lightweight on-device `data/OfflinePortalCache.kt` (`SharedPreferences` with pure-Kotlin escaped serialization) that automatically caches Timetables and Home Notice Board announcements on every Firebase sync or admin update, and restores them immediately on app startup.
   - Added an offline save timestamp caption in `TimetableScreen.kt`, added round-trip unit tests in `PortalGovernanceAuditTest.kt`, and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **1-Click Local Firebase Sandbox (`Start_Local_Sandbox.bat` & Debug-Only Sandbox Toggle):**
+  - Configured Firebase Local Emulators (`auth` on `9099`, `firestore` on `8088`, Emulator UI on `http://localhost:4000`) in `firebase.json`, created `scripts/seed-local-sandbox.mjs` (seeds 5 sandbox accounts, 6 branches, Kiosk device, timetables, and starter notice 100% locally), and added 1-click `Start_Local_Sandbox.bat`.
+  - Added debug-only `app/src/debug/AndroidManifest.xml` + `network_security_config.xml` (release builds remain strictly HTTPS-only), `connectToLocalEmulator` in `FirebasePortalSync.kt` (`BuildConfig.DEBUG` gated), and a **Local PC Sandbox** card with 1-tap sandbox sign-in buttons in `LoginScreen.kt`.
+  - Synced `README.md` and `docs/CHANGELOG.md`.
