@@ -40,7 +40,7 @@ flowchart TD
 | `MyLibertyApp.kt` | Starts Firebase and **App Check** (Play Integrity on real phones, Debug Provider on virtual phone). |
 | `MainActivity.kt` | Entry point that launches the Jetpack Compose Material 3 app. |
 | `model/PortalModels.kt` | Defines all 6 Gorontalo branches, 4 divisions, 14 roles, academic levels, age groups, timetables, attendance, timecards, and audit logs. |
-| `core/WitaClock.kt` | Single authoritative Gorontalo clock (`Asia/Makassar` / WITA, UTC+8) so dates & times stay accurate even on phones set to another timezone. |
+| `core/WitaClock.kt` | Single authoritative Gorontalo clock (`Asia/Makassar` / WITA, UTC+8) so dates, times, and today's auto-selected Timetable day (`Mon`–`Sat`) stay accurate even on phones set to another timezone. |
 | `auth/GoogleSignInHelper.kt` | Launches Android's native Sign-In with Google dialog (Credential Manager `GetSignInWithGoogleOption`) using your Firebase OAuth Web Client ID so users can pick or add a Google account on the spot, and clears saved credential state cleanly on sign-out. |
 | `qr/QrCodeGenerator.kt` & `qr/BadgeCardExporter.kt` | Draws real scannable Badge QR images offline (ZXing) and renders print-ready `720×1120` Liberty Navy & Dark White lanyard badge PNGs shared via Android `FileProvider` (100% on-device, \$0 cost). |
 | `export/AttendanceCsvExporter.kt`, `export/PayrollSummaryCalculator.kt` & `export/RosterCsvImporter.kt` | Calculates Weekly/Monthly Staff Payroll Hours and Student Attendance Rates on-device (\$0), builds formula-injection-safe `.csv` spreadsheets (Payroll Summary, Student Attendance, Staff Timecards, Sample Roster Template), and parses Excel/Sheets `.csv` rosters for 1-tap bulk import with duplicate & governance checks. |

@@ -2,26 +2,41 @@ package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.export.ParsedRosterRow
 import com.myliberty.portal.export.RosterCsvImporter
@@ -56,6 +73,7 @@ import com.myliberty.portal.ui.components.LibertyStatusBadge
  * Uses clean Material 3 dropdowns, supports "All 6 Gorontalo Branches" for Owner/Executives/Instructor Leader,
  * and shows immediate inline validation & save feedback.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminManageScreen(
     state: PortalUiState,
@@ -157,14 +175,27 @@ fun AdminManageScreen(
         // 1-Tap Kota Gorontalo Cloud Setup Card
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Kota Gorontalo Cloud Setup (1-Tap)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CloudSync,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Kota Gorontalo Cloud Setup (1-Tap)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Text(
                     text = if (state.isLiveFirebaseSession) {
                         "Registers your approved Kota Gorontalo Front Office Kiosk in Firestore and seeds starter schedules so multiple devices sync live."
@@ -176,20 +207,47 @@ fun AdminManageScreen(
                 Button(
                     onClick = onRunCloudSetup,
                     enabled = !state.isCloudSyncing,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_cloud_setup_button")
                 ) {
                     Text(if (state.isCloudSyncing) "Syncing with Firebase..." else "Initialize Kota Gorontalo Cloud")
                 }
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("People", "Guardians", "Timetables").forEachIndexed { idx, label ->
-                FilterChip(
+        val sections = listOf(
+            "People" to Icons.Filled.People,
+            "Guardians" to Icons.Filled.FamilyRestroom,
+            "Timetables" to Icons.Filled.CalendarMonth
+        )
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_section_tabs")
+        ) {
+            sections.forEachIndexed { idx, (label, icon) ->
+                SegmentedButton(
                     selected = selectedSection == idx,
                     onClick = { selectedSection = idx },
-                    label = { Text(label) },
-                    modifier = Modifier.weight(1f)
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = sections.size),
+                    icon = {
+                        SegmentedButtonDefaults.Icon(active = selectedSection == idx) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 )
             }
         }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myliberty.portal.ai.InstructorAiHelper
 import com.myliberty.portal.auth.GoogleSignInHelper
+import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.FirebasePortalSync
 import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
@@ -48,7 +49,7 @@ data class PortalUiState(
     val isCloudSyncing: Boolean = false,
     val activeAssignmentIndex: Int = 0,
     val selectedTab: PortalTab = PortalTab.HOME,
-    val selectedDay: String = "Mon",
+    val selectedDay: String = WitaClock.todayTimetableDay(),
     val isKioskModeActive: Boolean = false,
     val kioskExitPin: String = "2026",
     val kioskSoundEnabled: Boolean = true,

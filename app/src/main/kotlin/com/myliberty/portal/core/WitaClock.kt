@@ -1,5 +1,6 @@
 package com.myliberty.portal.core
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -23,6 +24,22 @@ object WitaClock {
 
     fun yesterdayYmd(instant: Instant = Instant.now()): String {
         return instant.atZone(WITA_ZONE).toLocalDate().minusDays(1).format(dateFormatter)
+    }
+
+    /**
+     * Returns today's Timetable tab key in Gorontalo WITA ("Mon".."Sat").
+     * On Sunday (no classes), smoothly defaults to "Mon" so upcoming Monday classes are shown.
+     */
+    fun todayTimetableDay(instant: Instant = Instant.now()): String {
+        return when (instant.atZone(WITA_ZONE).dayOfWeek) {
+            DayOfWeek.MONDAY -> "Mon"
+            DayOfWeek.TUESDAY -> "Tue"
+            DayOfWeek.WEDNESDAY -> "Wed"
+            DayOfWeek.THURSDAY -> "Thu"
+            DayOfWeek.FRIDAY -> "Fri"
+            DayOfWeek.SATURDAY -> "Sat"
+            DayOfWeek.SUNDAY -> "Mon"
+        }
     }
 
     fun nowTimeLabelWita(instant: Instant = Instant.now()): String {

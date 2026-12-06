@@ -188,6 +188,22 @@ class PortalGovernanceAuditTest {
     }
 
     @Test
+    fun witaClock_todayTimetableDayMapsMonToSatAndDefaultsSundayToMon() {
+        val originalTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jakarta"))
+            // 2026-12-02 10:00 WITA is Wednesday
+            assertEquals("Wed", WitaClock.todayTimetableDay(Instant.parse("2026-12-02T02:00:00Z")))
+            // 2026-12-05 10:00 WITA is Saturday
+            assertEquals("Sat", WitaClock.todayTimetableDay(Instant.parse("2026-12-05T02:00:00Z")))
+            // 2026-12-05 16:30Z is 2026-12-06 00:30 WITA (Sunday -> defaults to Mon)
+            assertEquals("Mon", WitaClock.todayTimetableDay(Instant.parse("2026-12-05T16:30:00Z")))
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Test
     fun parentExcuseNotes_enforcesLinkedParentAndMakerCheckerNoSelfApproval() {
         val repo = PortalRepository()
         val rina = repo.demoUsers.first { it.uid == "usr_rina" } // Linked to stu_aisyah
