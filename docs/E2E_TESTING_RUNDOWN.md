@@ -136,6 +136,26 @@ Tap **Sign In as Sandbox Student (Master)** (`student@sandbox.myliberty.local`).
 
 ---
 
+## Pre-Launch Review: Automated vs. Manual Sign-Off
+
+Use this summary to see at a glance what is **already verified automatically on your PC** and the **5 quick physical-phone checks** that still need a manual tap before launching to real staff.
+
+### Already Covered Automatically (`Run_MyLiberty_Audit.bat` + `Run_E2E_Sandbox_Test.bat`)
+- [x] **All 5 Role Flows End-to-End** (Owner, Front Office, Instructor + Leader + Parent, Operational Admin, Student) against real local Auth & Firestore Emulators.
+- [x] **All Live Firestore Security Rules** (`/branches`, `/users`, `/guardianLinks`, `/timetables`, `/kioskDevices`, `/attendanceRecords`, `/staffTimeLogs`, `/auditLogs`, `/excuseRequests`, `/announcements`).
+- [x] **Strict Governance & Anti-Tampering** (Maker-Checker no self-approval on timecards & excuses, Executive protection, Notice Board strictly Owner & branch-scoped Front Office, Append-Only Audit Log).
+- [x] **Business Logic & Calculations** (Weekly/Monthly Payroll Hours & Student Attendance Rate math, 2-minute duplicate scan guard, WITA Gorontalo timezone lock, CSV formula-injection safety, Bulk CSV Roster Import duplicate/governance checks, Offline Timetable & Notice Cache round-trip).
+- [x] **Release Safety** (Equal-branch naming guard, \$0 Spark Plan guard, `BuildConfig.DEBUG`-only demo/sandbox isolation, zero git-tracked signing keys).
+
+### Still Needs Manual Real-Phone Check (3 Minutes Before Going Live)
+- [ ] **1. Physical Camera QR Scanning:** Test rear & front camera focus on a real printed/screen QR badge in Kiosk Mode (plus landscape split-screen if using a Front Office tablet).
+- [ ] **2. Real Google Workspace Sign-In Popup:** Tap **"Continue with Google Workspace"** on a real phone with Google Play Services to confirm the Google account picker signs in cleanly.
+- [ ] **3. Live Instructor AI Helper (Gemini):** Tap **"Generate Warmup"** once on a real phone to confirm Gemini responds cleanly with Firebase App Check active *(does not write to your database)*.
+- [ ] **4. Android Share / Print Sheets (PNG Badge & CSV File):** Tap **Print Badge** and **Export Payroll Summary CSV** once to visually inspect the actual Navy & Gold lanyard badge image and open the `.csv` in Excel / Google Sheets.
+- [ ] **5. Visual Polish on Your Screen:** Confirm the official **MyLiberty app icon**, **Liberty Navy splash screen**, **Login circular seal**, and dropdown menus look crisp and comfortable to tap on your actual phone.
+
+---
+
 ## Ready for Production?
 
 Once every checkbox above passes to your satisfaction:
