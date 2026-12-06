@@ -170,4 +170,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Authored & deployed hardened `/studentApplications` rules in `firestore.rules` (via `firestore-rules-author`), added Kotlin unit tests (`PortalGovernanceAuditTest.kt`) + E2E Sandbox verification (`rules-tests/e2e.sandbox.test.mjs`), and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
 - **Unified 8-Gate Automated Audit (`scripts/run-audit.ps1` & `Run_MyLiberty_Audit.bat`):**
   - Merged the 5-Flow Automated End-to-End Sandbox Suite (`rules-tests/e2e.sandbox.test.mjs`) into `scripts/run-audit.ps1` as **Gate 8**, updated Gate 1 to verify all 9 baseline docs, updated Gate 7's label to reflect all 10 live Firestore Rules Emulator tests, and synced `README.md`, `docs/AUDIT_GUIDE.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
+- **Clean Modular Refactor (Zero Behavior Change):**
+  - Extracted Kota Gorontalo pilot demo seed data out of `PortalRepository.kt` into `data/PilotSeedData.kt` (cutting `PortalRepository.kt` by ~257 lines).
+  - Split `AdminManageScreen.kt` (1,643 → 315 lines) into focused per-tab files: `ManagePeopleSection.kt`, `ManageGuardiansSection.kt`, and `ManageTimetablesSection.kt` alongside `StudentIntakeSection.kt`; synced `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md`.
 

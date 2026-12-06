@@ -1,0 +1,293 @@
+package com.myliberty.portal.data
+
+import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.AttendanceStatus
+import com.myliberty.portal.model.AuditLogEntry
+import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.ExcuseRequest
+import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.PaymentPlan
+import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentApplication
+import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.UserRole
+
+/**
+ * Kota Gorontalo V1 pilot preview seed data (extracted from PortalRepository for cleanliness).
+ */
+internal object PilotSeedData {
+
+    fun users(): MutableList<PortalUser> = mutableListOf(
+        PortalUser(
+            uid = "usr_rina",
+            displayName = "Rina Suleman",
+            email = "rina@myliberty.sch.id",
+            badgeToken = "MLB-7K9P-2X4Q",
+            assignments = listOf(
+                RoleAssignment(UserRole.INSTRUCTOR, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE),
+                RoleAssignment(UserRole.OPERATIONAL_LEADER, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE),
+                RoleAssignment(UserRole.PARENT, Branch.KOTA_GORONTALO, Division.KIDS_DIVISION)
+            ),
+            linkedStudentIds = listOf("stu_aisyah")
+        ),
+        PortalUser(
+            uid = "usr_siti",
+            displayName = "Siti Rahmawati",
+            email = "siti.admin@myliberty.sch.id",
+            badgeToken = "MLB-5C8D-1F4P",
+            assignments = listOf(
+                RoleAssignment(UserRole.OPERATIONAL_ADMIN, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "usr_dedi",
+            displayName = "Dedi Hamzah",
+            email = "dedi.fo@myliberty.sch.id",
+            badgeToken = "MLB-4M8R-9N1C",
+            assignments = listOf(
+                RoleAssignment(UserRole.FRONT_OFFICE, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "usr_hendra",
+            displayName = "Hendra Podungge",
+            email = "owner@myliberty.sch.id",
+            badgeToken = "MLB-1A2Z-8W5E",
+            assignments = listOf(
+                RoleAssignment(UserRole.OWNER, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "usr_budi",
+            displayName = "Budianto Latif",
+            email = "budi@myliberty.sch.id",
+            badgeToken = "MLB-6T3V-5B2H",
+            assignments = listOf(
+                RoleAssignment(UserRole.JANITOR, Branch.KOTA_GORONTALO, null)
+            )
+        ),
+        PortalUser(
+            uid = "stu_nadia",
+            displayName = "Nadia Yunus",
+            email = "nadia.student@myliberty.sch.id",
+            badgeToken = "MLB-9Q4L-3D7K",
+            assignments = listOf(
+                RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE)
+            ),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        ),
+        PortalUser(
+            uid = "stu_aisyah",
+            displayName = "Aisyah Suleman",
+            email = "aisyah.kids@myliberty.sch.id",
+            badgeToken = "MLB-2P6X-4J9M",
+            assignments = listOf(
+                RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.KIDS_DIVISION)
+            ),
+            studentDivision = Division.KIDS_DIVISION,
+            ageGroup = AgeGroup.KINDERGARTEN_A,
+            academicLevel = null
+        )
+    )
+
+    fun timetables(): MutableList<TimetableEntry> = mutableListOf(
+        TimetableEntry(
+            id = "tt_1",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.KIDS_DIVISION,
+            className = "Kindergarten A — Morning Circle",
+            room = "Kids Room 1",
+            instructorName = "Ms. Siti Rahim",
+            dayOfWeek = "Mon",
+            startTime = "08:00",
+            endTime = "10:30",
+            ageGroup = AgeGroup.KINDERGARTEN_A
+        ),
+        TimetableEntry(
+            id = "tt_2",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Master (Sophomore)",
+            room = "Room 201",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Mon",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        ),
+        TimetableEntry(
+            id = "tt_3",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.TOEFL,
+            className = "TOEFL Preparation — Grand Master",
+            room = "Lab B",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Tue",
+            startTime = "16:00",
+            endTime = "17:30",
+            ageGroup = AgeGroup.GENERAL,
+            academicLevel = AcademicLevel.GRAND_MASTER
+        ),
+        TimetableEntry(
+            id = "tt_4",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Warrior (Freshman)",
+            room = "Room 104",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Wed",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR
+        ),
+        TimetableEntry(
+            id = "tt_5",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.PROFESSIONAL_SCHOOL,
+            className = "Business Communication",
+            room = "Hall 2",
+            instructorName = "Mr. Fajar Noho",
+            dayOfWeek = "Thu",
+            startTime = "18:30",
+            endTime = "20:00",
+            ageGroup = AgeGroup.GENERAL
+        ),
+        TimetableEntry(
+            id = "tt_6",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Master Speaking Club",
+            room = "Room 201",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Fri",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER
+        )
+    )
+
+    fun studentAttendance(today: String): MutableList<StudentAttendanceRecord> = mutableListOf(
+        StudentAttendanceRecord(
+            id = "att_1",
+            studentUid = "stu_nadia",
+            studentName = "Nadia Yunus",
+            branch = Branch.KOTA_GORONTALO,
+            className = "English Course — Master (Sophomore)",
+            date = today,
+            timeLabel = "13:52 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            recordedBy = "Kota Gorontalo Front Office Kiosk"
+        ),
+        StudentAttendanceRecord(
+            id = "att_2",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            className = "Kindergarten A — Morning Circle",
+            date = today,
+            timeLabel = "07:54 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.CLASSROOM,
+            recordedBy = "Kota Gorontalo Kids Kiosk"
+        )
+    )
+
+    fun staffTimeLogs(today: String, yesterday: String): MutableList<StaffTimeLog> = mutableListOf(
+        StaffTimeLog(
+            id = "usr_rina_$today",
+            staffUid = "usr_rina",
+            staffName = "Rina Suleman",
+            roleLabel = "Instructor · Operational Leader",
+            branch = Branch.KOTA_GORONTALO,
+            date = today,
+            clockInTime = "07:48 WITA",
+            clockOutTime = null,
+            kioskDeviceId = "kiosk_kota_gorontalo_fo"
+        ),
+        StaffTimeLog(
+            id = "usr_budi_$yesterday",
+            staffUid = "usr_budi",
+            staffName = "Budianto Latif",
+            roleLabel = "Janitor",
+            branch = Branch.KOTA_GORONTALO,
+            date = yesterday,
+            clockInTime = "06:30 WITA",
+            clockOutTime = null,
+            kioskDeviceId = "kiosk_kota_gorontalo_fo",
+            note = "Forgot to scan out at end of shift"
+        )
+    )
+
+    fun auditLogs(today: String): MutableList<AuditLogEntry> = mutableListOf(
+        AuditLogEntry(
+            id = "aud_1",
+            timestampLabel = "$today 07:40 WITA",
+            actorName = "Dedi Hamzah (Front Office)",
+            action = "Guardian Link Verified",
+            detail = "Linked Parent Rina Suleman -> Student Aisyah Suleman (Kindergarten A)",
+            reason = "Verified family ID at Kota Gorontalo Front Office"
+        )
+    )
+
+    fun excuseRequests(today: String): MutableList<ExcuseRequest> = mutableListOf(
+        ExcuseRequest(
+            id = "exc_sample_1",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            parentUid = "usr_rina",
+            parentName = "Rina Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            date = today,
+            reason = "Clinic visit for mild fever (Kindergarten A)",
+            status = ExcuseStatus.PENDING,
+            createdAtLabel = "$today 07:30 WITA"
+        )
+    )
+
+    fun announcements(today: String): MutableList<BranchAnnouncement> = mutableListOf(
+        BranchAnnouncement(
+            id = "ann_pilot_welcome",
+            title = "Kota Gorontalo Pilot Live",
+            body = "Please scan your MyLiberty QR badge at the Front Office Kiosk when arriving and clocking out.",
+            branchId = Branch.KOTA_GORONTALO.id,
+            pinned = true,
+            authorUid = "usr_owner",
+            authorName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 07:00 WITA"
+        )
+    )
+
+    fun studentApplications(today: String): MutableList<StudentApplication> = mutableListOf(
+        StudentApplication(
+            id = "app_sample_1",
+            studentName = "Rizky Pratama",
+            studentEmail = "rizky.pratama@example.com",
+            parentName = "Ibu Dewi Pratama",
+            parentPhone = "081244556677",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            paymentPlan = PaymentPlan.MONTHLY,
+            notes = "Walk-in inquiry at Front Desk · interested in afternoon English class",
+            status = ApplicationStatus.PENDING,
+            submittedByUid = "usr_front_office",
+            submittedByName = "Dedi Hamzah (Front Office)",
+            createdAtLabel = "$today 09:15 WITA"
+        )
+    )
+}

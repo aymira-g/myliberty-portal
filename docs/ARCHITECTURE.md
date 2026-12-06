@@ -46,12 +46,12 @@ flowchart TD
 | `export/AttendanceCsvExporter.kt`, `export/PayrollSummaryCalculator.kt` & `export/RosterCsvImporter.kt` | Calculates Weekly/Monthly Staff Payroll Hours and Student Attendance Rates on-device (\$0), builds formula-injection-safe `.csv` spreadsheets (Payroll Summary, Student Attendance, Staff Timecards, Sample Roster Template), and parses Excel/Sheets `.csv` rosters for 1-tap bulk import with duplicate & governance checks. |
 | `qr/KioskQrCameraView.kt` | Live Kiosk camera scanner (CameraX + Google ML Kit) with Front/Back camera switcher. |
 | `ai/InstructorAiHelper.kt` | Calls Gemini (`gemini-2.5-flash`) through Firebase AI Logic for class warmups & attendance recaps. |
-| `data/PortalRepository.kt` | Manages Kota Gorontalo pilot data, 2-minute duplicate scan guard, Maker-Checker checks, and Audit Log recording. |
+| `data/PortalRepository.kt` & `data/PilotSeedData.kt` | Manages Kota Gorontalo pilot data (demo seed data cleanly separated in `PilotSeedData.kt`), 2-minute duplicate scan guard, Maker-Checker checks, Student Intake, and Audit Log recording. |
 | `data/FirebasePortalSync.kt` & `data/OfflinePortalCache.kt` | Two-way live connector: handles Email/Password + Google logins, automatic session restoration on app reopen, free Firebase password reset emails, role/branch-scoped Firestore reads (`fetchLiveSnapshot`), 1-tap Kota Gorontalo cloud setup (`initializeKotaGorontaloCloud`), server-timestamped writes, plus local on-device caching of Timetables, Notice Board announcements, Kiosk PIN/sound, and Light/Dark/Auto theme preference at \$0 cost. |
 | `ui/PortalViewModel.kt` | Holds the live app state and coordinates all user actions cleanly. |
 | `ui/PortalApp.kt` | Main app shell with role-aware navigation (bottom bar on phones, side `NavigationRail` + centered content on wide tablets `>= 600dp`, `Manage` tab strictly for `Owner` and `Operational Admin`) and 1-tap Light/Dark/Auto theme switcher. |
 | `ui/theme/*` & `ui/components/LibertyComponents.kt` | Official Liberty Navy Blue & Dark White Material 3 theme with bundled **Plus Jakarta Sans** & **Inter** fonts (`res/font/`), Light/Dark/Auto mode, and shared components (`LibertyHeroBanner`, `LibertyQuickActionTile`, `LibertyEmptyStateCard`, `LibertyMetricCard`, `LibertyStatusBadge`, `LibertyDropdown`). See [`docs/UI_LAYOUT.md`](./UI_LAYOUT.md). |
-| `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen` (adaptive Portrait + Landscape Tablet Split-Screen Kiosk), `AttendanceScreen`, `AdminManageScreen`, `InstructorAiScreen`. |
+| `ui/screens/*` | All screens: `LoginScreen`, `HomeScreen`, `TimetableScreen`, `IdAndKioskScreen` (adaptive Portrait + Landscape Tablet Split-Screen Kiosk), `AttendanceScreen`, `AdminManageScreen` (modularized into `ManagePeopleSection`, `ManageGuardiansSection`, `ManageTimetablesSection`, `StudentIntakeSection`), and `InstructorAiScreen`. |
 
 ---
 
