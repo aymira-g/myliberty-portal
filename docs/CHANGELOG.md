@@ -186,4 +186,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Executive 6-Branch Performance Cockpit (`ExecutiveBranchCockpit.kt` + `ExecutiveBranchMetricsCalculator.kt`):**
   - Upgraded the **Home** screen for **Owner, Director, and Vice Director** (`user.canViewAllBranches` — **`Operational Leader` is explicitly excluded**) with a 100% on-device (\$0 Spark Plan) **5-Second Bottleneck Radar** (1-tap jump chips for Missing Clock-Outs, At-Risk Students, Pending Intake, Partial/Due Tuition, and Pending Excuses) and a side-by-side 2-column performance grid across all **6 equal Gorontalo branches**.
   - Added Kotlin unit test (`PortalGovernanceAuditTest.kt`) verifying all 6 equal branches and confirming `Operational Leader` exclusion; synced `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Google Forms → Android App Auto-Intake Bridge (`scripts/FormSync.gs` & `docs/GOOGLE_FORM_BRIDGE.md`):**
+  - Adapted the \$0 free Google Apps Script bridge (`scripts/FormSync.gs`) for `myliberty-portal-gtlo` and the Android app's `/studentApplications` schema: maps all 6 equal Gorontalo branches, all 4 divisions, parent WhatsApp numbers, and student email (with automatic safe fallback), plus a 1-click `testConnection()` verifier.
+  - Added plain-language 3-minute setup guide `docs/GOOGLE_FORM_BRIDGE.md` and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
 
