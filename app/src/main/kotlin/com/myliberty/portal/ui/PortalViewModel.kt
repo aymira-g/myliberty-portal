@@ -679,6 +679,41 @@ class PortalViewModel(
         }
     }
 
+    fun unlinkGuardian(parentUid: String, studentUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val unlinked = repository.unlinkGuardianFromStudent(
+            parentUid = parentUid,
+            studentUid = studentUid,
+            actorName = actor
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val branchId = unlinked.second.primaryBranch.id
+        _uiState.update {
+            it.copy(
+                currentUser = if (it.currentUser?.uid == parentUid) unlinked.first else it.currentUser,
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Unlinked ${unlinked.first.displayName} from ${unlinked.second.displayName}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val userRes = firebaseSync.syncUserProfile(unlinked.first)
+                val linkRes = firebaseSync.deleteGuardianLink(unlinked.first.uid, unlinked.second.uid)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
+                if (userRes.isFailure || linkRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: linkRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud remove failed (Guardian Link): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                }
+            }
+        }
+    }
+
     fun addTimetableEntry(
         branch: Branch,
         division: Division,

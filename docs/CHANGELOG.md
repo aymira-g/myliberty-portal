@@ -130,3 +130,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Kiosk Mode Real-Desk Polish (Scan Chimes + Device-Persisted Staff PIN):**
   - Added built-in Android `ToneGenerator` audio feedback (`qr/KioskFeedbackTone.kt`: crisp success chime, neutral duplicate beep, and clear error tone) with a **Sound On / Muted** toggle in `IdAndKioskScreen.kt`.
   - Persisted the custom 4-digit **Kiosk Staff Exit PIN** and sound preference locally on the device via `OfflinePortalCache.kt` so settings survive app restarts and tablet reboots; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Timetable `Sat` + Mark-All-Present, Official Seal on Lanyard Badges & Guardian Link Manager:**
+  - Added **Saturday (`Sat`)** tab and 1-tap **"Mark All Unmarked as Present"** button inside `TimetableScreen.kt` (and excluded deactivated students from active Classroom Roll Calls).
+  - Stamped the official circular **MY LIBERTY International English School** seal (with Warm Gold rim) onto the top header of every exported `720×1120 px` Printable Lanyard Badge PNG in `BadgeCardExporter.kt`.
+  - Added **Verified Parent–Child Links** list and safe **Unlink** confirmation dialog in `Manage → Guardians` (`AdminManageScreen.kt`, `PortalRepository.kt`, `PortalViewModel.kt`, `FirebasePortalSync.kt`), synced to Firestore + Append-Only Audit Log, added unit tests in `PortalGovernanceAuditTest.kt`, and synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.

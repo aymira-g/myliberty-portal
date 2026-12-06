@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -54,7 +55,7 @@ fun TimetableScreen(
         return
     }
 
-    val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri")
+    val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     val entriesForDay = state.timetable.filter { it.dayOfWeek == state.selectedDay }
 
     Column(
@@ -188,7 +189,8 @@ private fun ClassRollCallView(
     val today = WitaClock.todayYmd()
     val classStudents = remember(state.demoUsers, entry) {
         state.demoUsers.filter { u ->
-            UserRole.STUDENT in u.allRoles &&
+            u.badgeActive &&
+                UserRole.STUDENT in u.allRoles &&
                 entry.branch in u.allBranches &&
                 u.studentDivision == entry.division &&
                 (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&
@@ -252,6 +254,19 @@ private fun ClassRollCallView(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+                val unmarkedStudents = classStudents.filter { it.uid !in classRecordsByStudent }
+                if (unmarkedStudents.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            unmarkedStudents.forEach { stu ->
+                                onMarkStatus(stu.uid, AttendanceStatus.PRESENT)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Text("Mark All ${unmarkedStudents.size} Unmarked as Present")
+                    }
+                }
             }
         }
 

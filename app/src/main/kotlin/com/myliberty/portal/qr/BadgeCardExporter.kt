@@ -3,12 +3,14 @@ package com.myliberty.portal.qr
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import com.myliberty.portal.R
 import com.myliberty.portal.model.PortalUser
 import java.io.File
 import java.io.FileOutputStream
@@ -31,7 +33,7 @@ object BadgeCardExporter {
         return "myliberty_badge_${cleanName}.png"
     }
 
-    fun renderPrintableBadgeBitmap(user: PortalUser): Bitmap {
+    fun renderPrintableBadgeBitmap(user: PortalUser, sealBitmap: Bitmap? = null): Bitmap {
         val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -65,6 +67,19 @@ object BadgeCardExporter {
         val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lightBg }
         canvas.drawRoundRect(RectF(300f, 36f, 420f, 54f), 10f, 10f, slotPaint)
 
+        // Official circular MyLiberty school seal in header (with Warm Gold rim)
+        val headerTextCenterX = if (sealBitmap != null) 416f else CARD_WIDTH / 2f
+        if (sealBitmap != null) {
+            val sealRect = RectF(48f, 82f, 168f, 202f)
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = gold
+                style = Paint.Style.STROKE
+                strokeWidth = 5f
+            }
+            canvas.drawBitmap(sealBitmap, null, sealRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.drawOval(sealRect, rimPaint)
+        }
+
         // Header Text
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = gold
@@ -72,21 +87,21 @@ object BadgeCardExporter {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("MYLIBERTY SCHOOL", CARD_WIDTH / 2f, 118f, titlePaint)
+        canvas.drawText("MYLIBERTY SCHOOL", headerTextCenterX, 118f, titlePaint)
 
         val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 24f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("OFFICIAL ID BADGE", CARD_WIDTH / 2f, 156f, subHeaderPaint)
+        canvas.drawText("OFFICIAL ID BADGE", headerTextCenterX, 156f, subHeaderPaint)
 
         val branchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#D6E4F5")
             textSize = 22f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("${user.primaryBranch.displayName} Branch", CARD_WIDTH / 2f, 198f, branchPaint)
+        canvas.drawText("${user.primaryBranch.displayName} Branch", headerTextCenterX, 198f, branchPaint)
 
         // Role pill inside header
         val roleLabel = user.assignments.joinToString(" · ") { it.role.displayName }.take(38)
@@ -162,11 +177,15 @@ object BadgeCardExporter {
     fun sharePrintableBadge(context: Context, user: PortalUser): Result<File> = runCatching {
         val badgesDir = File(context.cacheDir, "badges").apply { mkdirs() }
         val outFile = File(badgesDir, buildSafeBadgeFilename(user))
-        val bitmap = renderPrintableBadgeBitmap(user)
+        val sealBitmap = runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.myliberty_seal)
+        }.getOrNull()
+        val bitmap = renderPrintableBadgeBitmap(user, sealBitmap)
         FileOutputStream(outFile).use { stream ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         }
         bitmap.recycle()
+        sealBitmap?.recycle()
 
         val uri = FileProvider.getUriForFile(
             context,

@@ -81,6 +81,7 @@ fun AdminManageScreen(
     ) -> Unit,
     onSetPersonActive: (targetUid: String, active: Boolean) -> Unit,
     onLinkGuardian: (parentUid: String, studentUid: String) -> Unit,
+    onUnlinkGuardian: (parentUid: String, studentUid: String) -> Unit,
     onAddTimetable: (
         branch: Branch,
         division: Division,
@@ -208,7 +209,8 @@ fun AdminManageScreen(
             )
             1 -> ManageGuardiansSection(
                 state = state,
-                onLinkGuardian = onLinkGuardian
+                onLinkGuardian = onLinkGuardian,
+                onUnlinkGuardian = onUnlinkGuardian
             )
             2 -> ManageTimetablesSection(
                 state = state,
@@ -1000,14 +1002,46 @@ private fun EditPersonDialog(
 @Composable
 private fun ManageGuardiansSection(
     state: PortalUiState,
-    onLinkGuardian: (String, String) -> Unit
+    onLinkGuardian: (String, String) -> Unit,
+    onUnlinkGuardian: (String, String) -> Unit
 ) {
     val parents = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.PARENT } }
     val students = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.STUDENT } }
+    val studentsByUid = remember(state.demoUsers) { state.demoUsers.associateBy { it.uid } }
 
     var selectedParent by remember(parents) { mutableStateOf(parents.firstOrNull()) }
     var selectedStudent by remember(students) { mutableStateOf(students.firstOrNull()) }
     var linkFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingUnlink by remember { mutableStateOf<Pair<PortalUser, PortalUser>?>(null) }
+
+    pendingUnlink?.let { (parent, child) ->
+        AlertDialog(
+            onDismissRequest = { pendingUnlink = null },
+            title = { Text("Remove Guardian Link?") },
+            text = {
+                Text(
+                    "Unlink ${parent.displayName} from ${child.displayName}? " +
+                        "${parent.displayName} will no longer see ${child.displayName}'s attendance or submit excuse notes for them."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUnlinkGuardian(parent.uid, child.uid)
+                        linkFeedback = "Removed link: ${parent.displayName} -/- ${child.displayName}."
+                        pendingUnlink = null
+                    }
+                ) {
+                    Text("Unlink")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnlink = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1060,6 +1094,58 @@ private fun ManageGuardiansSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Verify & Save Guardian Link")
+                }
+            }
+        }
+    }
+
+    val existingLinks = remember(state.demoUsers, studentsByUid) {
+        state.demoUsers.flatMap { parent ->
+            parent.linkedStudentIds.mapNotNull { stuUid ->
+                studentsByUid[stuUid]?.let { child -> parent to child }
+            }
+        }
+    }
+
+    HorizontalDivider()
+    Text(
+        text = "Verified Parent–Child Links (${existingLinks.size})",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold
+    )
+    if (existingLinks.isEmpty()) {
+        Text(
+            text = "No verified guardian links yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    existingLinks.forEach { (parent, child) ->
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${parent.displayName} → ${child.displayName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${child.studentDivision?.displayName ?: "Student"} · ${child.primaryBranch.displayName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { pendingUnlink = parent to child }) {
+                    Text("Unlink")
                 }
             }
         }

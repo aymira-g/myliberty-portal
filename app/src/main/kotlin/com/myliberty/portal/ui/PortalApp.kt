@@ -214,6 +214,7 @@ fun PortalApp(
                         onUpdatePerson = viewModel::updatePerson,
                         onSetPersonActive = viewModel::setPersonActiveStatus,
                         onLinkGuardian = viewModel::linkGuardian,
+                        onUnlinkGuardian = viewModel::unlinkGuardian,
                         onAddTimetable = viewModel::addTimetableEntry,
                         onUpdateTimetable = viewModel::updateTimetableEntry,
                         onDeleteTimetable = viewModel::deleteTimetableEntry,

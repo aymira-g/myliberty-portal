@@ -706,6 +706,27 @@ class PortalRepository {
         return updatedParent to student
     }
 
+    fun unlinkGuardianFromStudent(
+        parentUid: String,
+        studentUid: String,
+        actorName: String
+    ): Pair<PortalUser, PortalUser>? {
+        val parentIdx = demoUsers.indexOfFirst { it.uid == parentUid }
+        val student = demoUsers.firstOrNull { it.uid == studentUid }
+        if (parentIdx < 0 || student == null) return null
+        val oldParent = demoUsers[parentIdx]
+        if (studentUid !in oldParent.linkedStudentIds) return null
+        val updatedParent = oldParent.copy(linkedStudentIds = oldParent.linkedStudentIds - studentUid)
+        demoUsers[parentIdx] = updatedParent
+        appendAudit(
+            actorName = actorName,
+            action = "Guardian Link Removed",
+            detail = "Unlinked Parent ${updatedParent.displayName} -/- Student ${student.displayName}",
+            reason = "Removed by Owner / Operational Admin"
+        )
+        return updatedParent to student
+    }
+
     fun addTimetableEntry(
         branch: Branch,
         division: Division,

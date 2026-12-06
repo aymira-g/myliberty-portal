@@ -381,6 +381,12 @@ class FirebasePortalSync(
         db.collection("guardianLinks").document(docId).set(payload).await()
     }
 
+    suspend fun deleteGuardianLink(parentUid: String, studentUid: String): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        val docId = "${parentUid}_${studentUid}"
+        db.collection("guardianLinks").document(docId).delete().await()
+    }
+
     suspend fun syncTimetableEntry(entry: TimetableEntry): Result<Unit> = runCatching {
         if (auth.currentUser == null) return@runCatching
         val payload = hashMapOf<String, Any?>(

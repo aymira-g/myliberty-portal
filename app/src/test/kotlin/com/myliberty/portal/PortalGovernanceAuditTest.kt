@@ -578,4 +578,19 @@ class PortalGovernanceAuditTest {
         assertTrue(updated.note?.contains("Left early for doctor visit") == true)
         assertEquals("Left early for doctor visit", repo.auditLogs.first().reason)
     }
+
+    @Test
+    fun unlinkGuardianFromStudent_removesAccessAndLogsAudit() {
+        val repo = PortalRepository()
+        val auditBefore = repo.auditLogs.size
+        val result = repo.unlinkGuardianFromStudent("usr_rina", "stu_aisyah", "Kifry Hulalata (Owner)")
+        assertTrue(result != null)
+        assertFalse("stu_aisyah" in result!!.first.linkedStudentIds)
+        assertEquals(auditBefore + 1, repo.auditLogs.size)
+        assertEquals("Guardian Link Removed", repo.auditLogs.first().action)
+        // Once unlinked, parent can no longer submit excuse notes for that child
+        assertTrue(
+            repo.submitExcuseRequest(result.first, "stu_aisyah", "2026-12-06", "Sick") == null
+        )
+    }
 }
