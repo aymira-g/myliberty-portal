@@ -90,3 +90,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Shared `LibertyDropdown` Across All Form Pickers:**
   - Promoted `LibertyDropdown` into shared `ui/components/LibertyComponents.kt` and replaced remaining multi-option `FilterChip` walls in `InstructorAiScreen.kt` (Division, Age Grouping, Academic Level) and `AttendanceScreen.kt` (Parent child picker for excuse notes) with clean Material 3 dropdowns, while keeping fast 1-tap action toggles (Kiosk 2-option scan modes, camera flip, Timetable day strip, and Roll Call status buttons).
   - Synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Edit & Deactivate (Archive) People and Timetables in `Manage`:**
+  - Added full **Edit Profile** dialog (name, email, multi-roles, branch / All-6-Branches, student division/age/level) and safe **Deactivate / Reactivate** archiving (`badgeActive` toggle with confirmation dialog, blocking self-deactivation and Operational Admin executive tampering) in `AdminManageScreen.kt`, `PortalRepository.kt`, `PortalViewModel.kt`, and `FirebasePortalSync.kt` (also fixed multi-branch round-trip parsing in `parsePortalUser`).
+  - Deactivated profiles immediately fail Kiosk scans (`Revoked Badge`) and are automatically excluded from active Classroom Roll Calls while preserving all historical attendance & timecards.
+  - Added **Scheduled Classes** management list inside `Manage → Timetables` with **Edit Class** dialog and **Remove Class** confirmation synced live to Firestore (`/timetables/{id}` update & delete) + Append-Only Audit Log.
+  - Added governance & regression unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.

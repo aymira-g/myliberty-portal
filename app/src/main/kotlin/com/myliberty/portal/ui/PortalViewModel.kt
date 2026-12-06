@@ -898,4 +898,214 @@ class PortalViewModel(
             }
         }
     }
+
+    fun updatePerson(
+        targetUid: String,
+        displayName: String,
+        email: String,
+        roles: List<UserRole>,
+        branches: List<Branch>,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val updated = repository.updatePerson(
+            targetUid = targetUid,
+            displayName = displayName,
+            email = email,
+            roles = roles,
+            branches = branches,
+            studentDivision = studentDivision,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorUid = user.uid,
+            actorIsOwner = user.isOwner,
+            actorName = actor
+        )
+        if (updated == null) {
+            _uiState.update {
+                it.copy(bannerMessage = "Permission blocked: only Owner can edit executives or change executive roles.")
+            }
+            return
+        }
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                currentUser = if (it.currentUser?.uid == targetUid) updated else it.currentUser,
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving changes for ${updated.displayName} to Firebase..."
+                } else {
+                    "Updated ${updated.displayName} & logged in Audit History"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val userRes = firebaseSync.syncUserProfile(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.primaryBranch.id) } ?: Result.success(Unit)
+                if (userRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Edit Person): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved changes for ${updated.displayName} to Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun setPersonActiveStatus(targetUid: String, active: Boolean) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val updated = repository.setPersonActiveStatus(
+            targetUid = targetUid,
+            active = active,
+            actorUid = user.uid,
+            actorIsOwner = user.isOwner,
+            actorName = actor
+        )
+        if (updated == null) {
+            _uiState.update {
+                it.copy(bannerMessage = "Action blocked: you cannot deactivate your own account or an Executive profile.")
+            }
+            return
+        }
+        val latestAudit = repository.auditLogs.firstOrNull()
+        val verb = if (active) "Reactivated" else "Deactivated"
+        _uiState.update {
+            it.copy(
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving $verb status for ${updated.displayName}..."
+                } else {
+                    "$verb ${updated.displayName} & logged in Audit History"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val userRes = firebaseSync.syncUserProfile(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.primaryBranch.id) } ?: Result.success(Unit)
+                if (userRes.isFailure || auditRes.isFailure) {
+                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed ($verb): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "$verb ${updated.displayName} (Saved to Firebase!)")
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateTimetableEntry(
+        entryId: String,
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val updated = repository.updateTimetableEntry(
+            entryId = entryId,
+            branch = branch,
+            division = division,
+            className = className,
+            room = room,
+            instructorName = instructorName,
+            dayOfWeek = dayOfWeek,
+            startTime = startTime,
+            endTime = endTime,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorName = actor
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving timetable changes for '${updated.className}'..."
+                } else {
+                    "Updated '${updated.className}' (${updated.dayOfWeek} ${updated.startTime}-${updated.endTime})"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.syncTimetableEntry(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Edit Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Updated '${updated.className}' in Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteTimetableEntry(entryId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val actor = "${user.displayName} (${user.rolesSummary})"
+        val removed = repository.deleteTimetableEntry(entryId, actor) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Removing '${removed.className}' from Firebase..."
+                } else {
+                    "Removed '${removed.className}' from Timetable"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteTimetableEntry(entryId)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud delete failed (Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Removed '${removed.className}' from Firebase & Audit Log")
+                    }
+                }
+            }
+        }
+    }
 }

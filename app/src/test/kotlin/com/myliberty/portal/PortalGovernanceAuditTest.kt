@@ -4,9 +4,11 @@ import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
@@ -275,5 +277,132 @@ class PortalGovernanceAuditTest {
         assertEquals(first.first.id, second!!.first.id)
         assertEquals(AttendanceStatus.LATE, second.first.status)
         assertEquals(auditBefore + 1, repo.auditLogs.size)
+    }
+
+    @Test
+    fun editAndDeactivatePerson_enforcesAuthorityAndBlocksKioskAndRollCall() {
+        val repo = PortalRepository()
+        val auditBefore = repo.auditLogs.size
+
+        // Operational Admin must NOT be able to edit an Executive or grant an Executive role
+        val blockedEditExec = repo.updatePerson(
+            targetUid = "usr_owner",
+            displayName = "Tampered Owner",
+            email = "owner@myliberty.sch.id",
+            roles = listOf(UserRole.OWNER),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorUid = "usr_op_admin",
+            actorIsOwner = false,
+            actorName = "Op Admin"
+        )
+        assertTrue("Operational Admin cannot edit an Executive", blockedEditExec == null)
+
+        val blockedGrantExec = repo.updatePerson(
+            targetUid = "usr_rina",
+            displayName = "Rina Suleman",
+            email = "rina@myliberty.sch.id",
+            roles = listOf(UserRole.DIRECTOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorUid = "usr_op_admin",
+            actorIsOwner = false,
+            actorName = "Op Admin"
+        )
+        assertTrue("Operational Admin cannot grant Executive role", blockedGrantExec == null)
+
+        // Owner CAN edit a person's name, roles, and branches
+        val edited = repo.updatePerson(
+            targetUid = "usr_rina",
+            displayName = "Rina Suleman Updated",
+            email = "rina@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR_LEADER, UserRole.PARENT),
+            branches = Branch.entries,
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorUid = "usr_owner",
+            actorIsOwner = true,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertTrue(edited != null)
+        assertEquals("Rina Suleman Updated", edited!!.displayName)
+        assertEquals(6, edited.allBranches.size)
+
+        // Self-deactivation must be blocked
+        val selfDeactivate = repo.setPersonActiveStatus(
+            targetUid = "usr_owner",
+            active = false,
+            actorUid = "usr_owner",
+            actorIsOwner = true,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertTrue("Self-deactivation must be blocked", selfDeactivate == null)
+
+        // Deactivating a student blocks Kiosk scan AND hides them from active Roll Call
+        val deactivated = repo.setPersonActiveStatus(
+            targetUid = "stu_nadia",
+            active = false,
+            actorUid = "usr_owner",
+            actorIsOwner = true,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertTrue(deactivated != null && !deactivated.badgeActive)
+        val kioskAttempt = repo.scanBadgeAtKiosk(
+            badgeToken = deactivated!!.badgeToken,
+            kioskBranch = Branch.KOTA_GORONTALO,
+            punchMode = KioskPunchMode.CLOCK_IN,
+            scope = CheckInScope.BRANCH_ARRIVAL
+        )
+        assertFalse("Deactivated badge must be rejected at Kiosk", kioskAttempt.confirmation.success)
+        val masterClass = repo.timetableEntries.first { it.id == "tt_2" }
+        assertFalse(
+            "Deactivated student must not appear in active classroom roll call",
+            repo.getStudentsForClass(masterClass).any { it.uid == "stu_nadia" }
+        )
+
+        // Reactivating restores active status and logs Audit entries
+        val reactivated = repo.setPersonActiveStatus(
+            targetUid = "stu_nadia",
+            active = true,
+            actorUid = "usr_owner",
+            actorIsOwner = true,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertTrue(reactivated != null && reactivated.badgeActive)
+        assertEquals(auditBefore + 3, repo.auditLogs.size)
+    }
+
+    @Test
+    fun editAndDeleteTimetable_updatesAndRemovesClassWithAuditLog() {
+        val repo = PortalRepository()
+        val auditBefore = repo.auditLogs.size
+        val updated = repo.updateTimetableEntry(
+            entryId = "tt_2",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "English Course — Master Evening",
+            room = "Room 204",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Wed",
+            startTime = "16:30",
+            endTime = "18:00",
+            ageGroup = AgeGroup.SOPHOMORE,
+            academicLevel = AcademicLevel.MASTER,
+            actorName = "Kifry Hulalata (Owner)"
+        )
+        assertTrue(updated != null)
+        assertEquals("English Course — Master Evening", updated!!.className)
+        assertEquals("Wed", updated.dayOfWeek)
+        assertEquals("16:30", updated.startTime)
+
+        val removed = repo.deleteTimetableEntry("tt_2", "Kifry Hulalata (Owner)")
+        assertTrue(removed != null)
+        assertFalse(repo.timetableEntries.any { it.id == "tt_2" })
+        assertEquals(auditBefore + 2, repo.auditLogs.size)
     }
 }

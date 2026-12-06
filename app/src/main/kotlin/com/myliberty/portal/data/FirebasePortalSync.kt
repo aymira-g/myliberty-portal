@@ -362,6 +362,11 @@ class FirebasePortalSync(
         db.collection("timetables").document(entry.id).set(payload).await()
     }
 
+    suspend fun deleteTimetableEntry(entryId: String): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        db.collection("timetables").document(entryId).delete().await()
+    }
+
     suspend fun createExcuseRequest(req: ExcuseRequest): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
         val payload = hashMapOf(
@@ -398,17 +403,17 @@ class FirebasePortalSync(
         val uid = doc.id
         val roleIds = (doc.get("roles") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
         val branchIds = (doc.get("branchIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-        val primaryBranch = Branch.entries.firstOrNull { it.id == branchIds.firstOrNull() }
-            ?: Branch.KOTA_GORONTALO
+        val parsedBranches = branchIds.mapNotNull { bId -> Branch.entries.firstOrNull { it.id == bId } }
+            .ifEmpty { listOf(Branch.KOTA_GORONTALO) }
         val studentDiv = Division.entries.firstOrNull { it.id == doc.getString("studentDivision") }
         val ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") }
         val level = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
-        val assignments = roleIds.mapNotNull { roleId ->
-            UserRole.entries.firstOrNull { it.id == roleId }?.let { role ->
-                RoleAssignment(role = role, branch = primaryBranch, division = studentDiv)
+        val parsedRoles = roleIds.mapNotNull { rId -> UserRole.entries.firstOrNull { it.id == rId } }
+            .ifEmpty { listOf(UserRole.STUDENT) }
+        val assignments = parsedRoles.flatMap { role ->
+            parsedBranches.map { branch ->
+                RoleAssignment(role = role, branch = branch, division = studentDiv)
             }
-        }.ifEmpty {
-            listOf(RoleAssignment(UserRole.STUDENT, primaryBranch, studentDiv ?: Division.ENGLISH_COURSE))
         }
         val email = doc.getString("email") ?: fallbackEmail
         return PortalUser(

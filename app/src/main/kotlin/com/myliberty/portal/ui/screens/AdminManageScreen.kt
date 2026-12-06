@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -20,12 +21,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,10 +37,13 @@ import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
+import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertyStatusBadge
 
 /**
  * In-App Admin Management Screen.
@@ -57,6 +63,17 @@ fun AdminManageScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
     ) -> Unit,
+    onUpdatePerson: (
+        targetUid: String,
+        displayName: String,
+        email: String,
+        roles: List<UserRole>,
+        branches: List<Branch>,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) -> Unit,
+    onSetPersonActive: (targetUid: String, active: Boolean) -> Unit,
     onLinkGuardian: (parentUid: String, studentUid: String) -> Unit,
     onAddTimetable: (
         branch: Branch,
@@ -70,6 +87,20 @@ fun AdminManageScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?
     ) -> Unit,
+    onUpdateTimetable: (
+        entryId: String,
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) -> Unit,
+    onDeleteTimetable: (entryId: String) -> Unit,
     onRunCloudSetup: () -> Unit,
     onPromoteStudent: (studentUid: String) -> Unit,
     onReissueUserBadge: (targetUid: String) -> Unit
@@ -159,9 +190,12 @@ fun AdminManageScreen(
         when (selectedSection) {
             0 -> ManagePeopleSection(
                 state = state,
+                currentUserUid = user.uid,
                 isOwner = isOwner,
                 defaultBranch = user.primaryBranch,
                 onAddPerson = onAddPerson,
+                onUpdatePerson = onUpdatePerson,
+                onSetPersonActive = onSetPersonActive,
                 onPromoteStudent = onPromoteStudent,
                 onReissueUserBadge = onReissueUserBadge
             )
@@ -170,9 +204,12 @@ fun AdminManageScreen(
                 onLinkGuardian = onLinkGuardian
             )
             2 -> ManageTimetablesSection(
+                state = state,
                 isOwner = isOwner,
                 defaultBranch = user.primaryBranch,
-                onAddTimetable = onAddTimetable
+                onAddTimetable = onAddTimetable,
+                onUpdateTimetable = onUpdateTimetable,
+                onDeleteTimetable = onDeleteTimetable
             )
         }
     }
@@ -187,9 +224,12 @@ private data class BranchOption(
 @Composable
 private fun ManagePeopleSection(
     state: PortalUiState,
+    currentUserUid: String,
     isOwner: Boolean,
     defaultBranch: Branch,
     onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
+    onUpdatePerson: (String, String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
+    onSetPersonActive: (String, Boolean) -> Unit,
     onPromoteStudent: (String) -> Unit,
     onReissueUserBadge: (String) -> Unit
 ) {
@@ -409,6 +449,51 @@ private fun ManagePeopleSection(
 
     val context = LocalContext.current
     var badgeExportStatus by remember { mutableStateOf<String?>(null) }
+    var editingUser by remember { mutableStateOf<PortalUser?>(null) }
+    var pendingDeactivateUser by remember { mutableStateOf<PortalUser?>(null) }
+
+    editingUser?.let { target ->
+        EditPersonDialog(
+            target = target,
+            isOwner = isOwner,
+            defaultBranch = defaultBranch,
+            allowedRoles = allowedRoles,
+            onDismiss = { editingUser = null },
+            onSave = { name, email, roles, branches, div, age, lvl ->
+                onUpdatePerson(target.uid, name, email, roles, branches, div, age, lvl)
+                editingUser = null
+            }
+        )
+    }
+
+    pendingDeactivateUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeactivateUser = null },
+            title = { Text("Deactivate ${target.displayName}?") },
+            text = {
+                Text(
+                    "Their QR badge (${target.badgeToken}) will stop working at the Kiosk immediately and they will be hidden from active roll calls. " +
+                        "All past attendance and timecard history stays safely saved, and you can reactivate them anytime."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSetPersonActive(target.uid, false)
+                        pendingDeactivateUser = null
+                    }
+                ) {
+                    Text("Deactivate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeactivateUser = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     badgeExportStatus?.let { statusMsg ->
         Text(
             text = statusMsg,
@@ -423,26 +508,53 @@ private fun ManagePeopleSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+    val executiveRoleSet = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
     filteredUsers.forEach { u ->
         val branchDisplay = if (u.allBranches.size == Branch.entries.size) {
             "All 6 Gorontalo Branches"
         } else {
             u.allBranches.joinToString(", ") { it.displayName }
         }
-        val nextLevel = if (u.studentDivision?.hasAcademicLevels == true && u.academicLevel != null) {
+        val nextLevel = if (u.badgeActive && u.studentDivision?.hasAcademicLevels == true && u.academicLevel != null) {
             AcademicLevel.entries.sortedBy { it.rank }.firstOrNull { it.rank > u.academicLevel.rank }
         } else {
             null
         }
+        val canModifyTarget = isOwner || u.allRoles.none { it in executiveRoleSet }
+        val isSelf = u.uid == currentUserUid
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            colors = CardDefaults.cardColors(
+                containerColor = if (u.badgeActive) {
+                    MaterialTheme.colorScheme.surfaceContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                }
+            )
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(u.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = u.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!u.badgeActive) {
+                        LibertyStatusBadge(
+                            text = "Inactive",
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
                 Text(
                     text = u.rolesSummary,
                     style = MaterialTheme.typography.bodySmall,
@@ -490,14 +602,234 @@ private fun ManagePeopleSection(
                     }
                     OutlinedButton(
                         onClick = { onReissueUserBadge(u.uid) },
+                        enabled = u.badgeActive,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Reissue Badge")
                     }
                 }
+                if (canModifyTarget) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { editingUser = u },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Edit Profile")
+                        }
+                        if (!isSelf) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (u.badgeActive) {
+                                        pendingDeactivateUser = u
+                                    } else {
+                                        onSetPersonActive(u.uid, true)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (u.badgeActive) "Deactivate" else "Reactivate")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditPersonDialog(
+    target: PortalUser,
+    isOwner: Boolean,
+    defaultBranch: Branch,
+    allowedRoles: List<UserRole>,
+    onDismiss: () -> Unit,
+    onSave: (
+        displayName: String,
+        email: String,
+        roles: List<UserRole>,
+        branches: List<Branch>,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) -> Unit
+) {
+    var fullName by remember(target.uid) { mutableStateOf(target.displayName) }
+    var email by remember(target.uid) { mutableStateOf(target.email) }
+    var selectedRoles by remember(target.uid) { mutableStateOf(target.allRoles.toSet()) }
+    var selectedBranches by remember(target.uid) { mutableStateOf(target.allBranches) }
+    var selectedDivision by remember(target.uid) { mutableStateOf(target.studentDivision ?: Division.ENGLISH_COURSE) }
+    var selectedAgeGroup by remember(target.uid) {
+        mutableStateOf(
+            target.ageGroup ?: if (selectedDivision == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
+        )
+    }
+    var selectedLevel by remember(target.uid) { mutableStateOf(target.academicLevel ?: AcademicLevel.WARRIOR) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val allBranchRoles = setOf(
+        UserRole.OWNER,
+        UserRole.DIRECTOR,
+        UserRole.VICE_DIRECTOR,
+        UserRole.INSTRUCTOR_LEADER
+    )
+    val canAssignAllBranches = isOwner && selectedRoles.any { it in allBranchRoles }
+    val branchOptions = remember(isOwner, canAssignAllBranches, defaultBranch) {
+        val list = mutableListOf<BranchOption>()
+        if (canAssignAllBranches) {
+            list.add(BranchOption("All 6 Gorontalo Branches", Branch.entries))
+        }
+        val singleBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
+        singleBranches.forEach { b -> list.add(BranchOption(b.displayName, listOf(b))) }
+        list
+    }
+    val selectedBranchLabel = if (selectedBranches.size == Branch.entries.size && canAssignAllBranches) {
+        "All 6 Gorontalo Branches"
+    } else {
+        selectedBranches.firstOrNull()?.displayName ?: defaultBranch.displayName
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Profile") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = fullName,
+                    onValueChange = {
+                        fullName = it
+                        validationError = null
+                    },
+                    label = { Text("Full Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = {
+                        email = it
+                        validationError = null
+                    },
+                    label = { Text("Email Address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LibertyDropdown(
+                    label = "Add / Toggle Role",
+                    selectedText = selectedRoles.joinToString(", ") { it.displayName },
+                    options = allowedRoles,
+                    optionLabel = { role ->
+                        val check = if (role in selectedRoles) "✓ " else ""
+                        "$check${role.displayName}"
+                    },
+                    onSelect = { role ->
+                        val updated = if (role in selectedRoles && selectedRoles.size > 1) {
+                            selectedRoles - role
+                        } else {
+                            selectedRoles + role
+                        }
+                        selectedRoles = updated
+                        val stillAllowsAll = isOwner && updated.any { it in allBranchRoles }
+                        if (!stillAllowsAll && selectedBranches.size > 1) {
+                            selectedBranches = listOf(defaultBranch)
+                        }
+                    }
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    selectedRoles.forEach { role ->
+                        InputChip(
+                            selected = true,
+                            onClick = {
+                                if (selectedRoles.size > 1) {
+                                    selectedRoles = selectedRoles - role
+                                }
+                            },
+                            label = { Text(if (selectedRoles.size > 1) "${role.displayName} ×" else role.displayName) }
+                        )
+                    }
+                }
+
+                LibertyDropdown(
+                    label = "Branch Assignment",
+                    selectedText = selectedBranchLabel,
+                    options = branchOptions,
+                    optionLabel = { it.label },
+                    onSelect = { selectedBranches = it.branches }
+                )
+
+                if (UserRole.STUDENT in selectedRoles) {
+                    LibertyDropdown(
+                        label = "Division",
+                        selectedText = selectedDivision.displayName,
+                        options = Division.entries,
+                        optionLabel = { it.displayName },
+                        onSelect = { div ->
+                            selectedDivision = div
+                            selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
+                        }
+                    )
+                    val ageOptions = AgeGroup.entries.filter {
+                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    }
+                    LibertyDropdown(
+                        label = "Age Grouping",
+                        selectedText = selectedAgeGroup.displayName,
+                        options = ageOptions,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedAgeGroup = it }
+                    )
+                    if (selectedDivision.hasAcademicLevels) {
+                        LibertyDropdown(
+                            label = "Academic Level (Course)",
+                            selectedText = selectedLevel.displayName,
+                            options = AcademicLevel.entries,
+                            optionLabel = { it.displayName },
+                            onSelect = { selectedLevel = it }
+                        )
+                    }
+                }
+
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmedName = fullName.trim()
+                    val trimmedEmail = email.trim()
+                    when {
+                        trimmedName.isEmpty() -> validationError = "Full Name cannot be empty."
+                        !trimmedEmail.contains("@") -> validationError = "Please enter a valid Email address."
+                        else -> onSave(
+                            trimmedName,
+                            trimmedEmail,
+                            selectedRoles.toList(),
+                            selectedBranches,
+                            if (UserRole.STUDENT in selectedRoles) selectedDivision else null,
+                            if (UserRole.STUDENT in selectedRoles) selectedAgeGroup else null,
+                            if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
+                        )
+                    }
+                }
+            ) {
+                Text("Save Changes")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -571,9 +903,12 @@ private fun ManageGuardiansSection(
 
 @Composable
 private fun ManageTimetablesSection(
+    state: PortalUiState,
     isOwner: Boolean,
     defaultBranch: Branch,
-    onAddTimetable: (Branch, Division, String, String, String, String, String, String, AgeGroup?, AcademicLevel?) -> Unit
+    onAddTimetable: (Branch, Division, String, String, String, String, String, String, AgeGroup?, AcademicLevel?) -> Unit,
+    onUpdateTimetable: (String, Branch, Division, String, String, String, String, String, String, AgeGroup?, AcademicLevel?) -> Unit,
+    onDeleteTimetable: (String) -> Unit
 ) {
     val allowedBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
     var selectedBranch by remember { mutableStateOf(defaultBranch) }
@@ -587,6 +922,48 @@ private fun ManageTimetablesSection(
     var selectedAgeGroup by remember { mutableStateOf(AgeGroup.FRESHMAN) }
     var selectedLevel by remember { mutableStateOf(AcademicLevel.WARRIOR) }
     var scheduleFeedback by remember { mutableStateOf<String?>(null) }
+    var editingEntry by remember { mutableStateOf<TimetableEntry?>(null) }
+    var pendingDeleteEntry by remember { mutableStateOf<TimetableEntry?>(null) }
+
+    editingEntry?.let { entry ->
+        EditTimetableDialog(
+            entry = entry,
+            allowedBranches = allowedBranches,
+            onDismiss = { editingEntry = null },
+            onSave = { branch, div, name, rm, instr, day, start, end, age, lvl ->
+                onUpdateTimetable(entry.id, branch, div, name, rm, instr, day, start, end, age, lvl)
+                editingEntry = null
+            }
+        )
+    }
+
+    pendingDeleteEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntry = null },
+            title = { Text("Remove '${entry.className}'?") },
+            text = {
+                Text(
+                    "This removes ${entry.dayOfWeek} ${entry.startTime}–${entry.endTime} (${entry.room}) from the Timetable. " +
+                        "Past attendance records will stay safely saved."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteTimetable(entry.id)
+                        pendingDeleteEntry = null
+                    }
+                ) {
+                    Text("Remove Class")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntry = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -696,4 +1073,231 @@ private fun ManageTimetablesSection(
             }
         }
     }
+
+    val manageableTimetables = remember(state.timetable, isOwner, defaultBranch) {
+        if (isOwner) state.timetable else state.timetable.filter { it.branch == defaultBranch }
+    }
+
+    HorizontalDivider()
+    Text(
+        text = "Scheduled Classes (${manageableTimetables.size})",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold
+    )
+    if (manageableTimetables.isEmpty()) {
+        Text(
+            text = "No scheduled classes yet. Add your first class above.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    manageableTimetables.forEach { entry ->
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(entry.className, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "${entry.dayOfWeek} · ${entry.startTime}–${entry.endTime} · ${entry.room}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                val meta = buildString {
+                    append(entry.division.displayName)
+                    entry.ageGroup?.let { append(" · ${it.displayName}") }
+                    entry.academicLevel?.let { append(" · ${it.displayName}") }
+                }
+                Text(
+                    text = "$meta · Instructor: ${entry.instructorName} · ${entry.branch.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { editingEntry = entry },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Edit Class")
+                    }
+                    OutlinedButton(
+                        onClick = { pendingDeleteEntry = entry },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Remove")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditTimetableDialog(
+    entry: TimetableEntry,
+    allowedBranches: List<Branch>,
+    onDismiss: () -> Unit,
+    onSave: (
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?
+    ) -> Unit
+) {
+    var selectedBranch by remember(entry.id) { mutableStateOf(entry.branch) }
+    var selectedDivision by remember(entry.id) { mutableStateOf(entry.division) }
+    var selectedDay by remember(entry.id) { mutableStateOf(entry.dayOfWeek) }
+    var className by remember(entry.id) { mutableStateOf(entry.className) }
+    var room by remember(entry.id) { mutableStateOf(entry.room) }
+    var instructor by remember(entry.id) { mutableStateOf(entry.instructorName) }
+    var startTime by remember(entry.id) { mutableStateOf(entry.startTime) }
+    var endTime by remember(entry.id) { mutableStateOf(entry.endTime) }
+    var selectedAgeGroup by remember(entry.id) {
+        mutableStateOf(
+            entry.ageGroup ?: if (entry.division == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
+        )
+    }
+    var selectedLevel by remember(entry.id) { mutableStateOf(entry.academicLevel ?: AcademicLevel.WARRIOR) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Class Schedule") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LibertyDropdown(
+                    label = "Branch",
+                    selectedText = selectedBranch.displayName,
+                    options = allowedBranches,
+                    optionLabel = { it.displayName },
+                    onSelect = { selectedBranch = it }
+                )
+                LibertyDropdown(
+                    label = "Division",
+                    selectedText = selectedDivision.displayName,
+                    options = Division.entries,
+                    optionLabel = { it.displayName },
+                    onSelect = { div ->
+                        selectedDivision = div
+                        selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
+                    }
+                )
+                LibertyDropdown(
+                    label = "Day of Week",
+                    selectedText = selectedDay,
+                    options = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat"),
+                    optionLabel = { it },
+                    onSelect = { selectedDay = it }
+                )
+                val ageOptions = AgeGroup.entries.filter {
+                    it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                }
+                LibertyDropdown(
+                    label = "Age Grouping",
+                    selectedText = selectedAgeGroup.displayName,
+                    options = ageOptions,
+                    optionLabel = { it.displayName },
+                    onSelect = { selectedAgeGroup = it }
+                )
+                if (selectedDivision.hasAcademicLevels) {
+                    LibertyDropdown(
+                        label = "Academic Level (Course)",
+                        selectedText = selectedLevel.displayName,
+                        options = AcademicLevel.entries,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedLevel = it }
+                    )
+                }
+                OutlinedTextField(
+                    value = className,
+                    onValueChange = {
+                        className = it
+                        validationError = null
+                    },
+                    label = { Text("Class Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("Room") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = instructor,
+                    onValueChange = { instructor = it },
+                    label = { Text("Instructor") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startTime,
+                        onValueChange = { startTime = it },
+                        label = { Text("Start (HH:mm)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = endTime,
+                        onValueChange = { endTime = it },
+                        label = { Text("End (HH:mm)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (className.isBlank()) {
+                        validationError = "Class Name cannot be empty."
+                    } else {
+                        onSave(
+                            selectedBranch,
+                            selectedDivision,
+                            className.trim(),
+                            room.trim(),
+                            instructor.trim(),
+                            selectedDay,
+                            startTime.trim(),
+                            endTime.trim(),
+                            selectedAgeGroup,
+                            if (selectedDivision.hasAcademicLevels) selectedLevel else null
+                        )
+                    }
+                }
+            ) {
+                Text("Save Changes")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

@@ -18,6 +18,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.UserRole
 import java.util.UUID
 
 /**
@@ -562,6 +563,97 @@ class PortalRepository {
         return newUser
     }
 
+    /**
+     * Updates an existing person's name, email, roles, branch(es), and student info.
+     * Enforces Strict Directory Authority: Operational Admin cannot edit executives,
+     * cannot grant executive roles, and cannot modify their own roles/branches.
+     */
+    fun updatePerson(
+        targetUid: String,
+        displayName: String,
+        email: String,
+        roles: List<UserRole>,
+        branches: List<Branch>,
+        studentDivision: Division?,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        actorUid: String,
+        actorIsOwner: Boolean,
+        actorName: String
+    ): PortalUser? {
+        val idx = demoUsers.indexOfFirst { it.uid == targetUid }
+        if (idx < 0) return null
+        val old = demoUsers[idx]
+        val executiveRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
+        val cleanRoles = roles.distinct().ifEmpty { old.allRoles }
+        val targetBranches = branches.distinct().ifEmpty { old.allBranches }
+
+        if (!actorIsOwner) {
+            if (old.allRoles.any { it in executiveRoles }) return null
+            if (cleanRoles.any { it in executiveRoles }) return null
+            if (targetUid == actorUid && (cleanRoles.toSet() != old.allRoles.toSet() || targetBranches.toSet() != old.allBranches.toSet())) {
+                return null
+            }
+        }
+
+        val isStudent = UserRole.STUDENT in cleanRoles
+        val assignments = cleanRoles.flatMap { role ->
+            targetBranches.map { branch ->
+                RoleAssignment(role = role, branch = branch, division = if (isStudent) studentDivision else null)
+            }
+        }
+        val updated = old.copy(
+            displayName = displayName.trim().ifBlank { old.displayName },
+            email = email.trim().ifBlank { old.email },
+            assignments = assignments,
+            studentDivision = if (isStudent) studentDivision else null,
+            ageGroup = if (isStudent) ageGroup else null,
+            academicLevel = if (isStudent && studentDivision?.hasAcademicLevels == true) academicLevel else null
+        )
+        demoUsers[idx] = updated
+        val branchSummary = if (targetBranches.size == Branch.entries.size) {
+            "All 6 Gorontalo Branches"
+        } else {
+            targetBranches.joinToString(", ") { it.displayName }
+        }
+        appendAudit(
+            actorName = actorName,
+            action = "User Profile Updated",
+            detail = "${updated.displayName} (${cleanRoles.joinToString(", ") { it.displayName }}) · $branchSummary",
+            reason = "Edited via In-App Admin Management"
+        )
+        return updated
+    }
+
+    /**
+     * Soft-archives (deactivates) or reactivates a person by toggling `badgeActive`.
+     * Preserves all historical attendance and timecards while immediately blocking Kiosk scans when inactive.
+     * Blocks self-deactivation and blocks Operational Admin from deactivating Executives.
+     */
+    fun setPersonActiveStatus(
+        targetUid: String,
+        active: Boolean,
+        actorUid: String,
+        actorIsOwner: Boolean,
+        actorName: String
+    ): PortalUser? {
+        if (!active && targetUid == actorUid) return null
+        val idx = demoUsers.indexOfFirst { it.uid == targetUid }
+        if (idx < 0) return null
+        val old = demoUsers[idx]
+        val executiveRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
+        if (!actorIsOwner && old.allRoles.any { it in executiveRoles }) return null
+        val updated = old.copy(badgeActive = active)
+        demoUsers[idx] = updated
+        appendAudit(
+            actorName = actorName,
+            action = if (active) "User Profile Reactivated" else "User Profile Deactivated",
+            detail = "${updated.displayName} (${updated.rolesSummary}) · Badge ${updated.badgeToken}",
+            reason = if (active) "Reactivated via In-App Admin Management" else "Deactivated / archived via In-App Admin Management"
+        )
+        return updated
+    }
+
     fun linkGuardianToStudent(
         parentUid: String,
         studentUid: String,
@@ -617,6 +709,58 @@ class PortalRepository {
             reason = "Scheduled via In-App Admin Management"
         )
         return entry
+    }
+
+    fun updateTimetableEntry(
+        entryId: String,
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        actorName: String
+    ): TimetableEntry? {
+        val idx = timetableEntries.indexOfFirst { it.id == entryId }
+        if (idx < 0) return null
+        val old = timetableEntries[idx]
+        val updated = old.copy(
+            branch = branch,
+            division = division,
+            className = className.trim().ifBlank { old.className },
+            room = room.trim().ifBlank { old.room },
+            instructorName = instructorName.trim().ifBlank { old.instructorName },
+            dayOfWeek = dayOfWeek,
+            startTime = startTime.trim().ifBlank { old.startTime },
+            endTime = endTime.trim().ifBlank { old.endTime },
+            ageGroup = ageGroup,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null
+        )
+        timetableEntries[idx] = updated
+        appendAudit(
+            actorName = actorName,
+            action = "Timetable Class Updated",
+            detail = "${updated.className} (${updated.dayOfWeek} ${updated.startTime}-${updated.endTime}, ${updated.room}) · ${branch.displayName}",
+            reason = "Edited via In-App Admin Management"
+        )
+        return updated
+    }
+
+    fun deleteTimetableEntry(entryId: String, actorName: String): TimetableEntry? {
+        val idx = timetableEntries.indexOfFirst { it.id == entryId }
+        if (idx < 0) return null
+        val removed = timetableEntries.removeAt(idx)
+        appendAudit(
+            actorName = actorName,
+            action = "Timetable Class Removed",
+            detail = "${removed.className} (${removed.dayOfWeek} ${removed.startTime}-${removed.endTime}) · ${removed.branch.displayName}",
+            reason = "Removed via In-App Admin Management"
+        )
+        return removed
     }
 
     /**
@@ -700,7 +844,8 @@ class PortalRepository {
      */
     fun getStudentsForClass(entry: TimetableEntry): List<PortalUser> {
         return demoUsers.filter { u ->
-            com.myliberty.portal.model.UserRole.STUDENT in u.allRoles &&
+            u.badgeActive &&
+                com.myliberty.portal.model.UserRole.STUDENT in u.allRoles &&
                 entry.branch in u.allBranches &&
                 u.studentDivision == entry.division &&
                 (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&

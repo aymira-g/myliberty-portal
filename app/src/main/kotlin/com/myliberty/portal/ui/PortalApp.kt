@@ -200,8 +200,12 @@ fun PortalApp(
                     PortalTab.MANAGE -> AdminManageScreen(
                         state = state,
                         onAddPerson = viewModel::addPerson,
+                        onUpdatePerson = viewModel::updatePerson,
+                        onSetPersonActive = viewModel::setPersonActiveStatus,
                         onLinkGuardian = viewModel::linkGuardian,
                         onAddTimetable = viewModel::addTimetableEntry,
+                        onUpdateTimetable = viewModel::updateTimetableEntry,
+                        onDeleteTimetable = viewModel::deleteTimetableEntry,
                         onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
                         onPromoteStudent = viewModel::promoteStudentLevel,
                         onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
