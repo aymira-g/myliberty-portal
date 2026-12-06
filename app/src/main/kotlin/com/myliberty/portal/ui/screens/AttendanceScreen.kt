@@ -8,15 +8,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +37,7 @@ import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyMetricCard
@@ -42,7 +46,7 @@ import com.myliberty.portal.ui.components.LibertyMetricCard
 fun AttendanceScreen(
     state: PortalUiState,
     onCycleStudentStatus: (String, AttendanceStatus) -> Unit,
-    onResolveMissingClockOut: (String) -> Unit,
+    onResolveMissingClockOut: (logId: String, clockOutTime: String, reason: String) -> Unit,
     onSubmitExcuseNote: (studentUid: String, date: String, reason: String) -> Unit,
     onReviewExcuseNote: (requestId: String, approve: Boolean) -> Unit
 ) {
@@ -50,6 +54,18 @@ fun AttendanceScreen(
     val context = LocalContext.current
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
+    var pendingClockOutLog by remember { mutableStateOf<StaffTimeLog?>(null) }
+
+    pendingClockOutLog?.let { log ->
+        FixClockOutDialog(
+            log = log,
+            onDismiss = { pendingClockOutLog = null },
+            onConfirm = { timeInput, reason ->
+                onResolveMissingClockOut(log.id, timeInput, reason)
+                pendingClockOutLog = null
+            }
+        )
+    }
     var selectedBranchFilter by remember(user.uid) {
         mutableStateOf<Branch?>(if (user.canViewAllBranches) null else user.primaryBranch)
     }
@@ -495,8 +511,8 @@ fun AttendanceScreen(
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     } else {
-                                        Button(onClick = { onResolveMissingClockOut(log.id) }) {
-                                            Text("Fix Clock-Out (17:00 WITA)")
+                                        Button(onClick = { pendingClockOutLog = log }) {
+                                            Text("Fix Clock-Out...")
                                         }
                                     }
                                 }
@@ -602,4 +618,114 @@ fun AttendanceScreen(
             }
         }
     }
+}
+
+@Composable
+private fun FixClockOutDialog(
+    log: StaffTimeLog,
+    onDismiss: () -> Unit,
+    onConfirm: (clockOutTime: String, reason: String) -> Unit
+) {
+    var timeInput by remember(log.id) { mutableStateOf("17:00") }
+    var reason by remember(log.id) { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val previewMinutes = PayrollSummaryCalculator.parseWorkedMinutes(log.clockInTime, timeInput)
+    val presets = listOf("15:30", "17:00", "18:00", "20:00")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Fix Missing Clock-Out") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${log.staffName} · ${log.date}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Clock-In: ${log.clockInTime}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Quick presets (WITA):",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = timeInput.trim() == preset,
+                            onClick = {
+                                timeInput = preset
+                                validationError = null
+                            },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = timeInput,
+                    onValueChange = {
+                        timeInput = it
+                        validationError = null
+                    },
+                    label = { Text("Actual Clock-Out Time (24h HH:mm)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (previewMinutes > 0L) {
+                    Text(
+                        text = "Calculated Shift for Payroll: ${PayrollSummaryCalculator.formatHours(previewMinutes)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = {
+                        reason = it
+                        validationError = null
+                    },
+                    label = { Text("Reason (e.g. Forgot to scan badge at closing)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanTime = timeInput.trim()
+                    val timeRegex = Regex("""^\d{1,2}:\d{2}$""")
+                    val parts = cleanTime.split(":")
+                    val h = parts.getOrNull(0)?.toIntOrNull()
+                    val m = parts.getOrNull(1)?.toIntOrNull()
+                    when {
+                        !timeRegex.matches(cleanTime) || h == null || m == null || h !in 0..23 || m !in 0..59 ->
+                            validationError = "Please enter a valid 24-hour time like 15:30 or 19:00."
+                        reason.trim().isEmpty() ->
+                            validationError = "Please enter a short reason for the Audit Log."
+                        else -> onConfirm(cleanTime, reason.trim())
+                    }
+                }
+            ) {
+                Text("Save Clock-Out")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

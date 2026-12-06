@@ -491,28 +491,41 @@ class PortalRepository {
 
     /**
      * Maker-Checker rule: blocks self-approval so no employee can fix their own missing Clock-Out.
+     * Normalizes custom HH:mm time to "HH:mm WITA" and records the admin's reason in both the timecard & Audit Log.
      */
     fun resolveMissingClockOut(
         logId: String,
         resolvedClockOutTime: String,
         actorUid: String,
-        actorName: String
+        actorName: String,
+        reason: String = "Independent Maker-Checker timecard correction"
     ): Boolean {
         val idx = staffTimeLogs.indexOfFirst { it.id == logId }
         if (idx < 0) return false
         val old = staffTimeLogs[idx]
         if (old.staffUid == actorUid) return false
+        val normalizedTime = normalizeWitaTime(resolvedClockOutTime) ?: return false
+        val cleanReason = reason.trim().ifBlank { "Independent Maker-Checker timecard correction" }
         staffTimeLogs[idx] = old.copy(
-            clockOutTime = resolvedClockOutTime,
-            note = "Verified & corrected by $actorName"
+            clockOutTime = normalizedTime,
+            note = "Verified by $actorName: $cleanReason"
         )
         appendAudit(
             actorName = actorName,
             action = "Missing Clock-Out Resolved",
-            detail = "${old.staffName} (${old.date}): set Clock-Out to $resolvedClockOutTime",
-            reason = "Independent Maker-Checker timecard correction"
+            detail = "${old.staffName} (${old.date}): set Clock-Out to $normalizedTime",
+            reason = cleanReason
         )
         return true
+    }
+
+    private fun normalizeWitaTime(raw: String): String? {
+        val match = Regex("""^\s*(\d{1,2}):(\d{2})(?:\s*WITA)?\s*$""", RegexOption.IGNORE_CASE)
+            .matchEntire(raw) ?: return null
+        val h = match.groupValues[1].toIntOrNull() ?: return null
+        val m = match.groupValues[2].toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return "%02d:%02d WITA".format(h, m)
     }
 
     fun reissueBadge(uid: String, actorName: String): String? {

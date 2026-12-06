@@ -493,19 +493,27 @@ class PortalViewModel(
         }
     }
 
-    fun resolveMissingClockOut(logId: String) {
+    fun resolveMissingClockOut(logId: String, clockOutTime: String, reason: String) {
         val state = _uiState.value
         val currentUser = state.currentUser ?: return
-        val actor = currentUser.displayName
+        val actor = "${currentUser.displayName} (${currentUser.rolesSummary})"
+        val target = repository.staffTimeLogs.firstOrNull { it.id == logId }
+        if (target != null && target.staffUid == currentUser.uid) {
+            _uiState.update {
+                it.copy(bannerMessage = "Self-approval blocked: another authorized admin must fix your own missed Clock-Out.")
+            }
+            return
+        }
         val ok = repository.resolveMissingClockOut(
             logId = logId,
-            resolvedClockOutTime = "17:00 WITA",
+            resolvedClockOutTime = clockOutTime,
             actorUid = currentUser.uid,
-            actorName = actor
+            actorName = actor,
+            reason = reason
         )
         if (!ok) {
             _uiState.update {
-                it.copy(bannerMessage = "Self-approval blocked: another authorized admin must fix your own missed Clock-Out.")
+                it.copy(bannerMessage = "Please enter a valid 24-hour Clock-Out time (HH:mm, e.g. 16:30).")
             }
             return
         }
@@ -517,9 +525,9 @@ class PortalViewModel(
                 staffTimeLogs = repository.staffTimeLogs.toList(),
                 auditLogs = repository.auditLogs.toList(),
                 bannerMessage = if (state.isLiveFirebaseSession) {
-                    "Saving Clock-Out correction to Firebase..."
+                    "Saving Clock-Out (${updatedLog?.clockOutTime}) to Firebase..."
                 } else {
-                    "Missing Clock-Out fixed (Maker-Checker · Pilot Preview)"
+                    "Missing Clock-Out fixed (${updatedLog?.clockOutTime} · Maker-Checker)"
                 }
             )
         }
@@ -535,7 +543,7 @@ class PortalViewModel(
                     }
                 } else {
                     _uiState.update {
-                        it.copy(bannerMessage = "Saved Clock-Out fix to Firebase & Audit Log")
+                        it.copy(bannerMessage = "Saved Clock-Out (${updatedLog?.clockOutTime}) to Firebase & Audit Log")
                     }
                 }
             }

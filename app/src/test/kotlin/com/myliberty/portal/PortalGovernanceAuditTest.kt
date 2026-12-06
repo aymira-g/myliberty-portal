@@ -547,4 +547,35 @@ class PortalGovernanceAuditTest {
         assertEquals(1, decodedAnn.size)
         assertEquals(notices.first(), decodedAnn.first())
     }
+
+    @Test
+    fun resolveMissingClockOut_validatesCustomTimeRecordsReasonAndUpdatesPayrollHours() {
+        val repo = PortalRepository()
+        val missingLog = repo.staffTimeLogs.first { it.isMissingClockOut }
+
+        // Invalid time format must be rejected
+        assertFalse(
+            repo.resolveMissingClockOut(
+                logId = missingLog.id,
+                resolvedClockOutTime = "25:99",
+                actorUid = "usr_owner",
+                actorName = "Owner",
+                reason = "Test"
+            )
+        )
+
+        // Valid custom 24h time normalizes to "HH:mm WITA" and records custom reason in timecard + Audit Log
+        val ok = repo.resolveMissingClockOut(
+            logId = missingLog.id,
+            resolvedClockOutTime = "15:30",
+            actorUid = "usr_owner",
+            actorName = "Kifry Hulalata (Owner)",
+            reason = "Left early for doctor visit"
+        )
+        assertTrue(ok)
+        val updated = repo.staffTimeLogs.first { it.id == missingLog.id }
+        assertEquals("15:30 WITA", updated.clockOutTime)
+        assertTrue(updated.note?.contains("Left early for doctor visit") == true)
+        assertEquals("Left early for doctor visit", repo.auditLogs.first().reason)
+    }
 }

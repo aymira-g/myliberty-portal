@@ -124,3 +124,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Created `rules-tests/e2e.sandbox.test.mjs` and `Run_E2E_Sandbox_Test.bat` to execute all 5 flows of `docs/E2E_TESTING_RUNDOWN.md` automatically against real local Firebase Auth + Firestore Emulators and `firestore.rules` (live database 100% untouched), and synced `README.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
 - **Automated vs. Manual Pre-Launch Sign-Off Matrix (`docs/E2E_TESTING_RUNDOWN.md`):**
   - Added a clear pre-launch review table separating everything already verified automatically (`Run_MyLiberty_Audit.bat` + `Run_E2E_Sandbox_Test.bat`) from the 5 physical real-phone checks (camera QR scanning, live Google Sign-In popup, live Gemini AI response, Android Share/Print sheets, and on-device visual polish).
+- **Custom Clock-Out Time & Reason Dialog (`AttendanceScreen.kt`):**
+  - Replaced the hardcoded `17:00 WITA` missing Clock-Out fix with a **Fix Missing Clock-Out** dialog featuring quick presets (`15:30`, `17:00`, `18:00`, `20:00`), custom 24-hour `HH:mm` time entry, live Payroll shift-hours preview (`PayrollSummaryCalculator`), and a required Audit Log reason (strictly preserving Maker-Checker no self-approval).
+  - Added unit tests in `PortalGovernanceAuditTest.kt` and synced `docs/CHANGELOG.md`.
