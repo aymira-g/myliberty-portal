@@ -118,3 +118,5 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Configured Firebase Local Emulators (`auth` on `9099`, `firestore` on `8088`, Emulator UI on `http://localhost:4000`) in `firebase.json`, created `scripts/seed-local-sandbox.mjs` (seeds 5 sandbox accounts, 6 branches, Kiosk device, timetables, and starter notice 100% locally), and added 1-click `Start_Local_Sandbox.bat`.
   - Added debug-only `app/src/debug/AndroidManifest.xml` + `network_security_config.xml` (release builds remain strictly HTTPS-only), `connectToLocalEmulator` in `FirebasePortalSync.kt` (`BuildConfig.DEBUG` gated), and a **Local PC Sandbox** card with 1-tap sandbox sign-in buttons in `LoginScreen.kt`.
   - Synced `README.md` and `docs/CHANGELOG.md`.
+- **End-to-End Local Sandbox Testing Rundown (`docs/E2E_TESTING_RUNDOWN.md`):**
+  - Added a complete 15-minute plain-language checkbox walkthrough covering all 5 sandbox roles (Owner, Front Office, Instructor + Parent, Operational Admin, Student), Kiosk scanning, Roll Call, Excuse Notes, Payroll CSV Export, CSV Roster Import, Offline Cache, and permission checks — synced `README.md` and `docs/CHANGELOG.md`.
