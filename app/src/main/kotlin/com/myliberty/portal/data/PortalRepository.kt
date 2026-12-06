@@ -15,6 +15,7 @@ import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.KioskScanOutcome
+import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
@@ -22,6 +23,8 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.TuitionPayment
+import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import java.util.UUID
 
@@ -45,6 +48,7 @@ class PortalRepository {
     val excuseRequests: MutableList<ExcuseRequest> = PilotSeedData.excuseRequests(today)
     val announcements: MutableList<BranchAnnouncement> = PilotSeedData.announcements(today)
     val studentApplications: MutableList<StudentApplication> = PilotSeedData.studentApplications(today)
+    val tuitionPayments: MutableList<TuitionPayment> = PilotSeedData.tuitionPayments(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -86,6 +90,10 @@ class PortalRepository {
         if (snapshot.studentApplications.isNotEmpty()) {
             studentApplications.clear()
             studentApplications.addAll(snapshot.studentApplications)
+        }
+        if (snapshot.tuitionPayments.isNotEmpty()) {
+            tuitionPayments.clear()
+            tuitionPayments.addAll(snapshot.tuitionPayments)
         }
     }
 
@@ -846,6 +854,65 @@ class PortalRepository {
             reason = "Reopened for admissions review"
         )
         return updated
+    }
+
+    /**
+     * Records a student tuition payment and generates an official electronic receipt number.
+     * STRICTLY limited to Owner (any branch) and Front Office (assigned branch only).
+     * Operational Admin is explicitly excluded per MyLiberty policy.
+     */
+    fun recordTuitionPayment(
+        studentUid: String,
+        periodLabel: String,
+        paymentPlan: PaymentPlan,
+        method: PaymentMethod,
+        amountDueIdr: Long,
+        amountPaidIdr: Long,
+        parentPhone: String,
+        note: String,
+        actor: PortalUser
+    ): TuitionPayment? {
+        if (!actor.canManageTuition) return null
+        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        if (!actor.isOwner && student.primaryBranch !in actor.allBranches) return null
+        if (amountDueIdr < 0L || amountPaidIdr < 0L) return null
+        val cleanPeriod = periodLabel.trim().ifBlank { today.take(7) }
+        val status = when {
+            amountDueIdr > 0L && amountPaidIdr >= amountDueIdr -> TuitionStatus.PAID
+            amountPaidIdr > 0L -> TuitionStatus.PARTIAL
+            else -> TuitionStatus.DUE
+        }
+        val ymTag = today.take(7).replace("-", "")
+        val suffix = UUID.randomUUID().toString().replace("-", "").uppercase().take(4)
+        val receiptNo = "MLB-RCP-$ymTag-$suffix"
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val created = TuitionPayment(
+            id = "pay_${UUID.randomUUID().toString().take(8)}",
+            receiptNumber = receiptNo,
+            studentUid = student.uid,
+            studentName = student.displayName,
+            branch = student.primaryBranch,
+            division = student.studentDivision ?: Division.ENGLISH_COURSE,
+            periodLabel = cleanPeriod,
+            paymentPlan = paymentPlan,
+            method = method,
+            amountDueIdr = amountDueIdr,
+            amountPaidIdr = amountPaidIdr,
+            status = status,
+            parentPhone = parentPhone.trim(),
+            note = note.trim(),
+            recordedByUid = actor.uid,
+            recordedByName = actorLabel,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        tuitionPayments.add(0, created)
+        appendAudit(
+            actorName = actorLabel,
+            action = "Tuition Payment Recorded",
+            detail = "${created.studentName} ($receiptNo · ${created.method.label} · ${created.status.label})",
+            reason = "Tuition billing $cleanPeriod"
+        )
+        return created
     }
 
     /**

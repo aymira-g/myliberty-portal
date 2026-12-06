@@ -11,6 +11,7 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
@@ -18,6 +19,8 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.TuitionPayment
+import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 
 /**
@@ -288,6 +291,47 @@ internal object PilotSeedData {
             submittedByUid = "usr_front_office",
             submittedByName = "Dedi Hamzah (Front Office)",
             createdAtLabel = "$today 09:15 WITA"
+        )
+    )
+
+    fun tuitionPayments(today: String): MutableList<TuitionPayment> = mutableListOf(
+        TuitionPayment(
+            id = "pay_sample_1",
+            receiptNumber = "MLB-RCP-${today.take(7).replace("-", "")}-0001",
+            studentUid = "stu_nadia",
+            studentName = "Nadia Yunus",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            periodLabel = today.take(7),
+            paymentPlan = PaymentPlan.MONTHLY,
+            method = PaymentMethod.QRIS,
+            amountDueIdr = 350_000L,
+            amountPaidIdr = 350_000L,
+            status = TuitionStatus.PAID,
+            parentPhone = "081244550011",
+            note = "Monthly English Master tuition",
+            recordedByUid = "usr_dedi",
+            recordedByName = "Dedi Hamzah (Front Office)",
+            createdAtLabel = "$today 08:30 WITA"
+        ),
+        TuitionPayment(
+            id = "pay_sample_2",
+            receiptNumber = "MLB-RCP-${today.take(7).replace("-", "")}-0002",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.KIDS_DIVISION,
+            periodLabel = today.take(7),
+            paymentPlan = PaymentPlan.MONTHLY,
+            method = PaymentMethod.CASH,
+            amountDueIdr = 400_000L,
+            amountPaidIdr = 200_000L,
+            status = TuitionStatus.PARTIAL,
+            parentPhone = "081244550022",
+            note = "First installment at Front Desk",
+            recordedByUid = "usr_dedi",
+            recordedByName = "Dedi Hamzah (Front Office)",
+            createdAtLabel = "$today 09:05 WITA"
         )
     )
 }

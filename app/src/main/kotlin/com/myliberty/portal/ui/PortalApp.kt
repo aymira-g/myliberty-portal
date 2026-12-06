@@ -56,6 +56,7 @@ import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
+import com.myliberty.portal.ui.screens.TuitionScreen
 import com.myliberty.portal.ui.theme.AppThemeMode
 import com.myliberty.portal.ui.theme.MyLibertyPortalTheme
 
@@ -115,9 +116,14 @@ fun PortalApp(
                 viewModel.setStudentIntakeOpen(false)
             }
 
+            BackHandler(enabled = state.isTuitionOpen) {
+                viewModel.setTuitionOpen(false)
+            }
+
             BackHandler(
                 enabled = !state.isInstructorAiOpen &&
                     !state.isStudentIntakeOpen &&
+                    !state.isTuitionOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -295,6 +301,12 @@ fun PortalApp(
                                             onArchiveApplication = viewModel::archiveStudentApplication,
                                             onRestoreApplication = viewModel::restoreStudentApplication
                                         )
+                                    } else if (state.isTuitionOpen) {
+                                        TuitionScreen(
+                                            state = state,
+                                            onClose = { viewModel.setTuitionOpen(false) },
+                                            onRecordPayment = viewModel::recordTuitionPayment
+                                        )
                                     } else {
                                         when (state.selectedTab) {
                                             PortalTab.HOME -> HomeScreen(
@@ -306,6 +318,7 @@ fun PortalApp(
                                                 },
                                                 onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
                                                 onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
+                                                onOpenTuition = { viewModel.setTuitionOpen(true) },
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )

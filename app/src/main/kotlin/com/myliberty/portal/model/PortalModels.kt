@@ -92,6 +92,14 @@ enum class UserRole(
     /** Can submit new walk-in / inquiry applications. */
     val canSubmitStudentIntake: Boolean
         get() = this in setOf(OWNER, OPERATIONAL_ADMIN, FRONT_OFFICE, DIVISION_MARKETING)
+
+    /** Tuition Payments & Digital Receipts: STRICTLY Owner and Front Office (Operational Admin excluded). */
+    val canManageTuition: Boolean
+        get() = this in setOf(OWNER, FRONT_OFFICE)
+
+    /** Can view branch/province tuition dashboard (Owner, Executives, Front Office). */
+    val canViewTuitionDashboard: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, FRONT_OFFICE)
 }
 
 data class RoleAssignment(
@@ -128,6 +136,8 @@ data class PortalUser(
     val canPostAnnouncements: Boolean get() = allRoles.any { it.canPostAnnouncements }
     val canAccessStudentIntake: Boolean get() = allRoles.any { it.canAccessStudentIntake }
     val canSubmitStudentIntake: Boolean get() = allRoles.any { it.canSubmitStudentIntake }
+    val canManageTuition: Boolean get() = allRoles.any { it.canManageTuition }
+    val canViewTuitionDashboard: Boolean get() = allRoles.any { it.canViewTuitionDashboard }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -298,5 +308,37 @@ data class StudentApplication(
     val submittedByUid: String,
     val submittedByName: String,
     val reviewedByName: String? = null,
+    val createdAtLabel: String
+)
+
+enum class PaymentMethod(val label: String) {
+    CASH("Cash"),
+    BANK_TRANSFER("Bank Transfer"),
+    QRIS("QRIS")
+}
+
+enum class TuitionStatus(val label: String) {
+    PAID("Paid"),
+    PARTIAL("Partial"),
+    DUE("Due")
+}
+
+data class TuitionPayment(
+    val id: String,
+    val receiptNumber: String,
+    val studentUid: String,
+    val studentName: String,
+    val branch: Branch,
+    val division: Division,
+    val periodLabel: String,
+    val paymentPlan: PaymentPlan,
+    val method: PaymentMethod,
+    val amountDueIdr: Long,
+    val amountPaidIdr: Long,
+    val status: TuitionStatus,
+    val parentPhone: String = "",
+    val note: String = "",
+    val recordedByUid: String,
+    val recordedByName: String,
     val createdAtLabel: String
 )

@@ -22,6 +22,7 @@ import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
+import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
@@ -29,6 +30,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +60,7 @@ data class PortalUiState(
     val kioskPinError: String? = null,
     val isInstructorAiOpen: Boolean = false,
     val isStudentIntakeOpen: Boolean = false,
+    val isTuitionOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -78,6 +81,7 @@ data class PortalUiState(
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
     val studentApplications: List<StudentApplication> = emptyList(),
+    val tuitionPayments: List<TuitionPayment> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -102,7 +106,8 @@ class PortalViewModel(
             auditLogs = repository.auditLogs.toList(),
             excuseRequests = repository.excuseRequests.toList(),
             announcements = repository.announcements.toList(),
-            studentApplications = repository.studentApplications.toList()
+            studentApplications = repository.studentApplications.toList(),
+            tuitionPayments = repository.tuitionPayments.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -915,6 +920,7 @@ class PortalViewModel(
                         excuseRequests = repository.excuseRequests.toList(),
                         announcements = repository.announcements.toList(),
                         studentApplications = repository.studentApplications.toList(),
+                        tuitionPayments = repository.tuitionPayments.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1660,6 +1666,64 @@ class PortalViewModel(
                     val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud update failed (Restore): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun setTuitionOpen(open: Boolean) {
+        _uiState.update { it.copy(isTuitionOpen = open) }
+    }
+
+    fun recordTuitionPayment(
+        studentUid: String,
+        periodLabel: String,
+        paymentPlan: PaymentPlan,
+        method: PaymentMethod,
+        amountDueIdr: Long,
+        amountPaidIdr: Long,
+        parentPhone: String,
+        note: String
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageTuition) return
+        val created = repository.recordTuitionPayment(
+            studentUid = studentUid,
+            periodLabel = periodLabel,
+            paymentPlan = paymentPlan,
+            method = method,
+            amountDueIdr = amountDueIdr,
+            amountPaidIdr = amountPaidIdr,
+            parentPhone = parentPhone,
+            note = note,
+            actor = user
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                tuitionPayments = repository.tuitionPayments.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving receipt ${created.receiptNumber} to Firebase..."
+                } else {
+                    "Recorded payment ${created.receiptNumber} for ${created.studentName}"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.createTuitionPayment(created)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Tuition): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved receipt ${created.receiptNumber} to Firebase!")
                     }
                 }
             }

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
@@ -79,6 +80,7 @@ fun HomeScreen(
     onLaunchKiosk: () -> Unit,
     onOpenInstructorAi: () -> Unit,
     onOpenStudentIntake: () -> Unit,
+    onOpenTuition: () -> Unit,
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -257,6 +259,47 @@ fun HomeScreen(
                         text = "$pendingIntakeCount Pending",
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = Color.White
+                    )
+                }
+            }
+        }
+
+        // Tuition Payments & Digital Receipts Card (Owner, Executives, Front Office, Parents, Students — Operational Admin excluded!)
+        val canSeeTuitionCard = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
+        if (canSeeTuitionCard) {
+            Card(
+                onClick = onOpenTuition,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Tuition & Digital Receipts",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (user.canManageTuition) {
+                                "Record Cash / Transfer / QRIS payments & send WhatsApp receipts."
+                            } else {
+                                "View official MyLiberty electronic payment receipts."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LibertyStatusBadge(
+                        text = if (user.canManageTuition) "Manage" else "Receipts",
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
             }

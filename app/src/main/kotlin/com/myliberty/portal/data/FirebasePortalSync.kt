@@ -20,6 +20,7 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
@@ -27,6 +28,8 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
+import com.myliberty.portal.model.TuitionPayment
+import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import kotlinx.coroutines.tasks.await
 import java.util.Date
@@ -39,7 +42,8 @@ data class CloudSnapshot(
     val auditLogs: List<AuditLogEntry>,
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
-    val studentApplications: List<StudentApplication> = emptyList()
+    val studentApplications: List<StudentApplication> = emptyList(),
+    val tuitionPayments: List<TuitionPayment> = emptyList()
 )
 
 /**
@@ -233,6 +237,22 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseStudentApplication(it) }
         }.getOrDefault(emptyList())
 
+        // 9. Tuition Payments & Digital Receipts (Owner, Executives, Front Office, Student & Linked Parent only)
+        val tuitionPayments = runCatching {
+            val snap = when {
+                user.canViewAllBranches ->
+                    db.collection("tuitionPayments").limit(150).get().await()
+                user.canManageTuition ->
+                    db.collection("tuitionPayments").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
+                user.linkedStudentIds.isNotEmpty() ->
+                    db.collection("tuitionPayments").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                UserRole.STUDENT in user.allRoles ->
+                    db.collection("tuitionPayments").whereEqualTo("studentUid", uid).limit(50).get().await()
+                else -> return@runCatching emptyList()
+            }
+            snap.documents.mapNotNull { parseTuitionPayment(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -241,7 +261,8 @@ class FirebasePortalSync(
             auditLogs = auditLogs,
             excuseRequests = excuseRequests,
             announcements = announcements,
-            studentApplications = studentApplications
+            studentApplications = studentApplications,
+            tuitionPayments = tuitionPayments
         )
     }
 
@@ -530,6 +551,29 @@ class FirebasePortalSync(
         db.collection("studentApplications").document(app.id).update(updates).await()
     }
 
+    suspend fun createTuitionPayment(payment: TuitionPayment): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val payload = hashMapOf<String, Any?>(
+            "receiptNumber" to payment.receiptNumber,
+            "studentUid" to payment.studentUid,
+            "studentName" to payment.studentName,
+            "branchId" to payment.branch.id,
+            "divisionId" to payment.division.id,
+            "periodLabel" to payment.periodLabel,
+            "paymentPlan" to payment.paymentPlan.name,
+            "method" to payment.method.name,
+            "amountDueIdr" to payment.amountDueIdr,
+            "amountPaidIdr" to payment.amountPaidIdr,
+            "status" to payment.status.name,
+            "parentPhone" to payment.parentPhone,
+            "note" to payment.note,
+            "recordedByUid" to actorUid,
+            "recordedByName" to payment.recordedByName,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("tuitionPayments").document(payment.id).set(payload).await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id
@@ -695,6 +739,37 @@ class FirebasePortalSync(
             submittedByUid = doc.getString("submittedByUid").orEmpty(),
             submittedByName = doc.getString("submittedByName") ?: "Staff",
             reviewedByName = doc.getString("reviewedByName"),
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
+        )
+    }
+
+    private fun parseTuitionPayment(doc: DocumentSnapshot): TuitionPayment? {
+        val receiptNo = doc.getString("receiptNumber") ?: return null
+        val studentUid = doc.getString("studentUid") ?: return null
+        val studentName = doc.getString("studentName") ?: "Student"
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val division = Division.entries.firstOrNull { it.id == doc.getString("divisionId") } ?: Division.ENGLISH_COURSE
+        val plan = PaymentPlan.entries.firstOrNull { it.name == doc.getString("paymentPlan") } ?: PaymentPlan.MONTHLY
+        val method = PaymentMethod.entries.firstOrNull { it.name == doc.getString("method") } ?: PaymentMethod.CASH
+        val status = TuitionStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: TuitionStatus.PAID
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return TuitionPayment(
+            id = doc.id,
+            receiptNumber = receiptNo,
+            studentUid = studentUid,
+            studentName = studentName,
+            branch = branch,
+            division = division,
+            periodLabel = doc.getString("periodLabel") ?: "",
+            paymentPlan = plan,
+            method = method,
+            amountDueIdr = doc.getLong("amountDueIdr") ?: 0L,
+            amountPaidIdr = doc.getLong("amountPaidIdr") ?: 0L,
+            status = status,
+            parentPhone = doc.getString("parentPhone").orEmpty(),
+            note = doc.getString("note").orEmpty(),
+            recordedByUid = doc.getString("recordedByUid").orEmpty(),
+            recordedByName = doc.getString("recordedByName") ?: "Staff",
             createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }

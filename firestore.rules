@@ -155,6 +155,26 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //   - updatedAt: timestamp (optional/nullable, == request.time when present)
 //
+// Collection: tuitionPayments (IMMUTABLE RECEIPTS — CREATE & OWNER DELETE ONLY)
+// Document ID: paymentId
+// Fields:
+//   - receiptNumber: string (required, 1..40 chars, e.g., MLB-RCP-202612-001)
+//   - studentUid: string (required, 1..128 chars, immutable)
+//   - studentName: string (required, 1..100 chars)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
+//   - divisionId: string (required, valid Division ID)
+//   - periodLabel: string (required, 1..40 chars, e.g., 2026-12 or Term 1)
+//   - paymentPlan: string (required, MONTHLY | PER_TERM | FULL_COURSE)
+//   - method: string (required, CASH | BANK_TRANSFER | QRIS)
+//   - amountDueIdr: int (required, 0..100000000)
+//   - amountPaidIdr: int (required, 0..100000000)
+//   - status: string (required, PAID | PARTIAL | DUE)
+//   - parentPhone: string (optional/nullable, 0..32 chars)
+//   - note: string (optional/nullable, 0..300 chars)
+//   - recordedByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - recordedByName: string (optional/nullable, 1..100 chars)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -714,6 +734,77 @@ service cloud.firestore {
              );
     }
 
+    function isValidTuitionPayment(data) {
+      return data.keys().hasOnly([
+               'receiptNumber', 'studentUid', 'studentName', 'branchId',
+               'divisionId', 'periodLabel', 'paymentPlan', 'method',
+               'amountDueIdr', 'amountPaidIdr', 'status', 'parentPhone',
+               'note', 'recordedByUid', 'recordedByName', 'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'receiptNumber', 'studentUid', 'studentName', 'branchId',
+               'divisionId', 'periodLabel', 'paymentPlan', 'method',
+               'amountDueIdr', 'amountPaidIdr', 'status', 'recordedByUid',
+               'createdAt'
+             ]) &&
+             data.receiptNumber is string &&
+             data.receiptNumber.size() >= 1 &&
+             data.receiptNumber.size() <= 40 &&
+             data.studentUid is string &&
+             data.studentUid.size() >= 1 &&
+             data.studentUid.size() <= 128 &&
+             data.studentName is string &&
+             data.studentName.size() >= 1 &&
+             data.studentName.size() <= 100 &&
+             data.branchId is string &&
+             data.branchId in [
+               'kota_gorontalo', 'kab_gorontalo', 'kab_bone_bolango',
+               'kab_boalemo', 'kab_pohuwato', 'kab_gorontalo_utara'
+             ] &&
+             data.divisionId is string &&
+             data.divisionId in [
+               'english_course', 'kids_division', 'toefl', 'professional_school'
+             ] &&
+             data.periodLabel is string &&
+             data.periodLabel.size() >= 1 &&
+             data.periodLabel.size() <= 40 &&
+             data.paymentPlan is string &&
+             data.paymentPlan in ['MONTHLY', 'PER_TERM', 'FULL_COURSE'] &&
+             data.method is string &&
+             data.method in ['CASH', 'BANK_TRANSFER', 'QRIS'] &&
+             data.amountDueIdr is int &&
+             data.amountDueIdr >= 0 &&
+             data.amountDueIdr <= 100000000 &&
+             data.amountPaidIdr is int &&
+             data.amountPaidIdr >= 0 &&
+             data.amountPaidIdr <= 100000000 &&
+             data.status is string &&
+             data.status in ['PAID', 'PARTIAL', 'DUE'] &&
+             (!('parentPhone' in data) || data.parentPhone == null ||
+              (data.parentPhone is string && data.parentPhone.size() <= 32)) &&
+             (!('note' in data) || data.note == null ||
+              (data.note is string && data.note.size() <= 300)) &&
+             data.recordedByUid is string &&
+             data.recordedByUid.size() >= 1 &&
+             data.recordedByUid.size() <= 128 &&
+             (!('recordedByName' in data) || data.recordedByName == null ||
+              (data.recordedByName is string &&
+               data.recordedByName.size() >= 1 &&
+               data.recordedByName.size() <= 100)) &&
+             data.createdAt is timestamp;
+    }
+
+    function canManageTuitionPayment(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      return userExists &&
+             ('owner' in roles ||
+              ('front_office' in roles && branchId in branches));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -1059,7 +1150,34 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 12. Default Deny Catch-All
+    // 12. /tuitionPayments/{paymentId} (IMMUTABLE RECEIPTS)
+    // ===============================================================
+    match /tuitionPayments/{paymentId} {
+      // Executives have province-wide read access across all 6 equal Gorontalo branches;
+      // Front Office is scoped to their assigned branch; students and verified linked
+      // parents can read their own receipts.
+      allow read: if isExecutive() ||
+                     (isFrontOffice() && isAssignedToBranch(resource.data.branchId)) ||
+                     isOwner(resource.data.studentUid) ||
+                     isLinkedParentOf(resource.data.studentUid);
+
+      // STRICT: ONLY owner and branch-scoped front_office may create tuition receipts;
+      // operational_admin is explicitly excluded.
+      allow create: if isAuthenticated() &&
+                       isValidTuitionPayment(request.resource.data) &&
+                       request.resource.data.recordedByUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       canManageTuitionPayment(request.resource.data.branchId);
+
+      // Immutable digital receipts — create a new payment record or Owner deletes if entered in error.
+      allow update: if false;
+
+      // Only Owner may delete a receipt entered in error.
+      allow delete: if isOwnerRole();
+    }
+
+    // ===============================================================
+    // 13. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

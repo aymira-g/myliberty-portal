@@ -7,6 +7,7 @@ import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
+import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.ApplicationStatus
@@ -16,9 +17,11 @@ import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
 import org.junit.Assert.assertEquals
@@ -663,5 +666,97 @@ class PortalGovernanceAuditTest {
         assertEquals(ApplicationStatus.APPROVED, outcome!!.application.status)
         assertEquals(AcademicLevel.ELITE, outcome.enrolledStudent.academicLevel)
         assertTrue(outcome.createdParent != null && outcome.enrolledStudent.uid in outcome.createdParent!!.linkedStudentIds)
+    }
+
+    @Test
+    fun tuitionPayments_strictlyOwnerAndBranchFrontOffice_blocksOperationalAdmin() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { it.uid == "stu_nadia" }
+
+        // Operational Admin is EXPLICITLY EXCLUDED from recording tuition payments
+        assertFalse("Operational Admin must NOT have canManageTuition", opAdmin.canManageTuition)
+        assertFalse("Operational Admin must NOT see Tuition dashboard", opAdmin.canViewTuitionDashboard)
+        assertTrue(
+            repo.recordTuitionPayment(
+                studentUid = student.uid,
+                periodLabel = "January 2027",
+                paymentPlan = PaymentPlan.MONTHLY,
+                method = PaymentMethod.CASH,
+                amountDueIdr = 350_000L,
+                amountPaidIdr = 350_000L,
+                parentPhone = "081234567890",
+                note = "Blocked ops attempt",
+                actor = opAdmin
+            ) == null
+        )
+
+        // Front Office CAN record for own branch (Kota Gorontalo) -> status auto-computes PARTIAL
+        val partial = repo.recordTuitionPayment(
+            studentUid = student.uid,
+            periodLabel = "January 2027",
+            paymentPlan = PaymentPlan.MONTHLY,
+            method = PaymentMethod.QRIS,
+            amountDueIdr = 350_000L,
+            amountPaidIdr = 200_000L,
+            parentPhone = "0812-3456-7890",
+            note = "First installment",
+            actor = frontOffice
+        )
+        assertTrue(partial != null)
+        assertEquals(TuitionStatus.PARTIAL, partial!!.status)
+        assertEquals(150_000L, partial.amountDueIdr - partial.amountPaidIdr)
+
+        // Front Office is BLOCKED from recording for another Gorontalo branch
+        val otherBranchStudent = repo.addPerson(
+            displayName = "Boalemo Student",
+            email = "boalemo.student@example.com",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        assertTrue(
+            repo.recordTuitionPayment(
+                studentUid = otherBranchStudent.uid,
+                periodLabel = "January 2027",
+                paymentPlan = PaymentPlan.MONTHLY,
+                method = PaymentMethod.CASH,
+                amountDueIdr = 350_000L,
+                amountPaidIdr = 350_000L,
+                parentPhone = "",
+                note = "",
+                actor = frontOffice
+            ) == null
+        )
+
+        // Owner CAN record across any of the 6 Gorontalo branches -> status auto-computes PAID
+        val paid = repo.recordTuitionPayment(
+            studentUid = otherBranchStudent.uid,
+            periodLabel = "January 2027",
+            paymentPlan = PaymentPlan.PER_TERM,
+            method = PaymentMethod.BANK_TRANSFER,
+            amountDueIdr = 1_000_000L,
+            amountPaidIdr = 1_000_000L,
+            parentPhone = "081234567890",
+            note = "Paid in full",
+            actor = owner
+        )
+        assertTrue(paid != null && paid.status == TuitionStatus.PAID)
+
+        // Formatter verifies IDR, WhatsApp number normalization, Receipt text, and CSV
+        assertEquals("Rp 350.000", TuitionReceiptFormatter.formatIdr(350_000L))
+        assertEquals("6281234567890", TuitionReceiptFormatter.normalizeWhatsAppNumber("0812-3456-7890"))
+        val waText = TuitionReceiptFormatter.buildWhatsAppReceiptMessage(partial)
+        assertTrue(waText.contains("MY LIBERTY INTERNATIONAL ENGLISH SCHOOL"))
+        assertTrue(waText.contains("Rp 200.000"))
+        assertTrue(waText.contains("Rp 150.000"))
+        val csv = TuitionReceiptFormatter.buildTuitionPaymentsCsv(listOf(partial, paid!!))
+        assertTrue(csv.contains("\"Receipt No\""))
+        assertTrue(csv.contains("\"Nadia Yunus\""))
     }
 }

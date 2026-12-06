@@ -262,6 +262,31 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
     updateDoc(intakeRef, { status: 'APPROVED', updatedAt: serverTimestamp() }),
     'Front Office approving student application (Strict Directory Authority)',
   );
+
+  // 2E. Tuition Payments: Front Office CAN record own-branch receipt, CANNOT update it (immutable)
+  const payRef = doc(db, 'tuitionPayments', 'pay_e2e_1');
+  await setDoc(payRef, {
+    receiptNumber: 'MLB-202612-E2E1',
+    studentUid,
+    studentName: 'Sandbox Student (Master)',
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    periodLabel: 'December 2026',
+    paymentPlan: 'MONTHLY',
+    method: 'QRIS',
+    amountDueIdr: 350000,
+    amountPaidIdr: 350000,
+    status: 'PAID',
+    parentPhone: '081234567890',
+    note: 'Paid via Front Office QRIS',
+    recordedByUid: foUid,
+    recordedByName: 'Sandbox Front Office',
+    createdAt: serverTimestamp(),
+  });
+  await expectDenied(
+    updateDoc(payRef, { amountPaidIdr: 100000 }),
+    'Front Office modifying immutable tuition receipt',
+  );
 });
 
 test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + No Self-Approval', async () => {
@@ -330,6 +355,27 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
       createdAt: serverTimestamp(),
     }),
     'Operational Admin posting announcement',
+  );
+
+  // 4A-2. Operational Admin CANNOT record tuition payments (strictly Owner & Front Office)
+  await expectDenied(
+    setDoc(doc(db, 'tuitionPayments', 'pay_e2e_ops_bad'), {
+      receiptNumber: 'MLB-202612-OPS1',
+      studentUid,
+      studentName: 'Sandbox Student (Master)',
+      branchId: 'kota_gorontalo',
+      divisionId: 'english_course',
+      periodLabel: 'December 2026',
+      paymentPlan: 'MONTHLY',
+      method: 'CASH',
+      amountDueIdr: 350000,
+      amountPaidIdr: 350000,
+      status: 'PAID',
+      recordedByUid: activeAdminUid,
+      recordedByName: 'Sandbox Op Admin',
+      createdAt: serverTimestamp(),
+    }),
+    'Operational Admin recording tuition payment',
   );
 
   // 4B. Operational Admin CANNOT edit or deactivate Owner (Executive protection)
@@ -405,8 +451,9 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
   assert.equal((await getDoc(doc(db, 'announcements', 'ann_e2e_owner_all'))).exists(), true);
   assert.equal((await getDoc(doc(db, 'announcements', 'ann_e2e_fo_kota'))).exists(), true);
   assert.equal((await getDoc(doc(db, 'attendanceRecords', `cls_tt_sbx_1_${studentUid}_${TODAY_YMD}`))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'tuitionPayments', 'pay_e2e_1'))).exists(), true);
 
-  // 5B. Student CANNOT escalate own role, level, or badgeActive, and CANNOT post notices
+  // 5B. Student CANNOT escalate own role, level, or badgeActive, and CANNOT post notices or edit/delete receipts
   await expectDenied(
     updateDoc(doc(db, 'users', studentUid), { roles: ['owner'] }),
     'Student self-escalating role',
@@ -425,5 +472,9 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
       createdAt: serverTimestamp(),
     }),
     'Student posting announcement',
+  );
+  await expectDenied(
+    deleteDoc(doc(db, 'tuitionPayments', 'pay_e2e_1')),
+    'Student deleting tuition receipt',
   );
 });
