@@ -238,6 +238,30 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
     recordedByUid: foUid,
     recordedAt: serverTimestamp(),
   });
+
+  // 2D. Student Intake: Front Office CAN log a PENDING inquiry, CANNOT approve it into APPROVED
+  const intakeRef = doc(db, 'studentApplications', 'app_e2e_1');
+  await setDoc(intakeRef, {
+    studentName: 'Salsa Intake E2E',
+    studentEmail: 'salsa.e2e@example.com',
+    parentName: 'Ibu Salsa',
+    parentPhone: '081234567890',
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    ageGroup: 'freshman',
+    academicLevel: 'warrior',
+    paymentPlan: 'MONTHLY',
+    notes: 'Walk-in at Kota Gorontalo desk',
+    status: 'PENDING',
+    submittedByUid: foUid,
+    submittedByName: 'Sandbox Front Office',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await expectDenied(
+    updateDoc(intakeRef, { status: 'APPROVED', updatedAt: serverTimestamp() }),
+    'Front Office approving student application (Strict Directory Authority)',
+  );
 });
 
 test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + No Self-Approval', async () => {
@@ -333,7 +357,7 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
   });
   assert.equal((await getDoc(instrYesterdayRef)).data().clockOutTime, '15:30 WITA');
 
-  // 4D. Approve Parent Excuse Note + write Append-Only Audit Log
+  // 4D. Approve Parent Excuse Note + Approve Student Intake Application + write Append-Only Audit Log
   const excRef = doc(db, 'excuseRequests', 'exc_e2e_1');
   await updateDoc(excRef, {
     status: 'APPROVED',
@@ -342,6 +366,17 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
     reviewedAt: serverTimestamp(),
   });
   assert.equal((await getDoc(excRef)).data().status, 'APPROVED');
+
+  const intakeRef = doc(db, 'studentApplications', 'app_e2e_1');
+  await updateDoc(intakeRef, {
+    status: 'APPROVED',
+    academicLevel: 'elite',
+    paymentPlan: 'PER_TERM',
+    reviewedByUid: activeAdminUid,
+    reviewedByName: 'Sandbox Op Admin',
+    updatedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(intakeRef)).data().status, 'APPROVED');
 
   const auditRef = doc(db, 'auditLogs', 'aud_e2e_1');
   await setDoc(auditRef, {

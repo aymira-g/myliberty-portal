@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
+import com.myliberty.portal.model.PaymentPlan
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -126,6 +128,27 @@ fun AdminManageScreen(
         academicLevel: AcademicLevel?
     ) -> Unit,
     onDeleteTimetable: (entryId: String) -> Unit,
+    onSubmitApplication: (
+        studentName: String,
+        studentEmail: String,
+        parentName: String,
+        parentPhone: String,
+        branch: Branch,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        notes: String
+    ) -> Unit,
+    onApproveApplication: (
+        applicationId: String,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        paymentPlan: PaymentPlan,
+        createParentProfile: Boolean
+    ) -> Unit,
+    onArchiveApplication: (applicationId: String, reason: String) -> Unit,
+    onRestoreApplication: (applicationId: String) -> Unit,
     onRunCloudSetup: () -> Unit,
     onPromoteStudent: (studentUid: String) -> Unit,
     onReissueUserBadge: (targetUid: String) -> Unit
@@ -219,7 +242,8 @@ fun AdminManageScreen(
         val sections = listOf(
             "People" to Icons.Filled.People,
             "Guardians" to Icons.Filled.FamilyRestroom,
-            "Timetables" to Icons.Filled.CalendarMonth
+            "Timetables" to Icons.Filled.CalendarMonth,
+            "Intake" to Icons.Filled.PersonAdd
         )
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
@@ -277,6 +301,13 @@ fun AdminManageScreen(
                 onAddTimetable = onAddTimetable,
                 onUpdateTimetable = onUpdateTimetable,
                 onDeleteTimetable = onDeleteTimetable
+            )
+            3 -> StudentIntakeCockpit(
+                state = state,
+                onSubmitApplication = onSubmitApplication,
+                onApproveApplication = onApproveApplication,
+                onArchiveApplication = onArchiveApplication,
+                onRestoreApplication = onRestoreApplication
             )
         }
     }

@@ -66,3 +66,4 @@ flowchart TD
   - Deterministic daily timecard ID (`{staffUid}_{YYYY-MM-DD}`), server timestamps (`request.time`), and active `kioskDeviceId` verification against `/kioskDevices`.
   - Strictly append-only `/auditLogs` (updates and deletes always blocked) + root default-deny.
   - Branch Notice Board `/announcements`: create & delete strictly restricted to `owner` (any branch or `'all'`) and branch-scoped `front_office` (assigned branch only); updates disabled; read scoped to matching branch or `'all'`.
+  - Student Intake `/studentApplications`: create allowed for `owner` and branch-scoped `operational_admin`, `front_office`, `division_marketing`; **Approve** strictly restricted to `owner` and branch-scoped `operational_admin` (Strict Directory Authority); Archive/Restore allowed for `owner`, `operational_admin`, and `front_office`.

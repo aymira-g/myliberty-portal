@@ -11,6 +11,7 @@ import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
@@ -19,9 +20,11 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
@@ -35,7 +38,8 @@ data class CloudSnapshot(
     val staffTimeLogs: List<StaffTimeLog>,
     val auditLogs: List<AuditLogEntry>,
     val excuseRequests: List<ExcuseRequest> = emptyList(),
-    val announcements: List<BranchAnnouncement> = emptyList()
+    val announcements: List<BranchAnnouncement> = emptyList(),
+    val studentApplications: List<StudentApplication> = emptyList()
 )
 
 /**
@@ -218,6 +222,17 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseAnnouncement(it) }
         }.getOrDefault(emptyList())
 
+        // 8. Student Intake Applications (Admissions Cockpit)
+        val studentApplications = runCatching {
+            if (!user.canAccessStudentIntake) return@runCatching emptyList()
+            val snap = if (user.canViewAllBranches) {
+                db.collection("studentApplications").limit(100).get().await()
+            } else {
+                db.collection("studentApplications").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
+            }
+            snap.documents.mapNotNull { parseStudentApplication(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -225,7 +240,8 @@ class FirebasePortalSync(
             staffTimeLogs = staffTimeLogs,
             auditLogs = auditLogs,
             excuseRequests = excuseRequests,
-            announcements = announcements
+            announcements = announcements,
+            studentApplications = studentApplications
         )
     }
 
@@ -475,6 +491,45 @@ class FirebasePortalSync(
         db.collection("announcements").document(announcementId).delete().await()
     }
 
+    suspend fun createStudentApplication(app: StudentApplication): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val payload = hashMapOf<String, Any?>(
+            "studentName" to app.studentName,
+            "studentEmail" to app.studentEmail,
+            "parentName" to app.parentName,
+            "parentPhone" to app.parentPhone,
+            "branchId" to app.branch.id,
+            "divisionId" to app.division.id,
+            "ageGroup" to app.ageGroup?.id,
+            "academicLevel" to app.academicLevel?.id,
+            "paymentPlan" to app.paymentPlan.name,
+            "notes" to app.notes,
+            "status" to ApplicationStatus.PENDING.name,
+            "submittedByUid" to actorUid,
+            "submittedByName" to app.submittedByName,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("studentApplications").document(app.id).set(payload).await()
+    }
+
+    suspend fun updateStudentApplication(app: StudentApplication): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val updates = hashMapOf<String, Any?>(
+            "divisionId" to app.division.id,
+            "ageGroup" to app.ageGroup?.id,
+            "academicLevel" to app.academicLevel?.id,
+            "paymentPlan" to app.paymentPlan.name,
+            "status" to app.status.name,
+            "archiveReason" to app.archiveReason,
+            "enrolledStudentUid" to app.enrolledStudentUid,
+            "reviewedByUid" to actorUid,
+            "reviewedByName" to app.reviewedByName,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("studentApplications").document(app.id).update(updates).await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id
@@ -608,6 +663,38 @@ class FirebasePortalSync(
             pinned = doc.getBoolean("pinned") ?: false,
             authorUid = doc.getString("authorUid") ?: "",
             authorName = doc.getString("authorName") ?: "MyLiberty Staff",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
+        )
+    }
+
+    private fun parseStudentApplication(doc: DocumentSnapshot): StudentApplication? {
+        val studentName = doc.getString("studentName") ?: return null
+        val studentEmail = doc.getString("studentEmail") ?: return null
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val division = Division.entries.firstOrNull { it.id == doc.getString("divisionId") } ?: Division.ENGLISH_COURSE
+        val ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") }
+        val level = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+        val plan = PaymentPlan.entries.firstOrNull { it.name == doc.getString("paymentPlan") } ?: PaymentPlan.MONTHLY
+        val status = ApplicationStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ApplicationStatus.PENDING
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return StudentApplication(
+            id = doc.id,
+            studentName = studentName,
+            studentEmail = studentEmail,
+            parentName = doc.getString("parentName").orEmpty(),
+            parentPhone = doc.getString("parentPhone").orEmpty(),
+            branch = branch,
+            division = division,
+            ageGroup = ageGroup,
+            academicLevel = level,
+            paymentPlan = plan,
+            notes = doc.getString("notes").orEmpty(),
+            status = status,
+            archiveReason = doc.getString("archiveReason"),
+            enrolledStudentUid = doc.getString("enrolledStudentUid"),
+            submittedByUid = doc.getString("submittedByUid").orEmpty(),
+            submittedByName = doc.getString("submittedByName") ?: "Staff",
+            reviewedByName = doc.getString("reviewedByName"),
             createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }

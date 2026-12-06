@@ -54,6 +54,7 @@ import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
+import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
 import com.myliberty.portal.ui.theme.AppThemeMode
 import com.myliberty.portal.ui.theme.MyLibertyPortalTheme
@@ -110,8 +111,13 @@ fun PortalApp(
                 viewModel.setInstructorAiOpen(false)
             }
 
+            BackHandler(enabled = state.isStudentIntakeOpen) {
+                viewModel.setStudentIntakeOpen(false)
+            }
+
             BackHandler(
                 enabled = !state.isInstructorAiOpen &&
+                    !state.isStudentIntakeOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -280,6 +286,15 @@ fun PortalApp(
                                             onSummarizeAttendance = viewModel::summarizeAttendanceWithAi,
                                             onAskQuestion = viewModel::askInstructorAiQuestion
                                         )
+                                    } else if (state.isStudentIntakeOpen) {
+                                        StudentIntakeScreen(
+                                            state = state,
+                                            onClose = { viewModel.setStudentIntakeOpen(false) },
+                                            onSubmitApplication = viewModel::submitStudentApplication,
+                                            onApproveApplication = viewModel::approveStudentApplication,
+                                            onArchiveApplication = viewModel::archiveStudentApplication,
+                                            onRestoreApplication = viewModel::restoreStudentApplication
+                                        )
                                     } else {
                                         when (state.selectedTab) {
                                             PortalTab.HOME -> HomeScreen(
@@ -290,6 +305,7 @@ fun PortalApp(
                                                     viewModel.setKioskMode(true)
                                                 },
                                                 onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
+                                                onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )
@@ -328,6 +344,10 @@ fun PortalApp(
                                                 onAddTimetable = viewModel::addTimetableEntry,
                                                 onUpdateTimetable = viewModel::updateTimetableEntry,
                                                 onDeleteTimetable = viewModel::deleteTimetableEntry,
+                                                onSubmitApplication = viewModel::submitStudentApplication,
+                                                onApproveApplication = viewModel::approveStudentApplication,
+                                                onArchiveApplication = viewModel::archiveStudentApplication,
+                                                onRestoreApplication = viewModel::restoreStudentApplication,
                                                 onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
                                                 onPromoteStudent = viewModel::promoteStudentLevel,
                                                 onReissueUserBadge = viewModel::reissueUserBadgeByAdmin

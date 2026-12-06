@@ -22,9 +22,11 @@ import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
+import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
@@ -55,6 +57,7 @@ data class PortalUiState(
     val kioskSoundEnabled: Boolean = true,
     val kioskPinError: String? = null,
     val isInstructorAiOpen: Boolean = false,
+    val isStudentIntakeOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -74,6 +77,7 @@ data class PortalUiState(
     val auditLogs: List<AuditLogEntry> = emptyList(),
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
+    val studentApplications: List<StudentApplication> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -97,7 +101,8 @@ class PortalViewModel(
             staffTimeLogs = repository.staffTimeLogs.toList(),
             auditLogs = repository.auditLogs.toList(),
             excuseRequests = repository.excuseRequests.toList(),
-            announcements = repository.announcements.toList()
+            announcements = repository.announcements.toList(),
+            studentApplications = repository.studentApplications.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -909,6 +914,7 @@ class PortalViewModel(
                         auditLogs = repository.auditLogs.toList(),
                         excuseRequests = repository.excuseRequests.toList(),
                         announcements = repository.announcements.toList(),
+                        studentApplications = repository.studentApplications.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1486,6 +1492,175 @@ class PortalViewModel(
                             "Imported $savedCount people ($failedCount failed: ${firstError ?: "rejected by Firebase"})"
                         }
                     )
+                }
+            }
+        }
+    }
+
+    fun setStudentIntakeOpen(open: Boolean) {
+        _uiState.update { it.copy(isStudentIntakeOpen = open) }
+    }
+
+    fun submitStudentApplication(
+        studentName: String,
+        studentEmail: String,
+        parentName: String,
+        parentPhone: String,
+        branch: Branch,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        notes: String
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canSubmitStudentIntake) return
+        val created = repository.submitStudentApplication(
+            studentName = studentName,
+            studentEmail = studentEmail,
+            parentName = parentName,
+            parentPhone = parentPhone,
+            branch = branch,
+            division = division,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            notes = notes,
+            author = user
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                studentApplications = repository.studentApplications.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving inquiry for ${created.studentName} to Firebase..."
+                } else {
+                    "Logged inquiry for ${created.studentName} (${created.branch.displayName})"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.createStudentApplication(created)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Intake): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved inquiry for ${created.studentName} to Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun approveStudentApplication(
+        applicationId: String,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        paymentPlan: PaymentPlan,
+        createParentProfile: Boolean
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageDirectory) return
+        val outcome = repository.approveStudentApplication(
+            applicationId = applicationId,
+            division = division,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            paymentPlan = paymentPlan,
+            createParentProfile = createParentProfile,
+            actor = user
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                studentApplications = repository.studentApplications.toList(),
+                demoUsers = repository.demoUsers.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Enrolling ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})..."
+                } else {
+                    "Enrolled ${outcome.enrolledStudent.displayName} · Badge: ${outcome.enrolledStudent.badgeToken}"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val stuRes = firebaseSync.syncUserProfile(outcome.enrolledStudent)
+                val parentRes = outcome.createdParent?.let { parent ->
+                    firebaseSync.syncUserProfile(parent).also {
+                        firebaseSync.syncGuardianLink(parent.uid, outcome.enrolledStudent.uid, outcome.application.branch.id)
+                    }
+                } ?: Result.success(Unit)
+                val appRes = firebaseSync.updateStudentApplication(outcome.application)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, outcome.application.branch.id) } ?: Result.success(Unit)
+                if (stuRes.isFailure || parentRes.isFailure || appRes.isFailure || auditRes.isFailure) {
+                    val err = stuRes.exceptionOrNull() ?: parentRes.exceptionOrNull() ?: appRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Enroll): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken}) in Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun archiveStudentApplication(applicationId: String, reason: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val archived = repository.archiveStudentApplication(applicationId, reason, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                studentApplications = repository.studentApplications.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Archived inquiry for ${archived.studentName}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.updateStudentApplication(archived)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, archived.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud update failed (Archive): ${err?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun restoreStudentApplication(applicationId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val restored = repository.restoreStudentApplication(applicationId, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                studentApplications = repository.studentApplications.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Restored ${restored.studentName} to Pending review"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.updateStudentApplication(restored)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, restored.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud update failed (Restore): ${err?.localizedMessage ?: "rejected"}")
+                    }
                 }
             }
         }

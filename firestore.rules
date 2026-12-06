@@ -132,6 +132,29 @@ rules_version = '2';
 //   - authorName: string (required, 1..100 chars)
 //   - createdAt: timestamp (required, == request.time on create)
 //
+// Collection: studentApplications
+// Document ID: applicationId
+// Fields:
+//   - studentName: string (required, 1..100 chars)
+//   - studentEmail: string (required, valid email, <= 254 chars)
+//   - parentName: string (optional/nullable, 0..100 chars)
+//   - parentPhone: string (optional/nullable, 0..32 chars)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches)
+//   - divisionId: string (required, valid Division ID)
+//   - ageGroup: string (optional/nullable, valid AgeGroup ID)
+//   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//   - paymentPlan: string (optional/nullable, MONTHLY | PER_TERM | FULL_COURSE)
+//   - notes: string (optional/nullable, 0..500 chars)
+//   - status: string (required, PENDING on create; PENDING | APPROVED | ARCHIVED)
+//   - archiveReason: string (optional/nullable, 0..300 chars)
+//   - enrolledStudentUid: string (optional/nullable, 1..128 chars)
+//   - submittedByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - submittedByName: string (optional/nullable, 1..100 chars)
+//   - reviewedByUid: string (optional/nullable, 1..128 chars)
+//   - reviewedByName: string (optional/nullable, 1..100 chars)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (optional/nullable, == request.time when present)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -587,6 +610,110 @@ service cloud.firestore {
              data.createdAt == request.time;
     }
 
+    function isValidStudentApplication(data) {
+      return data.keys().hasOnly([
+               'studentName', 'studentEmail', 'parentName', 'parentPhone',
+               'branchId', 'divisionId', 'ageGroup', 'academicLevel',
+               'paymentPlan', 'notes', 'status', 'archiveReason',
+               'enrolledStudentUid', 'submittedByUid', 'submittedByName',
+               'reviewedByUid', 'reviewedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'studentName', 'studentEmail', 'branchId', 'divisionId',
+               'status', 'submittedByUid', 'createdAt'
+             ]) &&
+             data.studentName is string &&
+             data.studentName.size() >= 1 &&
+             data.studentName.size() <= 100 &&
+             data.studentEmail is string &&
+             data.studentEmail.size() >= 3 &&
+             data.studentEmail.size() <= 254 &&
+             data.studentEmail.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$') &&
+             (!('parentName' in data) || data.parentName == null ||
+              (data.parentName is string && data.parentName.size() <= 100)) &&
+             (!('parentPhone' in data) || data.parentPhone == null ||
+              (data.parentPhone is string && data.parentPhone.size() <= 32)) &&
+             data.branchId is string &&
+             data.branchId in [
+               'kota_gorontalo', 'kab_gorontalo', 'kab_bone_bolango',
+               'kab_boalemo', 'kab_pohuwato', 'kab_gorontalo_utara'
+             ] &&
+             data.divisionId is string &&
+             data.divisionId in [
+               'english_course', 'kids_division', 'toefl', 'professional_school'
+             ] &&
+             (!('ageGroup' in data) || data.ageGroup == null ||
+              (data.ageGroup is string &&
+               data.ageGroup in [
+                 'freshman', 'sophomore', 'general',
+                 'playgroup', 'kindergarten_a', 'kindergarten_b', 'kids_course'
+               ])) &&
+             (!('academicLevel' in data) || data.academicLevel == null ||
+              (data.academicLevel is string &&
+               data.academicLevel in ['warrior', 'elite', 'master', 'grand_master', 'epic'])) &&
+             (!('paymentPlan' in data) || data.paymentPlan == null ||
+              (data.paymentPlan is string &&
+               data.paymentPlan in ['MONTHLY', 'PER_TERM', 'FULL_COURSE'])) &&
+             (!('notes' in data) || data.notes == null ||
+              (data.notes is string && data.notes.size() <= 500)) &&
+             data.status is string &&
+             data.status in ['PENDING', 'APPROVED', 'ARCHIVED'] &&
+             (!('archiveReason' in data) || data.archiveReason == null ||
+              (data.archiveReason is string && data.archiveReason.size() <= 300)) &&
+             (!('enrolledStudentUid' in data) || data.enrolledStudentUid == null ||
+              (data.enrolledStudentUid is string &&
+               data.enrolledStudentUid.size() >= 1 &&
+               data.enrolledStudentUid.size() <= 128)) &&
+             data.submittedByUid is string &&
+             data.submittedByUid.size() >= 1 &&
+             data.submittedByUid.size() <= 128 &&
+             (!('submittedByName' in data) || data.submittedByName == null ||
+              (data.submittedByName is string &&
+               data.submittedByName.size() >= 1 &&
+               data.submittedByName.size() <= 100)) &&
+             (!('reviewedByUid' in data) || data.reviewedByUid == null ||
+              (data.reviewedByUid is string &&
+               data.reviewedByUid.size() >= 1 &&
+               data.reviewedByUid.size() <= 128)) &&
+             (!('reviewedByName' in data) || data.reviewedByName == null ||
+              (data.reviewedByName is string &&
+               data.reviewedByName.size() >= 1 &&
+               data.reviewedByName.size() <= 100)) &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function canCreateStudentApplication(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner']) ||
+              (roles.hasAny(['operational_admin', 'front_office', 'division_marketing']) &&
+               branchId in branches));
+    }
+
+    function canUpdateStudentApplication(existing, incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let sameBranches = existing.branchId in branches && incoming.branchId in branches;
+      return userExists &&
+             (
+               roles.hasAny(['owner']) ||
+               (incoming.status == 'APPROVED' &&
+                roles.hasAny(['operational_admin']) &&
+                sameBranches) ||
+               (incoming.status in ['PENDING', 'ARCHIVED'] &&
+                roles.hasAny(['operational_admin', 'front_office']) &&
+                sameBranches)
+             );
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -894,7 +1021,45 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 11. Default Deny Catch-All
+    // 11. /studentApplications/{applicationId}
+    // ===============================================================
+    match /studentApplications/{applicationId} {
+      // Executives have province-wide read access across all 6 equal Gorontalo branches;
+      // authorized branch admissions & leadership staff are scoped to their assigned branch.
+      allow read: if isExecutive() ||
+                     (hasAnyRole([
+                        'operational_admin', 'front_office', 'division_marketing',
+                        'division_manager', 'operational_leader'
+                      ]) &&
+                      isAssignedToBranch(resource.data.branchId));
+
+      // Owner or branch-scoped operational_admin, front_office, or division_marketing
+      // may submit new PENDING student intake applications.
+      allow create: if isValidStudentApplication(request.resource.data) &&
+                       request.resource.data.status == 'PENDING' &&
+                       request.resource.data.submittedByUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       (!('updatedAt' in request.resource.data) ||
+                        request.resource.data.updatedAt == null ||
+                        request.resource.data.updatedAt == request.time) &&
+                       canCreateStudentApplication(request.resource.data.branchId);
+
+      // Approving an application requires directory manager authority (owner or branch-scoped
+      // operational_admin). Updating PENDING or ARCHIVED applications is allowed for owner or
+      // branch-scoped operational_admin / front_office.
+      allow update: if isValidStudentApplication(request.resource.data) &&
+                       request.resource.data.submittedByUid == resource.data.submittedByUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       (!('updatedAt' in request.resource.data) ||
+                        request.resource.data.updatedAt == null ||
+                        request.resource.data.updatedAt == request.time) &&
+                       canUpdateStudentApplication(resource.data, request.resource.data);
+
+      allow delete: if isOwnerRole();
+    }
+
+    // ===============================================================
+    // 12. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

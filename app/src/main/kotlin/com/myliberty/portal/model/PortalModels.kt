@@ -84,6 +84,14 @@ enum class UserRole(
     /** Branch Announcements / Notice Board: strictly Owner and Front Office. */
     val canPostAnnouncements: Boolean
         get() = this in setOf(OWNER, FRONT_OFFICE)
+
+    /** Student Intake / Admissions: capture inquiries & view pipeline. */
+    val canAccessStudentIntake: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, FRONT_OFFICE, DIVISION_MARKETING)
+
+    /** Can submit new walk-in / inquiry applications. */
+    val canSubmitStudentIntake: Boolean
+        get() = this in setOf(OWNER, OPERATIONAL_ADMIN, FRONT_OFFICE, DIVISION_MARKETING)
 }
 
 data class RoleAssignment(
@@ -118,6 +126,8 @@ data class PortalUser(
     val canManageDirectory: Boolean get() = allRoles.any { it.canManageDirectory }
     val canUseInstructorAi: Boolean get() = allRoles.any { it.canUseInstructorAi }
     val canPostAnnouncements: Boolean get() = allRoles.any { it.canPostAnnouncements }
+    val canAccessStudentIntake: Boolean get() = allRoles.any { it.canAccessStudentIntake }
+    val canSubmitStudentIntake: Boolean get() = allRoles.any { it.canSubmitStudentIntake }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -257,3 +267,36 @@ data class BranchAnnouncement(
             Branch.entries.firstOrNull { it.id == branchId }?.displayName ?: branchId
         }
 }
+
+enum class ApplicationStatus(val label: String) {
+    PENDING("Pending"),
+    APPROVED("Approved"),
+    ARCHIVED("Archived")
+}
+
+enum class PaymentPlan(val label: String) {
+    MONTHLY("Monthly"),
+    PER_TERM("Per Term"),
+    FULL_COURSE("Full Course")
+}
+
+data class StudentApplication(
+    val id: String,
+    val studentName: String,
+    val studentEmail: String,
+    val parentName: String = "",
+    val parentPhone: String = "",
+    val branch: Branch,
+    val division: Division,
+    val ageGroup: AgeGroup? = null,
+    val academicLevel: AcademicLevel? = null,
+    val paymentPlan: PaymentPlan = PaymentPlan.MONTHLY,
+    val notes: String = "",
+    val status: ApplicationStatus = ApplicationStatus.PENDING,
+    val archiveReason: String? = null,
+    val enrolledStudentUid: String? = null,
+    val submittedByUid: String,
+    val submittedByName: String,
+    val reviewedByName: String? = null,
+    val createdAtLabel: String
+)

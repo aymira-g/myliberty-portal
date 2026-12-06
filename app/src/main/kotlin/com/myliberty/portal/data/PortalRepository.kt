@@ -3,6 +3,7 @@ package com.myliberty.portal.data
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
@@ -14,9 +15,11 @@ import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.KioskScanOutcome
+import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
@@ -280,6 +283,26 @@ class PortalRepository {
         )
     )
 
+    val studentApplications: MutableList<StudentApplication> = mutableListOf(
+        StudentApplication(
+            id = "app_sample_1",
+            studentName = "Rizky Pratama",
+            studentEmail = "rizky.pratama@example.com",
+            parentName = "Ibu Dewi Pratama",
+            parentPhone = "081244556677",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            paymentPlan = PaymentPlan.MONTHLY,
+            notes = "Walk-in inquiry at Front Desk · interested in afternoon English class",
+            status = ApplicationStatus.PENDING,
+            submittedByUid = "usr_front_office",
+            submittedByName = "Dedi Hamzah (Front Office)",
+            createdAtLabel = "$today 09:15 WITA"
+        )
+    )
+
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
     }
@@ -316,6 +339,10 @@ class PortalRepository {
         if (snapshot.announcements.isNotEmpty()) {
             announcements.clear()
             announcements.addAll(snapshot.announcements)
+        }
+        if (snapshot.studentApplications.isNotEmpty()) {
+            studentApplications.clear()
+            studentApplications.addAll(snapshot.studentApplications)
         }
     }
 
@@ -875,6 +902,207 @@ class PortalRepository {
             reason = "Notice board cleanup"
         )
         return target
+    }
+
+    // --- Student Intake / Admissions Cockpit ---
+
+    data class ApprovedApplicationOutcome(
+        val application: StudentApplication,
+        val enrolledStudent: PortalUser,
+        val createdParent: PortalUser?
+    )
+
+    fun findApplicationDuplicates(app: StudentApplication): List<String> {
+        val warnings = mutableListOf<String>()
+        val normEmail = app.studentEmail.trim().lowercase()
+        val normName = app.studentName.trim().lowercase()
+
+        demoUsers.forEach { u ->
+            if (u.email.trim().lowercase() == normEmail) {
+                warnings.add("Strong match: Existing user '${u.displayName}' already uses email ${u.email}.")
+            } else if (u.displayName.trim().lowercase() == normName) {
+                warnings.add("Possible match: Existing user '${u.displayName}' has the same full name.")
+            }
+        }
+        studentApplications.forEach { other ->
+            if (other.id != app.id && other.status == ApplicationStatus.PENDING) {
+                if (other.studentEmail.trim().lowercase() == normEmail) {
+                    warnings.add("Duplicate pending application for email ${other.studentEmail}.")
+                } else if (other.studentName.trim().lowercase() == normName) {
+                    warnings.add("Another pending application exists with name '${other.studentName}'.")
+                }
+            }
+        }
+        return warnings
+    }
+
+    fun submitStudentApplication(
+        studentName: String,
+        studentEmail: String,
+        parentName: String,
+        parentPhone: String,
+        branch: Branch,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        notes: String,
+        author: PortalUser
+    ): StudentApplication? {
+        if (!author.canSubmitStudentIntake) return null
+        if (!author.isOwner && branch !in author.allBranches) return null
+        val cleanName = studentName.trim()
+        val cleanEmail = studentEmail.trim()
+        if (cleanName.isEmpty() || !cleanEmail.contains("@")) return null
+        val created = StudentApplication(
+            id = "app_${UUID.randomUUID().toString().take(8)}",
+            studentName = cleanName,
+            studentEmail = cleanEmail,
+            parentName = parentName.trim(),
+            parentPhone = parentPhone.trim(),
+            branch = branch,
+            division = division,
+            ageGroup = ageGroup,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            paymentPlan = PaymentPlan.MONTHLY,
+            notes = notes.trim(),
+            status = ApplicationStatus.PENDING,
+            submittedByUid = author.uid,
+            submittedByName = "${author.displayName} (${author.rolesSummary})",
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        studentApplications.add(0, created)
+        appendAudit(
+            actorName = created.submittedByName,
+            action = "Student Application Submitted",
+            detail = "${created.studentName} (${created.division.displayName}) · ${created.branch.displayName}",
+            reason = "Student Intake walk-in / inquiry"
+        )
+        return created
+    }
+
+    /**
+     * Strict Directory Authority: ONLY Owner and branch-scoped Operational Admin can approve
+     * an application into an active `/users` Student profile + QR Badge.
+     */
+    fun approveStudentApplication(
+        applicationId: String,
+        division: Division,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        paymentPlan: PaymentPlan,
+        createParentProfile: Boolean,
+        actor: PortalUser
+    ): ApprovedApplicationOutcome? {
+        if (!actor.canManageDirectory) return null
+        val idx = studentApplications.indexOfFirst { it.id == applicationId }
+        if (idx < 0) return null
+        val old = studentApplications[idx]
+        if (!actor.isOwner && old.branch !in actor.allBranches) return null
+
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val enrolledStudent = addPerson(
+            displayName = old.studentName,
+            email = old.studentEmail,
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(old.branch),
+            studentDivision = division,
+            ageGroup = ageGroup,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            actorName = actorLabel
+        )
+
+        var createdParent: PortalUser? = null
+        if (createParentProfile && old.parentName.isNotBlank()) {
+            val safeParentSlug = old.parentName.lowercase().replace(Regex("[^a-z0-9]+"), ".").trim('.').ifBlank { "parent" }
+            val parentEmail = "${safeParentSlug}.${enrolledStudent.uid.takeLast(4)}@parent.myliberty.sch.id"
+            val parentUser = addPerson(
+                displayName = old.parentName,
+                email = parentEmail,
+                roles = listOf(UserRole.PARENT),
+                branches = listOf(old.branch),
+                studentDivision = null,
+                ageGroup = null,
+                academicLevel = null,
+                actorName = actorLabel
+            )
+            val linked = linkGuardianToStudent(parentUser.uid, enrolledStudent.uid, actorLabel)
+            createdParent = linked?.first ?: parentUser
+        }
+
+        val updatedApp = old.copy(
+            division = division,
+            ageGroup = ageGroup,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            paymentPlan = paymentPlan,
+            status = ApplicationStatus.APPROVED,
+            archiveReason = null,
+            enrolledStudentUid = enrolledStudent.uid,
+            reviewedByName = actorLabel
+        )
+        studentApplications[idx] = updatedApp
+        appendAudit(
+            actorName = actorLabel,
+            action = "Student Application Approved",
+            detail = "Enrolled ${enrolledStudent.displayName} (${enrolledStudent.badgeToken}) · ${paymentPlan.label}",
+            reason = "Admissions placement & enrollment"
+        )
+        return ApprovedApplicationOutcome(updatedApp, enrolledStudent, createdParent)
+    }
+
+    fun archiveStudentApplication(
+        applicationId: String,
+        reason: String,
+        actor: PortalUser
+    ): StudentApplication? {
+        val canArchive = actor.isOwner ||
+            (actor.allRoles.any { it in setOf(UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE) })
+        if (!canArchive) return null
+        val idx = studentApplications.indexOfFirst { it.id == applicationId }
+        if (idx < 0) return null
+        val old = studentApplications[idx]
+        if (!actor.isOwner && old.branch !in actor.allBranches) return null
+        val cleanReason = reason.trim().ifBlank { "Archived by staff" }
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val updated = old.copy(
+            status = ApplicationStatus.ARCHIVED,
+            archiveReason = cleanReason,
+            reviewedByName = actorLabel
+        )
+        studentApplications[idx] = updated
+        appendAudit(
+            actorName = actorLabel,
+            action = "Student Application Archived",
+            detail = "${old.studentName} (${old.branch.displayName})",
+            reason = cleanReason
+        )
+        return updated
+    }
+
+    fun restoreStudentApplication(
+        applicationId: String,
+        actor: PortalUser
+    ): StudentApplication? {
+        val canRestore = actor.isOwner ||
+            (actor.allRoles.any { it in setOf(UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE) })
+        if (!canRestore) return null
+        val idx = studentApplications.indexOfFirst { it.id == applicationId }
+        if (idx < 0) return null
+        val old = studentApplications[idx]
+        if (!actor.isOwner && old.branch !in actor.allBranches) return null
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val updated = old.copy(
+            status = ApplicationStatus.PENDING,
+            archiveReason = null,
+            reviewedByName = actorLabel
+        )
+        studentApplications[idx] = updated
+        appendAudit(
+            actorName = actorLabel,
+            action = "Student Application Restored",
+            detail = "${old.studentName} restored to Pending review",
+            reason = "Reopened for admissions review"
+        )
+        return updated
     }
 
     /**

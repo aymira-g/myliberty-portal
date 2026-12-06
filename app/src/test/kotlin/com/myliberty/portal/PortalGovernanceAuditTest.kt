@@ -9,12 +9,14 @@ import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.UserRole
@@ -608,5 +610,58 @@ class PortalGovernanceAuditTest {
         assertTrue(
             repo.submitExcuseRequest(result.first, "stu_aisyah", "2026-12-06", "Sick") == null
         )
+    }
+
+    @Test
+    fun studentIntake_enforcesDirectoryAuthorityDuplicateCheckAndArchiveRestore() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+
+        // Student CANNOT submit intake; Front Office CAN submit for own branch
+        assertTrue(
+            repo.submitStudentApplication(
+                "Unauthorized", "no@test.com", "", "", Branch.KOTA_GORONTALO,
+                Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.WARRIOR, "", student
+            ) == null
+        )
+        val created = repo.submitStudentApplication(
+            studentName = "Salsa Intake",
+            studentEmail = "salsa.intake@example.com",
+            parentName = "Ibu Salsa",
+            parentPhone = "081234567890",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            notes = "Walk-in",
+            author = frontOffice
+        )
+        assertTrue(created != null && created.status == ApplicationStatus.PENDING)
+
+        // Front Office CANNOT approve/enroll into /users (Strict Directory Authority)
+        assertTrue(
+            repo.approveStudentApplication(
+                created!!.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.ELITE,
+                PaymentPlan.MONTHLY, true, frontOffice
+            ) == null
+        )
+
+        // Front Office CAN archive & restore
+        val archived = repo.archiveStudentApplication(created.id, "Waiting for schedule", frontOffice)
+        assertEquals(ApplicationStatus.ARCHIVED, archived?.status)
+        val restored = repo.restoreStudentApplication(created.id, frontOffice)
+        assertEquals(ApplicationStatus.PENDING, restored?.status)
+
+        // Owner CAN approve -> creates Student + Parent + Guardian Link + QR Badge
+        val outcome = repo.approveStudentApplication(
+            created.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.ELITE,
+            PaymentPlan.PER_TERM, true, owner
+        )
+        assertTrue(outcome != null)
+        assertEquals(ApplicationStatus.APPROVED, outcome!!.application.status)
+        assertEquals(AcademicLevel.ELITE, outcome.enrolledStudent.academicLevel)
+        assertTrue(outcome.createdParent != null && outcome.enrolledStudent.uid in outcome.createdParent!!.linkedStudentIds)
     }
 }

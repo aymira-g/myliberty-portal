@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.ui.PortalTab
@@ -77,6 +78,7 @@ fun HomeScreen(
     onNavigateTab: (PortalTab) -> Unit,
     onLaunchKiosk: () -> Unit,
     onOpenInstructorAi: () -> Unit,
+    onOpenStudentIntake: () -> Unit,
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -218,6 +220,45 @@ fun HomeScreen(
                         .weight(1f)
                         .testTag("home_timetable_tile")
                 )
+            }
+        }
+
+        // Student Intake & Admissions Shortcut Card (for Front Office, Marketing, Ops & Owner)
+        if (user.canAccessStudentIntake) {
+            val pendingIntakeCount = state.studentApplications.count { app ->
+                app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)
+            }
+            Card(
+                onClick = onOpenStudentIntake,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Student Intake & Admissions",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = "Log walk-in inquiries, message parents on WhatsApp & enroll students.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    LibertyStatusBadge(
+                        text = "$pendingIntakeCount Pending",
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White
+                    )
+                }
             }
         }
 
