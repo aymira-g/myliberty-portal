@@ -95,3 +95,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Deactivated profiles immediately fail Kiosk scans (`Revoked Badge`) and are automatically excluded from active Classroom Roll Calls while preserving all historical attendance & timecards.
   - Added **Scheduled Classes** management list inside `Manage → Timetables` with **Edit Class** dialog and **Remove Class** confirmation synced live to Firestore (`/timetables/{id}` update & delete) + Append-Only Audit Log.
   - Added governance & regression unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Weekly / Monthly Attendance & Staff Payroll Hours Summary (`AttendanceScreen.kt`):**
+  - Added on-device `export/PayrollSummaryCalculator.kt` (`Today`, `This Week (Mon–Sun)`, `This Month`, `All Loaded Records` in Gorontalo WITA) computing total staff hours worked, per-staff payroll rows, missing Clock-Outs, and student attendance rate per branch at \$0 Spark Plan cost.
+  - Upgraded `AttendanceScreen.kt` with clean `LibertyDropdown` filters (Report Period + Branch Scope), 2×2 `LibertyMetricCard` KPIs, Staff Hours Breakdown, Per-Branch Breakdown, and 1-tap **Payroll & Period Summary CSV** export (`AttendanceCsvExporter.buildPayrollSummaryCsv`).
+  - Added unit tests in `PortalGovernanceAuditTest.kt` and synced `README.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.

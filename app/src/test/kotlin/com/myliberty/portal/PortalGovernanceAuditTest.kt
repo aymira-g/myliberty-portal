@@ -3,6 +3,8 @@ package com.myliberty.portal
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.PayrollSummaryCalculator
+import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.AttendanceStatus
@@ -10,6 +12,8 @@ import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
 import org.junit.Assert.assertEquals
@@ -404,5 +408,47 @@ class PortalGovernanceAuditTest {
         assertTrue(removed != null)
         assertFalse(repo.timetableEntries.any { it.id == "tt_2" })
         assertEquals(auditBefore + 2, repo.auditLogs.size)
+    }
+
+    @Test
+    fun payrollSummaryCalculator_computesStaffHoursStudentRateAndCsv() {
+        assertEquals(510L, PayrollSummaryCalculator.parseWorkedMinutes("08:00 WITA", "16:30 WITA"))
+        assertEquals(0L, PayrollSummaryCalculator.parseWorkedMinutes("08:00 WITA", null))
+        assertEquals(0L, PayrollSummaryCalculator.parseWorkedMinutes("Missing", "17:00 WITA"))
+        assertEquals("8.5 hrs", PayrollSummaryCalculator.formatHours(510L))
+        assertEquals("8 hrs", PayrollSummaryCalculator.formatHours(480L))
+
+        val students = listOf(
+            StudentAttendanceRecord("s1", "u1", "Nadia", Branch.KOTA_GORONTALO, "English Master", "2026-12-03", "14:00 WITA", AttendanceStatus.PRESENT, CheckInScope.CLASSROOM, "Rina"),
+            StudentAttendanceRecord("s2", "u2", "Aisyah", Branch.KOTA_GORONTALO, "Kids A", "2026-12-04", "08:15 WITA", AttendanceStatus.LATE, CheckInScope.BRANCH_ARRIVAL, "Kiosk"),
+            StudentAttendanceRecord("s3", "u3", "Budi", Branch.KAB_GORONTALO, "English Warrior", "2026-12-05", "14:00 WITA", AttendanceStatus.ABSENT, CheckInScope.CLASSROOM, "Rina"),
+            StudentAttendanceRecord("s4", "u4", "Old Month", Branch.KOTA_GORONTALO, "English Master", "2026-11-20", "14:00 WITA", AttendanceStatus.PRESENT, CheckInScope.CLASSROOM, "Rina")
+        )
+        val staff = listOf(
+            StaffTimeLog("l1", "st1", "Rina Suleman", "Instructor", Branch.KOTA_GORONTALO, "2026-12-03", "08:00 WITA", "16:30 WITA"),
+            StaffTimeLog("l2", "st1", "Rina Suleman", "Instructor", Branch.KOTA_GORONTALO, "2026-12-04", "08:00 WITA", null),
+            StaffTimeLog("l3", "st2", "Dewi", "Front Office", Branch.KAB_GORONTALO, "2026-12-05", "09:00 WITA", "17:00 WITA")
+        )
+
+        val monthSummary = PayrollSummaryCalculator.summarize(
+            period = ReportPeriod.THIS_MONTH,
+            branchFilter = null,
+            studentRecords = students,
+            staffLogs = staff,
+            todayYmd = "2026-12-06"
+        )
+        // Old November record excluded; 3 December student records (1 Present + 1 Late + 1 Absent = 66%)
+        assertEquals(3, monthSummary.filteredStudentRecords.size)
+        assertEquals(66, monthSummary.studentAttendanceRatePercent)
+        // Staff hours: Rina 8.5 hrs + Dewi 8 hrs = 16.5 hrs (990 mins), 1 missing clock-out
+        assertEquals(990L, monthSummary.totalStaffMinutes)
+        assertEquals(1, monthSummary.totalMissingClockOuts)
+        assertEquals(2, monthSummary.branchSummaries.size)
+
+        val csv = AttendanceCsvExporter.buildPayrollSummaryCsv(monthSummary)
+        assertTrue(csv.contains("\"This Month\""))
+        assertTrue(csv.contains("\"Rina Suleman\""))
+        assertTrue(csv.contains("\"8.5 hrs\""))
+        assertTrue(csv.contains("\"Kota Gorontalo\""))
     }
 }

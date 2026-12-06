@@ -66,6 +66,53 @@ object AttendanceCsvExporter {
         return (listOf(header) + rows).joinToString("\n")
     }
 
+    fun buildPayrollSummaryCsv(summary: PeriodAttendanceSummary): String {
+        val lines = mutableListOf<String>()
+        lines.add(
+            listOf("Report Period", summary.period.label, "Date Range (WITA)", summary.dateRangeLabel)
+                .joinToString(",") { escapeCsvCell(it) }
+        )
+        lines.add("")
+        lines.add(
+            listOf("Staff Name", "Role", "Branch", "Days Worked", "Completed Shifts", "Total Hours", "Missing Clock-Outs")
+                .joinToString(",") { escapeCsvCell(it) }
+        )
+        summary.staffPayrollRows.forEach { row ->
+            lines.add(
+                listOf(
+                    row.staffName,
+                    row.roleLabel,
+                    row.branch.displayName,
+                    row.daysWorked.toString(),
+                    row.completedShifts.toString(),
+                    PayrollSummaryCalculator.formatHours(row.totalMinutes),
+                    row.missingClockOuts.toString()
+                ).joinToString(",") { escapeCsvCell(it) }
+            )
+        }
+        lines.add("")
+        lines.add(
+            listOf("Branch", "Student Check-Ins", "Present", "Late", "Absent", "Excused", "Attendance Rate (%)", "Staff Hours", "Missing Clock-Outs")
+                .joinToString(",") { escapeCsvCell(it) }
+        )
+        summary.branchSummaries.forEach { b ->
+            lines.add(
+                listOf(
+                    b.branch.displayName,
+                    b.studentCheckIns.toString(),
+                    b.presentCount.toString(),
+                    b.lateCount.toString(),
+                    b.absentCount.toString(),
+                    b.excusedCount.toString(),
+                    "${b.attendanceRatePercent}%",
+                    PayrollSummaryCalculator.formatHours(b.staffTotalMinutes),
+                    b.staffMissingClockOuts.toString()
+                ).joinToString(",") { escapeCsvCell(it) }
+            )
+        }
+        return lines.joinToString("\n")
+    }
+
     fun shareCsvFile(
         context: Context,
         filePrefix: String,

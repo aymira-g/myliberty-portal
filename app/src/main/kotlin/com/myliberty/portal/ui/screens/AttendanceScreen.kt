@@ -29,10 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.PayrollSummaryCalculator
+import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.model.AttendanceStatus
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertyMetricCard
 
 @Composable
 fun AttendanceScreen(
@@ -45,6 +49,32 @@ fun AttendanceScreen(
     val user = state.currentUser ?: return
     val context = LocalContext.current
     var exportStatus by remember { mutableStateOf<String?>(null) }
+    var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
+    var selectedBranchFilter by remember(user.uid) {
+        mutableStateOf<Branch?>(if (user.canViewAllBranches) null else user.primaryBranch)
+    }
+
+    val branchFilterOptions = remember(user.uid, user.canViewAllBranches) {
+        if (user.canViewAllBranches) {
+            listOf<Branch?>(null) + Branch.entries
+        } else {
+            user.allBranches.map { it as Branch? }
+        }
+    }
+
+    val periodSummary = remember(
+        selectedPeriod,
+        selectedBranchFilter,
+        state.studentAttendance,
+        state.staffTimeLogs
+    ) {
+        PayrollSummaryCalculator.summarize(
+            period = selectedPeriod,
+            branchFilter = selectedBranchFilter,
+            studentRecords = state.studentAttendance,
+            staffLogs = state.staffTimeLogs
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -59,30 +89,176 @@ fun AttendanceScreen(
             fontWeight = FontWeight.Bold
         )
 
-        // 1-Tap CSV Spreadsheet Export (for Operational, Academic, and Executive staff)
+        // Weekly / Monthly Attendance & Staff Hours Summary (for Operational, Academic, and Executive staff)
         if (user.canEditOrReviewAttendance || user.canTakeClassRollCall) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Spreadsheet Export (.csv for Excel / Google Sheets)",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = "Weekly / Monthly Summary & Payroll Report",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    Text(
+                        text = "Range: ${periodSummary.dateRangeLabel} (Gorontalo WITA · \$0 on-device calculation)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    LibertyDropdown(
+                        label = "Report Period",
+                        selectedText = selectedPeriod.label,
+                        options = ReportPeriod.entries,
+                        optionLabel = { it.label },
+                        onSelect = { selectedPeriod = it }
+                    )
+
+                    if (branchFilterOptions.size > 1) {
+                        LibertyDropdown(
+                            label = "Branch Scope",
+                            selectedText = selectedBranchFilter?.displayName ?: "All 6 Gorontalo Branches",
+                            options = branchFilterOptions,
+                            optionLabel = { it?.displayName ?: "All 6 Gorontalo Branches" },
+                            onSelect = { selectedBranchFilter = it }
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LibertyMetricCard(
+                            label = "Staff Hours",
+                            value = PayrollSummaryCalculator.formatHours(periodSummary.totalStaffMinutes),
+                            caption = "${periodSummary.filteredStaffLogs.size} shift logs",
+                            modifier = Modifier.weight(1f)
+                        )
+                        LibertyMetricCard(
+                            label = "Missing Clock-Outs",
+                            value = periodSummary.totalMissingClockOuts.toString(),
+                            caption = if (periodSummary.totalMissingClockOuts > 0) "Needs admin fix" else "All shifts complete",
+                            isAlert = periodSummary.totalMissingClockOuts > 0,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LibertyMetricCard(
+                            label = "Student Rate",
+                            value = "${periodSummary.studentAttendanceRatePercent}%",
+                            caption = "${periodSummary.studentPresentCount} Present · ${periodSummary.studentLateCount} Late",
+                            modifier = Modifier.weight(1f)
+                        )
+                        LibertyMetricCard(
+                            label = "Absent / Excused",
+                            value = "${periodSummary.studentAbsentCount} / ${periodSummary.studentExcusedCount}",
+                            caption = "${periodSummary.filteredStudentRecords.size} total check-ins",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (user.canEditOrReviewAttendance && periodSummary.staffPayrollRows.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = "Staff Hours Breakdown (${periodSummary.staffPayrollRows.size} staff)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        periodSummary.staffPayrollRows.forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(row.staffName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${row.branch.displayName} · ${row.daysWorked} day(s)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = PayrollSummaryCalculator.formatHours(row.totalMinutes),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    if (row.missingClockOuts > 0) {
+                                        Text(
+                                            text = "${row.missingClockOuts} missing out",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedBranchFilter == null && periodSummary.branchSummaries.size > 1) {
+                        HorizontalDivider()
+                        Text(
+                            text = "Per-Branch Breakdown",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        periodSummary.branchSummaries.forEach { b ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(b.branch.displayName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${b.attendanceRatePercent}% students · ${PayrollSummaryCalculator.formatHours(b.staffTotalMinutes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        text = "Export to Excel / Google Sheets (.csv)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (user.canEditOrReviewAttendance) {
+                        Button(
+                            onClick = {
+                                val csv = AttendanceCsvExporter.buildPayrollSummaryCsv(periodSummary)
+                                val res = AttendanceCsvExporter.shareCsvFile(
+                                    context,
+                                    "myliberty_payroll_summary_${selectedPeriod.fileTag}",
+                                    csv,
+                                    "Share Payroll & Attendance Summary CSV"
+                                )
+                                exportStatus = if (res.isSuccess) {
+                                    "Opened share sheet for ${selectedPeriod.label} Payroll Summary CSV."
+                                } else {
+                                    "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Export ${selectedPeriod.label} Payroll Summary CSV")
+                        }
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val csv = AttendanceCsvExporter.buildStudentAttendanceCsv(state.studentAttendance)
+                                val csv = AttendanceCsvExporter.buildStudentAttendanceCsv(periodSummary.filteredStudentRecords)
                                 val res = AttendanceCsvExporter.shareCsvFile(
                                     context,
-                                    "myliberty_student_attendance",
+                                    "myliberty_student_attendance_${selectedPeriod.fileTag}",
                                     csv,
                                     "Share Student Attendance CSV"
                                 )
                                 exportStatus = if (res.isSuccess) {
-                                    "Opened share sheet for Student Attendance CSV (${state.studentAttendance.size} rows)."
+                                    "Opened share sheet for Student Attendance CSV (${periodSummary.filteredStudentRecords.size} rows)."
                                 } else {
                                     "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
                                 }
@@ -94,15 +270,15 @@ fun AttendanceScreen(
                         if (user.canEditOrReviewAttendance) {
                             OutlinedButton(
                                 onClick = {
-                                    val csv = AttendanceCsvExporter.buildStaffTimecardsCsv(state.staffTimeLogs)
+                                    val csv = AttendanceCsvExporter.buildStaffTimecardsCsv(periodSummary.filteredStaffLogs)
                                     val res = AttendanceCsvExporter.shareCsvFile(
                                         context,
-                                        "myliberty_staff_timecards",
+                                        "myliberty_staff_timecards_${selectedPeriod.fileTag}",
                                         csv,
                                         "Share Staff Timecards CSV"
                                     )
                                     exportStatus = if (res.isSuccess) {
-                                        "Opened share sheet for Staff Timecards CSV (${state.staffTimeLogs.size} rows)."
+                                        "Opened share sheet for Staff Timecards CSV (${periodSummary.filteredStaffLogs.size} rows)."
                                     } else {
                                         "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
                                     }
@@ -250,7 +426,7 @@ fun AttendanceScreen(
         // Section 1: Staff Timecards (shown for employees & ops/executives)
         if (user.isEmployee) {
             val visibleLogs = if (user.canEditOrReviewAttendance) {
-                state.staffTimeLogs
+                periodSummary.filteredStaffLogs
             } else {
                 state.staffTimeLogs.filter { it.staffUid == user.uid }
             }
@@ -258,7 +434,7 @@ fun AttendanceScreen(
             HorizontalDivider()
             Text(
                 text = if (user.canEditOrReviewAttendance) {
-                    "Kota Gorontalo Staff Timecards"
+                    "Staff Timecards (${selectedPeriod.label})"
                 } else {
                     "My Employee Timecard"
                 },
@@ -340,7 +516,7 @@ fun AttendanceScreen(
 
         // Section 2: Student Attendance (for Students, Parents, Instructors, Ops, Executives)
         val visibleStudents = when {
-            user.canTakeClassRollCall || user.canEditOrReviewAttendance -> state.studentAttendance
+            user.canTakeClassRollCall || user.canEditOrReviewAttendance -> periodSummary.filteredStudentRecords
             user.linkedStudentIds.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in user.linkedStudentIds }
             else -> state.studentAttendance.filter { it.studentUid == user.uid }
         }
