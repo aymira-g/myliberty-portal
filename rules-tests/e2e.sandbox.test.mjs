@@ -14,6 +14,7 @@ import {
   getAuth,
   connectAuthEmulator,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
 } from 'firebase/auth';
 import {
@@ -41,8 +42,10 @@ connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
 connectFirestoreEmulator(db, '127.0.0.1', 8088);
 
 const TODAY_YMD = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const YESTERDAY_YMD = new Date(Date.now() + 8 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
 
 let ownerUid = '';
+let adminUid = '';
 let instrUid = '';
 let studentUid = '';
 
@@ -72,7 +75,10 @@ after(async () => {
   await deleteApp(app).catch(() => {});
 });
 
-test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Add/Edit/Remove Timetable', async () => {
+test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Guardian Link/Unlink & Sat Timetable', async () => {
+  instrUid = await loginAs('instructor@sandbox.myliberty.local');
+  adminUid = await loginAs('admin@sandbox.myliberty.local');
+  studentUid = await loginAs('student@sandbox.myliberty.local');
   ownerUid = await loginAs('owner@sandbox.myliberty.local');
 
   // Verify Owner profile
@@ -116,17 +122,30 @@ test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Add/Edi
   assert.equal(budiFinal.academicLevel, 'elite');
   assert.equal(budiFinal.badgeActive, true);
 
-  // 1C. Add Timetable -> Edit Room -> Remove
+  // 1C. Verify & Unlink Parent–Child Guardian Link (/guardianLinks)
+  const linkRef = doc(db, 'guardianLinks', `${instrUid}_stu_e2e_budi`);
+  await setDoc(linkRef, {
+    parentUid: instrUid,
+    studentUid: 'stu_e2e_budi',
+    branchId: 'kota_gorontalo',
+    verifiedByUid: ownerUid,
+    createdAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(linkRef)).exists(), true);
+  await deleteDoc(linkRef);
+  assert.equal((await getDoc(linkRef)).exists(), false);
+
+  // 1D. Add Saturday (Sat) Timetable -> Edit Room -> Remove
   const ttRef = doc(db, 'timetables', 'tt_e2e_temp');
   await setDoc(ttRef, {
     branchId: 'kota_gorontalo',
     divisionId: 'english_course',
-    className: 'English Elite Test',
+    className: 'English Elite Saturday Test',
     room: 'Room 105',
     instructorName: 'Sandbox Instructor & Parent',
-    dayOfWeek: 'Mon',
-    startTime: '16:00',
-    endTime: '17:30',
+    dayOfWeek: 'Sat',
+    startTime: '09:00',
+    endTime: '10:30',
     ageGroup: 'freshman',
     academicLevel: 'elite',
   });
@@ -137,9 +156,6 @@ test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Add/Edi
 });
 
 test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Student Arrival', async () => {
-  // Capture instructor & student UIDs quickly for Kiosk scan payloads
-  instrUid = await loginAs('instructor@sandbox.myliberty.local');
-  studentUid = await loginAs('student@sandbox.myliberty.local');
   const foUid = await loginAs('frontoffice@sandbox.myliberty.local');
 
   // 2A. Front Office CAN post to own branch (kota_gorontalo)
@@ -177,6 +193,31 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
     branchId: 'kota_gorontalo',
     date: TODAY_YMD,
     clockInTime: '07:55 WITA',
+    clockOutTime: null,
+    clockInAt: serverTimestamp(),
+    kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    recordedByUid: foUid,
+    updatedAt: serverTimestamp(),
+  });
+  // Seed yesterday's missing Clock-Out logs for Instructor & Op Admin (to test custom Clock-Out & Maker-Checker in Flow 4)
+  await setDoc(doc(db, 'staffTimeLogs', `${instrUid}_${YESTERDAY_YMD}`), {
+    staffUid: instrUid,
+    staffName: 'Sandbox Instructor & Parent',
+    branchId: 'kota_gorontalo',
+    date: YESTERDAY_YMD,
+    clockInTime: '08:00 WITA',
+    clockOutTime: null,
+    clockInAt: serverTimestamp(),
+    kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+    recordedByUid: foUid,
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'staffTimeLogs', `${adminUid}_${YESTERDAY_YMD}`), {
+    staffUid: adminUid,
+    staffName: 'Sandbox Op Admin',
+    branchId: 'kota_gorontalo',
+    date: YESTERDAY_YMD,
+    clockInTime: '08:05 WITA',
     clockOutTime: null,
     clockInAt: serverTimestamp(),
     kioskDeviceId: 'kiosk_kota_gorontalo_fo',
@@ -251,8 +292,8 @@ test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + N
   );
 });
 
-test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Permission Guards', async () => {
-  const adminUid = await loginAs('admin@sandbox.myliberty.local');
+test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Checker, Audit Log & Guards', async () => {
+  const activeAdminUid = await loginAs('admin@sandbox.myliberty.local');
 
   // 4A. Operational Admin CANNOT post announcements (strictly Owner & Front Office)
   await expectDenied(
@@ -260,7 +301,7 @@ test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Perm
       title: 'Ops Notice',
       body: 'Should be denied',
       branchId: 'kota_gorontalo',
-      authorUid: adminUid,
+      authorUid: activeAdminUid,
       authorName: 'Sandbox Op Admin',
       createdAt: serverTimestamp(),
     }),
@@ -273,11 +314,30 @@ test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Perm
     'Operational Admin editing Owner',
   );
 
-  // 4C. Approve Parent Excuse Note + write Append-Only Audit Log
+  // 4C. Custom Missing Clock-Out Fix (15:30 WITA + reason) & Maker-Checker self-approval block
+  await expectDenied(
+    updateDoc(doc(db, 'staffTimeLogs', `${activeAdminUid}_${YESTERDAY_YMD}`), {
+      clockOutTime: '17:00 WITA',
+      clockOutAt: serverTimestamp(),
+      note: 'Self-approval attempt',
+      updatedAt: serverTimestamp(),
+    }),
+    'Operational Admin self-approving own missed Clock-Out',
+  );
+  const instrYesterdayRef = doc(db, 'staffTimeLogs', `${instrUid}_${YESTERDAY_YMD}`);
+  await updateDoc(instrYesterdayRef, {
+    clockOutTime: '15:30 WITA',
+    clockOutAt: serverTimestamp(),
+    note: 'Verified by Sandbox Op Admin: Left early for doctor visit',
+    updatedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(instrYesterdayRef)).data().clockOutTime, '15:30 WITA');
+
+  // 4D. Approve Parent Excuse Note + write Append-Only Audit Log
   const excRef = doc(db, 'excuseRequests', 'exc_e2e_1');
   await updateDoc(excRef, {
     status: 'APPROVED',
-    reviewedByUid: adminUid,
+    reviewedByUid: activeAdminUid,
     reviewedByName: 'Sandbox Op Admin',
     reviewedAt: serverTimestamp(),
   });
@@ -285,12 +345,12 @@ test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Perm
 
   const auditRef = doc(db, 'auditLogs', 'aud_e2e_1');
   await setDoc(auditRef, {
-    actorUid: adminUid,
+    actorUid: activeAdminUid,
     actorName: 'Sandbox Op Admin',
     branchId: 'kota_gorontalo',
-    action: 'Excuse Note Approved',
-    detail: 'Approved Dentist appointment',
-    reason: 'Maker-Checker review',
+    action: 'Missing Clock-Out Resolved',
+    detail: 'Set Clock-Out to 15:30 WITA',
+    reason: 'Left early for doctor visit',
     timestamp: serverTimestamp(),
   });
   // Audit Log is strictly append-only (update & delete must fail)
@@ -298,8 +358,11 @@ test('Flow 4 (Operational Admin): Excuse Approval, Append-Only Audit Log, & Perm
   await expectDenied(deleteDoc(auditRef), 'Deleting audit log');
 });
 
-test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Attendance & Write Blocks', async () => {
+test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Password & Write Blocks', async () => {
   await loginAs('student@sandbox.myliberty.local');
+
+  // 5A. Forgot Password email reset works against Auth Emulator
+  await sendPasswordResetEmail(auth, 'student@sandbox.myliberty.local');
 
   // 5A. Student CAN read own profile, timetable, "all" notice, own branch notice, and own attendance
   assert.equal((await getDoc(doc(db, 'users', studentUid))).exists(), true);

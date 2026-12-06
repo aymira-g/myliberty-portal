@@ -40,17 +40,18 @@ Tap **Sign In as Sandbox Owner** (`owner@sandbox.myliberty.local`).
   - Confirm the new profile appears in the Directory with an auto-generated `MLB-XXXX-XXXX` badge code.
 - [ ] **Search:** Type `Budi` in the search box → confirm only Budi appears, then clear the search box.
 - [ ] **Promote Level:** Tap **Promote Level: Warrior → Elite** on Budi → confirm his level changes to `Elite`.
-- [ ] **Print Badge:** Tap **Print Badge** on Budi → confirm Android's Share/Print sheet opens with his Navy & Gold lanyard badge PNG.
+- [ ] **Print Badge:** Tap **Print Badge** on Budi → confirm Android's Share/Print sheet opens with his Liberty Navy & Dark White lanyard badge PNG stamped with your official circular **MyLiberty Seal**.
 - [ ] **Edit Profile:** Tap **Edit Profile** on Budi → change his name to `Budi Santoso Jr.` → tap **Save Changes** → confirm the card updates immediately.
 - [ ] **Deactivate & Reactivate:** Tap **Deactivate** on Budi → confirm the popup warns that his QR badge will stop working while preserving history → tap **Deactivate** → confirm the red **`Inactive`** badge appears → tap **Reactivate** to restore him.
 
-### C. Manage → Bulk Roster CSV Import
-- [ ] Tap **Sample CSV** → confirm the share sheet opens with `myliberty_roster_template_*.csv`.
+### C. Manage → Guardians (Verify & Unlink) + Bulk Roster CSV Import
+- [ ] Open **Manage → Guardians** → verify you see the **Verified Parent–Child Links** list and can safely **Unlink** (with confirmation popup) or re-link a Parent and Student.
+- [ ] Back in **Manage → People**, tap **Sample CSV** → confirm the share sheet opens with `myliberty_roster_template_*.csv`.
 - [ ] *(Optional)* Save that CSV to your phone, tap **Import CSV File**, select it, and confirm the **Preview Roster Import** dialog shows the valid rows and lets you import them with 1 tap.
 
-### D. Manage → Timetables (Add, Edit, Remove)
+### D. Manage → Timetables (Add, Edit, Remove — Mon–Sat)
 - [ ] Tap the **Timetables** chip at the top of `Manage`.
-- [ ] Add a test class (`English Elite Test`, `Mon`, `16:00`–`17:30`, `Room 105`) → confirm it appears in **Scheduled Classes** below.
+- [ ] Add a Saturday test class (`English Elite Sat Test`, `Sat`, `09:00`–`10:30`, `Room 105`) → confirm it appears in **Scheduled Classes** below AND under the **`Sat`** tab on `Timetable`.
 - [ ] Tap **Edit Class** on it → change Room to `Room 201` → **Save Changes**.
 - [ ] Tap **Remove** on it → confirm the popup and verify it is removed cleanly.
 
@@ -72,10 +73,10 @@ Tap **Sign In as Sandbox Front Office** (`frontoffice@sandbox.myliberty.local`).
 ### B. Kiosk Mode — Employee Clock-In/Out & Student Arrival
 - [ ] Tap **Open Kiosk** from Home (or go to **ID / Kiosk** tab and tap **Enter Kiosk Mode**).
 - [ ] Confirm the Top Bar and Bottom Navigation disappear.
-- [ ] **Employee Clock-In:** Set Employee Scan Mode to **`Clock In`**, enter or scan **`MLB-SBOX-INST`** (Sandbox Instructor) → confirm the green verification banner shows *"Employee Clock In Recorded"*.
+- [ ] **Employee Clock-In & Audio Chime:** Set Employee Scan Mode to **`Clock In`**, enter or scan **`MLB-SBOX-INST`** (Sandbox Instructor) → confirm you hear the crisp **success chime** (and can toggle **Sound On / Muted** in the header) and see *"Employee Clock In Recorded"*.
 - [ ] **2-Minute Duplicate Guard:** Immediately scan **`MLB-SBOX-INST`** a second time → confirm it says **"Already Recorded — Duplicate scan within 2 minutes was safely ignored"**.
 - [ ] **Student Arrival:** Enter or scan **`MLB-SBOX-STU1`** (Sandbox Student) → confirm the green banner shows *"Student Check-In Recorded"*.
-- [ ] **4-Digit Staff Exit PIN:** Press the Android Back button or tap **Exit Kiosk** → try a wrong PIN (`0000`) → confirm Kiosk stays locked → enter **`2026`** → confirm Kiosk unlocks cleanly!
+- [ ] **4-Digit Saved Staff Exit PIN:** Press the Android Back button or tap **Unlock / Exit** → try a wrong PIN (`0000`) → confirm Kiosk stays locked → enter **`2026`** (or your custom saved PIN) → confirm Kiosk unlocks cleanly!
 
 - [ ] Tap **Sign Out**.
 
@@ -90,7 +91,7 @@ Tap **Sign In as Sandbox Instructor & Parent** (`instructor@sandbox.myliberty.lo
 - [ ] **Class-by-Class Classroom Roll Call:**
   - Open **Timetable** tab → select **`Mon`** → tap **`English Course — Master (Sophomore)`**.
   - Confirm `Sandbox Student (Master)` appears in the roster AND shows the clue **`✓ Scanned at Front Office Kiosk`** from Flow 2!
-  - Tap **`Present`** → confirm the tally updates to `1 Present` and saves to Firebase.
+  - Tap **`Mark All Unmarked as Present`** (or tap **`Present`**) → confirm the tally updates to `1 Present` and saves to Firebase.
 - [ ] **Parent Digital Excuse Note + Maker-Checker Self-Approval Block:**
   - Open **Attendance** tab → under **Submit Absence / Excuse Note (Parent)**, confirm the **Student / Child** dropdown shows `Sandbox Student (Master)`.
   - Type reason `Dentist appointment` → tap **Send Excuse Note for Admin Approval**.
@@ -106,7 +107,7 @@ Tap **Sign In as Sandbox Instructor & Parent** (`instructor@sandbox.myliberty.lo
 Tap **Sign In as Sandbox Op Admin** (`admin@sandbox.myliberty.local`).
 
 - [ ] **Notice Board Restriction:** On **Home**, confirm Operational Admin does **NOT** see **+ Post Notice** (strictly Owner & Front Office only!).
-- [ ] **Approve Parent Excuse Note:** Open **Attendance** tab → find the pending `Dentist appointment` note → tap **Approve** → confirm status changes to `Approved` and an entry is added to **Change History (Append-Only Audit Log)** at the bottom.
+- [ ] **Approve Parent Excuse Note & Custom Clock-Out Fix:** Open **Attendance** tab → approve the pending `Dentist appointment` note, and if a missed Clock-Out is listed, tap **Fix Clock-Out...** to test entering a custom time (`15:30`), previewing the calculated Payroll shift hours, and entering a reason for the **Append-Only Audit Log**.
 - [ ] **Weekly / Monthly Payroll & Attendance Summary:**
   - At the top of **Attendance**, test switching the **Report Period** dropdown (`Today`, `This Week (Mon–Sun)`, `This Month`).
   - Confirm the 2×2 metric cards (**Staff Hours**, **Missing Clock-Outs**, **Student Rate**, **Absent / Excused**) update instantly.
@@ -151,8 +152,8 @@ Use this summary to see at a glance what is **already verified automatically on 
 - [ ] **1. Physical Camera QR Scanning:** Test rear & front camera focus on a real printed/screen QR badge in Kiosk Mode (plus landscape split-screen if using a Front Office tablet).
 - [ ] **2. Real Google Workspace Sign-In Popup:** Tap **"Continue with Google Workspace"** on a real phone with Google Play Services to confirm the Google account picker signs in cleanly.
 - [ ] **3. Live Instructor AI Helper (Gemini):** Tap **"Generate Warmup"** once on a real phone to confirm Gemini responds cleanly with Firebase App Check active *(does not write to your database)*.
-- [ ] **4. Android Share / Print Sheets (PNG Badge & CSV File):** Tap **Print Badge** and **Export Payroll Summary CSV** once to visually inspect the actual Navy & Gold lanyard badge image and open the `.csv` in Excel / Google Sheets.
-- [ ] **5. Visual Polish on Your Screen:** Confirm the official **MyLiberty app icon**, **Liberty Navy splash screen**, **Login circular seal**, and dropdown menus look crisp and comfortable to tap on your actual phone.
+- [ ] **4. Android Share / Print Sheets (PNG Badge & CSV File):** Tap **Print Badge** and **Export Payroll Summary CSV** once to visually inspect the actual **Liberty Navy & Dark White** lanyard badge PNG (with your circular MyLiberty Seal) and open the `.csv` in Excel / Google Sheets.
+- [ ] **5. Visual Polish, Theme Switch & Auto-Session Restore:** Confirm the official **MyLiberty app icon**, **Liberty Navy splash screen**, **Login circular seal + Password Eye**, **1-tap Light / Dark / Auto theme toggle**, **Kiosk Keep-Screen-Awake & scan chime**, and **Auto-Session Restore** (close and reopen app → stays signed in) all feel crisp and smooth on your actual phone.
 
 ---
 
