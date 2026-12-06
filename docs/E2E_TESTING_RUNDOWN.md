@@ -160,5 +160,5 @@ Use this summary to see at a glance what is **already verified automatically on 
 ## Ready for Production?
 
 Once every checkbox above passes to your satisfaction:
-1. Run **`Run_MyLiberty_Audit.bat`** and verify **`7 PASSED / 0 FAILED`**.
+1. Run **`Run_MyLiberty_Audit.bat`** and verify **`8 PASSED / 0 FAILED`** (which now automatically runs all 7 governance/rules gates PLUS the 5-Flow End-to-End Sandbox Suite!).
 2. Share **`app\build\outputs\apk\release\app-release.apk`** (signed production build — zero debug/sandbox menus, strictly HTTPS, Play Integrity App Check active) with your Kota Gorontalo team!

@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
-    MyLiberty Portal - Automated 5-Gate Regression, Security & Drift Audit
+    MyLiberty Portal - Automated 8-Gate Regression, Security, E2E & Drift Audit
 .DESCRIPTION
     Checks governance rules, documentation sync, Firestore security rules,
-    Kotlin business-logic regression tests, and Spark $0 free-tier compliance.
+    Kotlin business-logic regression tests, Spark $0 free-tier compliance,
+    live local Firestore Rules allow/deny tests, and the 5-Flow End-to-End Sandbox Suite.
 #>
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -37,6 +38,8 @@ $requiredDocs = @(
     "docs\ARCHITECTURE.md",
     "docs\UI_LAYOUT.md",
     "docs\AUDIT_GUIDE.md",
+    "docs\PILOT_LAUNCH_CHECKLIST.md",
+    "docs\E2E_TESTING_RUNDOWN.md",
     "docs\CHANGELOG.md"
 )
 $missingDocs = $requiredDocs | Where-Object { -not (Test-Path (Join-Path $root $_)) -or ((Get-Item (Join-Path $root $_)).Length -lt 50) }
@@ -129,7 +132,13 @@ if (-not (Test-Path (Join-Path $rulesTestDir "node_modules"))) {
 }
 $emuOutput = npx -y firebase-tools@latest emulators:exec --only firestore --project myliberty-portal-gtlo "node --test rules-tests/firestore.rules.test.mjs" 2>&1
 $emuOk = ($LASTEXITCODE -eq 0)
-Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (9 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 9 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
+Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (10 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 10 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
+
+# Gate 8: Automated 5-Flow End-to-End Sandbox Suite (Real Local Auth + Firestore Emulators)
+Write-Host "Running Gate 8: Executing automated 5-Flow End-to-End Sandbox Suite (Auth + Firestore)..." -ForegroundColor Cyan
+$e2eOutput = npx -y firebase-tools@latest emulators:exec --only auth,firestore --project myliberty-portal-gtlo "node --test rules-tests/e2e.sandbox.test.mjs" 2>&1
+$e2eOk = ($LASTEXITCODE -eq 0)
+Report-Gate "Gate 8: Automated 5-Flow End-to-End Sandbox Suite (Auth + Firestore)" $e2eOk $(if ($e2eOk) { "All 5 full-stack role flows (Owner, Front Office, Instructor+Parent, Op Admin, Student) passed cleanly." } else { ($e2eOutput | Select-Object -Last 12) -join " " })
 
 Write-Host ""
 Write-Host "=========================================================" -ForegroundColor Cyan

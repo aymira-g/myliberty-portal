@@ -43,7 +43,7 @@ It is designed around two core principles:
 - **[docs/BLUEPRINT.md](docs/BLUEPRINT.md)** — Authoritative MyLiberty organization baseline, roles, governance & attendance rules.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-language overview of how the Android app, Kiosk, Firebase, and security rules work together.
 - **[docs/UI_LAYOUT.md](docs/UI_LAYOUT.md)** — Official Liberty Navy & Dark White brand theme, bundled typography, spacing, shared components, and Phone Portrait vs. Tablet Navigation Rail & Kiosk Split-Screen layout rules.
-- **[docs/AUDIT_GUIDE.md](docs/AUDIT_GUIDE.md)** — How to run the 1-click **7-Gate Automated Audit** (`Run_MyLiberty_Audit.bat`) including live local Firestore Security Rules Emulator tests.
+- **[docs/AUDIT_GUIDE.md](docs/AUDIT_GUIDE.md)** — How to run the 1-click **8-Gate Automated Audit** (`Run_MyLiberty_Audit.bat`) including live local Firestore Security Rules Emulator tests AND the 5-Flow End-to-End Auth + Firestore Sandbox Suite.
 - **[docs/E2E_TESTING_RUNDOWN.md](docs/E2E_TESTING_RUNDOWN.md)** — Complete 15-minute plain-language checkbox walkthrough to test every role and feature end-to-end in the Local PC Sandbox without touching the live database.
 - **[docs/PILOT_LAUNCH_CHECKLIST.md](docs/PILOT_LAUNCH_CHECKLIST.md)** — 5-minute plain-language checklist to launch the live Kota Gorontalo pilot on real Android phones & Front Office tablet.
 - **[docs/CHANGELOG.md](docs/CHANGELOG.md)** — Proper chronological record of every development milestone.
