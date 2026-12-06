@@ -29,6 +29,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.UserRole
@@ -61,6 +62,7 @@ data class PortalUiState(
     val isInstructorAiOpen: Boolean = false,
     val isStudentIntakeOpen: Boolean = false,
     val isTuitionOpen: Boolean = false,
+    val isProgressOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -82,6 +84,7 @@ data class PortalUiState(
     val announcements: List<BranchAnnouncement> = emptyList(),
     val studentApplications: List<StudentApplication> = emptyList(),
     val tuitionPayments: List<TuitionPayment> = emptyList(),
+    val progressReports: List<StudentProgressReport> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -107,7 +110,8 @@ class PortalViewModel(
             excuseRequests = repository.excuseRequests.toList(),
             announcements = repository.announcements.toList(),
             studentApplications = repository.studentApplications.toList(),
-            tuitionPayments = repository.tuitionPayments.toList()
+            tuitionPayments = repository.tuitionPayments.toList(),
+            progressReports = repository.progressReports.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -921,6 +925,7 @@ class PortalViewModel(
                         announcements = repository.announcements.toList(),
                         studentApplications = repository.studentApplications.toList(),
                         tuitionPayments = repository.tuitionPayments.toList(),
+                        progressReports = repository.progressReports.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1724,6 +1729,62 @@ class PortalViewModel(
                 } else {
                     _uiState.update {
                         it.copy(bannerMessage = "Saved receipt ${created.receiptNumber} to Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun setProgressOpen(open: Boolean) {
+        _uiState.update { it.copy(isProgressOpen = open) }
+    }
+
+    fun recordProgressReport(
+        studentUid: String,
+        termLabel: String,
+        speakingScore: Int,
+        listeningScore: Int,
+        readingScore: Int,
+        writingScore: Int,
+        teacherNote: String
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canRecordProgressReport) return
+        val created = repository.recordProgressReport(
+            studentUid = studentUid,
+            termLabel = termLabel,
+            speakingScore = speakingScore,
+            listeningScore = listeningScore,
+            readingScore = readingScore,
+            writingScore = writingScore,
+            teacherNote = teacherNote,
+            actor = user
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                progressReports = repository.progressReports.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving progress report for ${created.studentName} to Firebase..."
+                } else {
+                    "Recorded ${created.studentName}'s progress (${created.overallScore}%)"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.createProgressReport(created)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Progress): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved progress report for ${created.studentName} to Firebase!")
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.myliberty.portal.data
 
 import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.ApplicationStatus
@@ -22,6 +23,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -49,6 +51,7 @@ class PortalRepository {
     val announcements: MutableList<BranchAnnouncement> = PilotSeedData.announcements(today)
     val studentApplications: MutableList<StudentApplication> = PilotSeedData.studentApplications(today)
     val tuitionPayments: MutableList<TuitionPayment> = PilotSeedData.tuitionPayments(today)
+    val progressReports: MutableList<StudentProgressReport> = PilotSeedData.progressReports(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -94,6 +97,10 @@ class PortalRepository {
         if (snapshot.tuitionPayments.isNotEmpty()) {
             tuitionPayments.clear()
             tuitionPayments.addAll(snapshot.tuitionPayments)
+        }
+        if (snapshot.progressReports.isNotEmpty()) {
+            progressReports.clear()
+            progressReports.addAll(snapshot.progressReports)
         }
     }
 
@@ -911,6 +918,64 @@ class PortalRepository {
             action = "Tuition Payment Recorded",
             detail = "${created.studentName} ($receiptNo · ${created.method.label} · ${created.status.label})",
             reason = "Tuition billing $cleanPeriod"
+        )
+        return created
+    }
+
+    /**
+     * Records a student's 4-skill English progress report (Speaking, Listening, Reading, Writing).
+     * Strictly limited to Owner, Instructor Leader (all 6 branches), or branch-scoped Instructor.
+     */
+    fun recordProgressReport(
+        studentUid: String,
+        termLabel: String,
+        speakingScore: Int,
+        listeningScore: Int,
+        readingScore: Int,
+        writingScore: Int,
+        teacherNote: String,
+        actor: PortalUser
+    ): StudentProgressReport? {
+        if (!actor.canRecordProgressReport) return null
+        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        val hasProvinceAcademicWrite = actor.isOwner || UserRole.INSTRUCTOR_LEADER in actor.allRoles
+        if (!hasProvinceAcademicWrite && student.primaryBranch !in actor.allBranches) return null
+        if (listOf(speakingScore, listeningScore, readingScore, writingScore).any { it !in 0..100 }) {
+            return null
+        }
+        val cleanTerm = termLabel.trim().ifBlank { "Term · ${today.take(7)}" }
+        val overall = StudentProgressAnalyzer.calculateOverallScore(
+            speakingScore, listeningScore, readingScore, writingScore
+        )
+        val division = student.studentDivision ?: Division.ENGLISH_COURSE
+        val promotionReady = division.hasAcademicLevels &&
+            overall >= StudentProgressAnalyzer.PROMOTION_SCORE_THRESHOLD
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val created = StudentProgressReport(
+            id = "prg_${UUID.randomUUID().toString().take(8)}",
+            studentUid = student.uid,
+            studentName = student.displayName,
+            branch = student.primaryBranch,
+            division = division,
+            academicLevel = student.academicLevel,
+            termLabel = cleanTerm,
+            speakingScore = speakingScore,
+            listeningScore = listeningScore,
+            readingScore = readingScore,
+            writingScore = writingScore,
+            overallScore = overall,
+            promotionReady = promotionReady,
+            teacherNote = teacherNote.trim(),
+            instructorUid = actor.uid,
+            instructorName = actorLabel,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        progressReports.add(0, created)
+        appendAudit(
+            actorName = actorLabel,
+            action = "Progress Report Recorded",
+            detail = "${student.displayName} ($cleanTerm · Overall $overall%)",
+            reason = "Student academic evaluation"
         )
         return created
     }

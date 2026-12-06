@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
@@ -81,6 +83,7 @@ fun HomeScreen(
     onOpenInstructorAi: () -> Unit,
     onOpenStudentIntake: () -> Unit,
     onOpenTuition: () -> Unit,
+    onOpenProgress: () -> Unit,
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -300,6 +303,73 @@ fun HomeScreen(
                         text = if (user.canManageTuition) "Manage" else "Receipts",
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        // Academic Progress & At-Risk Alerts Card (Instructors, Leaders, Executives, Parents, Students)
+        if (user.canOpenProgressReports) {
+            val atRiskCount = remember(state.demoUsers, state.studentAttendance, state.progressReports, user) {
+                if (!user.canViewAtRiskAlerts) 0
+                else {
+                    val scopedStudents = state.demoUsers.filter { u ->
+                        u.badgeActive && UserRole.STUDENT in u.allRoles &&
+                            (user.hasProvinceWideAcademicScope || u.primaryBranch in user.allBranches)
+                    }
+                    StudentProgressAnalyzer.evaluateAtRiskStudents(
+                        users = scopedStudents,
+                        attendanceRecords = state.studentAttendance,
+                        progressReports = state.progressReports,
+                        todayYmd = WitaClock.todayYmd()
+                    ).size
+                }
+            }
+            Card(
+                onClick = onOpenProgress,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (user.canViewAtRiskAlerts) "Academic Progress & At-Risk Alerts" else "Academic Progress Reports",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = when {
+                                user.canRecordProgressReport -> "Log Speaking, Listening, Reading & Writing scores and follow up on At-Risk students."
+                                user.canViewAtRiskAlerts -> "Review branch academic scores and automatic At-Risk student alerts."
+                                else -> "View Speaking, Listening, Reading & Writing reports and instructor feedback."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LibertyStatusBadge(
+                        text = when {
+                            user.canViewAtRiskAlerts && atRiskCount > 0 -> "$atRiskCount At-Risk"
+                            user.canRecordProgressReport -> "Evaluate"
+                            else -> "Reports"
+                        },
+                        containerColor = if (user.canViewAtRiskAlerts && atRiskCount > 0) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (user.canViewAtRiskAlerts && atRiskCount > 0) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
                     )
                 }
             }

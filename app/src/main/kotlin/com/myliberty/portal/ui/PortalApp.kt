@@ -53,6 +53,7 @@ import com.myliberty.portal.ui.screens.AttendanceScreen
 import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
+import com.myliberty.portal.ui.screens.StudentProgressScreen
 import com.myliberty.portal.ui.screens.LoginScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
@@ -120,10 +121,15 @@ fun PortalApp(
                 viewModel.setTuitionOpen(false)
             }
 
+            BackHandler(enabled = state.isProgressOpen) {
+                viewModel.setProgressOpen(false)
+            }
+
             BackHandler(
                 enabled = !state.isInstructorAiOpen &&
                     !state.isStudentIntakeOpen &&
                     !state.isTuitionOpen &&
+                    !state.isProgressOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -307,6 +313,15 @@ fun PortalApp(
                                             onClose = { viewModel.setTuitionOpen(false) },
                                             onRecordPayment = viewModel::recordTuitionPayment
                                         )
+                                    } else if (state.isProgressOpen && state.currentUser != null) {
+                                        StudentProgressScreen(
+                                            currentUser = state.currentUser!!,
+                                            allUsers = state.demoUsers,
+                                            attendanceRecords = state.studentAttendance,
+                                            progressReports = state.progressReports,
+                                            onRecordReport = viewModel::recordProgressReport,
+                                            onBack = { viewModel.setProgressOpen(false) }
+                                        )
                                     } else {
                                         when (state.selectedTab) {
                                             PortalTab.HOME -> HomeScreen(
@@ -319,6 +334,7 @@ fun PortalApp(
                                                 onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
                                                 onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
                                                 onOpenTuition = { viewModel.setTuitionOpen(true) },
+                                                onOpenProgress = { viewModel.setProgressOpen(true) },
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )

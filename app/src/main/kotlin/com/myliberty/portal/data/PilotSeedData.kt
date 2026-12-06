@@ -18,6 +18,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -332,6 +333,47 @@ internal object PilotSeedData {
             recordedByUid = "usr_dedi",
             recordedByName = "Dedi Hamzah (Front Office)",
             createdAtLabel = "$today 09:05 WITA"
+        )
+    )
+
+    fun progressReports(today: String): MutableList<StudentProgressReport> = mutableListOf(
+        StudentProgressReport(
+            id = "prg_sample_1",
+            studentUid = "stu_nadia",
+            studentName = "Nadia Yunus",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.MASTER,
+            termLabel = "Term 4 · ${today.take(7)}",
+            speakingScore = 84,
+            listeningScore = 82,
+            readingScore = 88,
+            writingScore = 79,
+            overallScore = 83,
+            promotionReady = true,
+            teacherNote = "Confident speaker in group debates and ready for Grand Master placement.",
+            instructorUid = "usr_rina",
+            instructorName = "Rina Suleman",
+            createdAtLabel = "$today 10:15 WITA"
+        ),
+        StudentProgressReport(
+            id = "prg_sample_2",
+            studentUid = "stu_aisyah",
+            studentName = "Aisyah Suleman",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.KIDS_DIVISION,
+            academicLevel = null,
+            termLabel = "Term 4 · ${today.take(7)}",
+            speakingScore = 62,
+            listeningScore = 66,
+            readingScore = 58,
+            writingScore = 60,
+            overallScore = 62,
+            promotionReady = false,
+            teacherNote = "Shy during phonics reading circle — recommend 10-minute home flashcard practice with parents.",
+            instructorUid = "usr_rina",
+            instructorName = "Rina Suleman",
+            createdAtLabel = "$today 10:30 WITA"
         )
     )
 }

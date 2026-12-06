@@ -1,0 +1,136 @@
+package com.myliberty.portal.export
+
+import com.myliberty.portal.model.AtRiskStudentAlert
+import com.myliberty.portal.model.AttendanceStatus
+import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.UserRole
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/**
+ * On-device Academic Progress & "At-Risk" Student Analyzer ($0 Spark Plan).
+ * Combines attendance consistency (14-day absence / < 75% rate) with recent skill scores (< 65%)
+ * so Instructor Leaders and Operational Leaders can follow up early.
+ */
+object StudentProgressAnalyzer {
+
+    const val AT_RISK_SCORE_THRESHOLD = 65
+    const val PROMOTION_SCORE_THRESHOLD = 70
+    const val AT_RISK_ATTENDANCE_RATE_PERCENT = 75
+    const val AT_RISK_NO_CHECKIN_DAYS = 14L
+
+    fun calculateOverallScore(speaking: Int, listening: Int, reading: Int, writing: Int): Int {
+        return ((speaking + listening + reading + writing) / 4.0 + 0.5).toInt().coerceIn(0, 100)
+    }
+
+    fun evaluateAtRiskStudents(
+        users: List<PortalUser>,
+        attendanceRecords: List<StudentAttendanceRecord>,
+        progressReports: List<StudentProgressReport>,
+        todayYmd: String
+    ): List<AtRiskStudentAlert> {
+        val todayDate = runCatching { LocalDate.parse(todayYmd) }.getOrNull()
+        val activeStudents = users.filter { it.badgeActive && UserRole.STUDENT in it.allRoles }
+
+        return activeStudents.mapNotNull { student ->
+            val reasons = mutableListOf<String>()
+
+            // 1. Academic score risk (latest report < 65%)
+            val latestReport = progressReports.firstOrNull { it.studentUid == student.uid }
+            val latestScore = latestReport?.overallScore
+            val hasAcademicRisk = latestScore != null && latestScore < AT_RISK_SCORE_THRESHOLD
+            if (hasAcademicRisk && latestScore != null) {
+                reasons.add("Low academic score ($latestScore% in ${latestReport.termLabel})")
+            }
+
+            // 2. Attendance risk (< 75% rate with >= 2 records, OR 2+ unexcused absences, OR 14+ days since last check-in)
+            val studentAttendance = attendanceRecords.filter { it.studentUid == student.uid }
+            var attendanceRate: Int? = null
+            var hasAttendanceRisk = false
+            if (studentAttendance.isNotEmpty()) {
+                val presentOrLate = studentAttendance.count {
+                    it.status == AttendanceStatus.PRESENT || it.status == AttendanceStatus.LATE
+                }
+                val rate = (presentOrLate * 100) / studentAttendance.size
+                attendanceRate = rate
+                val unexcusedAbsences = studentAttendance.count { it.status == AttendanceStatus.ABSENT }
+
+                if (studentAttendance.size >= 2 && rate < AT_RISK_ATTENDANCE_RATE_PERCENT) {
+                    reasons.add("Low attendance rate ($rate%)")
+                    hasAttendanceRisk = true
+                } else if (unexcusedAbsences >= 2) {
+                    reasons.add("$unexcusedAbsences unexcused absences recorded")
+                    hasAttendanceRisk = true
+                }
+
+                if (todayDate != null) {
+                    val lastPresentDate = studentAttendance
+                        .filter { it.status == AttendanceStatus.PRESENT || it.status == AttendanceStatus.LATE }
+                        .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+                        .maxOrNull()
+                    if (lastPresentDate != null) {
+                        val daysSince = ChronoUnit.DAYS.between(lastPresentDate, todayDate)
+                        if (daysSince >= AT_RISK_NO_CHECKIN_DAYS) {
+                            reasons.add("No check-in in $daysSince days")
+                            hasAttendanceRisk = true
+                        }
+                    }
+                }
+            }
+
+            if (reasons.isEmpty()) {
+                null
+            } else {
+                AtRiskStudentAlert(
+                    student = student,
+                    reasons = reasons,
+                    latestScore = latestScore,
+                    attendanceRatePercent = attendanceRate,
+                    isHighPriority = hasAcademicRisk && hasAttendanceRisk
+                )
+            }
+        }.sortedWith(
+            compareByDescending<AtRiskStudentAlert> { it.isHighPriority }
+                .thenBy { it.latestScore ?: 101 }
+                .thenBy { it.attendanceRatePercent ?: 101 }
+        )
+    }
+
+    fun buildParentShareMessage(report: StudentProgressReport): String {
+        val lines = buildList {
+            add("*MY LIBERTY INTERNATIONAL ENGLISH SCHOOL*")
+            add("*Student Academic Progress Report*")
+            add("---------------------------------------")
+            add("*Student:* ${report.studentName}")
+            add("*Branch:* ${report.branch.displayName}")
+            add("*Division:* ${report.division.displayName}")
+            if (report.academicLevel != null) {
+                add("*Level:* ${report.academicLevel.displayName}")
+            }
+            add("*Period / Term:* ${report.termLabel}")
+            add("")
+            add("*Skill Scores (0-100):*")
+            add("• Speaking: ${report.speakingScore}")
+            add("• Listening: ${report.listeningScore}")
+            add("• Reading: ${report.readingScore}")
+            add("• Writing: ${report.writingScore}")
+            add("*Overall Average:* ${report.overallScore}%")
+            if (report.promotionReady) {
+                add("*Status:* Ready for Next Level Promotion!")
+            } else if (report.overallScore < AT_RISK_SCORE_THRESHOLD) {
+                add("*Status:* Needs Extra Practice & Support")
+            } else {
+                add("*Status:* Making Steady Progress")
+            }
+            if (report.teacherNote.isNotBlank()) {
+                add("")
+                add("*Instructor Note:* ${report.teacherNote}")
+            }
+            add("---------------------------------------")
+            add("Evaluated by ${report.instructorName} · ${report.createdAtLabel}")
+        }
+        return lines.joinToString("\n")
+    }
+}

@@ -7,6 +7,7 @@ import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
+import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
@@ -758,5 +759,72 @@ class PortalGovernanceAuditTest {
         val csv = TuitionReceiptFormatter.buildTuitionPaymentsCsv(listOf(partial, paid!!))
         assertTrue(csv.contains("\"Receipt No\""))
         assertTrue(csv.contains("\"Nadia Yunus\""))
+    }
+
+    @Test
+    fun studentProgressAndAtRiskAnalyzer_enforcesInstructorAuthorityAndFlagsLowScoresOrAttendance() {
+        val repo = PortalRepository()
+        val instructor = repo.demoUsers.first { it.uid == "usr_rina" }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { it.uid == "stu_nadia" }
+
+        // Front Office CANNOT record academic progress reports
+        assertFalse(frontOffice.canRecordProgressReport)
+        assertTrue(
+            repo.recordProgressReport(
+                studentUid = student.uid,
+                termLabel = "Term 1 · 2027",
+                speakingScore = 80,
+                listeningScore = 80,
+                readingScore = 80,
+                writingScore = 80,
+                teacherNote = "Blocked",
+                actor = frontOffice
+            ) == null
+        )
+
+        // Instructor CAN record for own branch; overall auto-calculates & promotionReady triggers at >= 70%
+        val report = repo.recordProgressReport(
+            studentUid = student.uid,
+            termLabel = "Term 1 · 2027",
+            speakingScore = 76,
+            listeningScore = 80,
+            readingScore = 74,
+            writingScore = 70,
+            teacherNote = "Great progress in reading comprehension.",
+            actor = instructor
+        )
+        assertTrue(report != null)
+        assertEquals(75, report!!.overallScore)
+        assertTrue(report.promotionReady)
+
+        // Share message contains student name, scores, and MY LIBERTY header
+        val shareText = StudentProgressAnalyzer.buildParentShareMessage(report)
+        assertTrue(shareText.contains("MY LIBERTY INTERNATIONAL ENGLISH SCHOOL"))
+        assertTrue(shareText.contains("Nadia Yunus"))
+        assertTrue(shareText.contains("Overall Average:* 75%"))
+
+        // Low score (< 65%) automatically flags student as At-Risk
+        val lowReport = repo.recordProgressReport(
+            studentUid = student.uid,
+            termLabel = "Term 2 · 2027",
+            speakingScore = 55,
+            listeningScore = 60,
+            readingScore = 58,
+            writingScore = 59,
+            teacherNote = "Needs extra speaking drills",
+            actor = instructor
+        )
+        assertTrue(lowReport != null && !lowReport.promotionReady)
+        val alerts = StudentProgressAnalyzer.evaluateAtRiskStudents(
+            users = repo.demoUsers,
+            attendanceRecords = repo.studentAttendance,
+            progressReports = repo.progressReports,
+            todayYmd = WitaClock.todayYmd()
+        )
+        assertTrue(
+            "Student with latest score < 65% must be flagged At-Risk",
+            alerts.any { it.student.uid == student.uid && it.reasons.any { r -> r.contains("Low academic score") } }
+        )
     }
 }

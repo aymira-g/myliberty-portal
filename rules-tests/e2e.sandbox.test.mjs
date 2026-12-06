@@ -339,6 +339,31 @@ test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + N
     }),
     'Parent self-approving own child excuse note',
   );
+
+  // 3D. Academic Progress Report: Instructor CAN create own-branch report, CANNOT modify it (immutable)
+  const progRef = doc(db, 'progressReports', 'prg_e2e_1');
+  await setDoc(progRef, {
+    studentUid,
+    studentName: 'Sandbox Student (Master)',
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    academicLevel: 'master',
+    termLabel: 'Term 4 · 2026-12',
+    speakingScore: 82,
+    listeningScore: 80,
+    readingScore: 85,
+    writingScore: 77,
+    overallScore: 81,
+    promotionReady: true,
+    teacherNote: 'Ready for Grand Master level!',
+    instructorUid: instrUid,
+    instructorName: 'Sandbox Instructor & Parent',
+    createdAt: serverTimestamp(),
+  });
+  await expectDenied(
+    updateDoc(progRef, { overallScore: 99 }),
+    'Instructor modifying immutable progress report',
+  );
 });
 
 test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Checker, Audit Log & Guards', async () => {
@@ -452,6 +477,7 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
   assert.equal((await getDoc(doc(db, 'announcements', 'ann_e2e_fo_kota'))).exists(), true);
   assert.equal((await getDoc(doc(db, 'attendanceRecords', `cls_tt_sbx_1_${studentUid}_${TODAY_YMD}`))).exists(), true);
   assert.equal((await getDoc(doc(db, 'tuitionPayments', 'pay_e2e_1'))).exists(), true);
+  assert.equal((await getDoc(doc(db, 'progressReports', 'prg_e2e_1'))).exists(), true);
 
   // 5B. Student CANNOT escalate own role, level, or badgeActive, and CANNOT post notices or edit/delete receipts
   await expectDenied(
@@ -476,5 +502,9 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
   await expectDenied(
     deleteDoc(doc(db, 'tuitionPayments', 'pay_e2e_1')),
     'Student deleting tuition receipt',
+  );
+  await expectDenied(
+    deleteDoc(doc(db, 'progressReports', 'prg_e2e_1')),
+    'Student deleting progress report',
   );
 });

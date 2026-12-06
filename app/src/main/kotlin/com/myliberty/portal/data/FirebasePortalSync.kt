@@ -27,6 +27,7 @@ import com.myliberty.portal.model.RoleAssignment
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -43,7 +44,8 @@ data class CloudSnapshot(
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
     val studentApplications: List<StudentApplication> = emptyList(),
-    val tuitionPayments: List<TuitionPayment> = emptyList()
+    val tuitionPayments: List<TuitionPayment> = emptyList(),
+    val progressReports: List<StudentProgressReport> = emptyList()
 )
 
 /**
@@ -253,6 +255,22 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseTuitionPayment(it) }
         }.getOrDefault(emptyList())
 
+        // 10. Student Academic Progress Reports
+        val progressReports = runCatching {
+            val snap = when {
+                user.hasProvinceWideAcademicScope ->
+                    db.collection("progressReports").limit(150).get().await()
+                user.canViewAtRiskAlerts ->
+                    db.collection("progressReports").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
+                user.linkedStudentIds.isNotEmpty() ->
+                    db.collection("progressReports").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                UserRole.STUDENT in user.allRoles ->
+                    db.collection("progressReports").whereEqualTo("studentUid", uid).limit(50).get().await()
+                else -> return@runCatching emptyList()
+            }
+            snap.documents.mapNotNull { parseProgressReport(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -262,7 +280,8 @@ class FirebasePortalSync(
             excuseRequests = excuseRequests,
             announcements = announcements,
             studentApplications = studentApplications,
-            tuitionPayments = tuitionPayments
+            tuitionPayments = tuitionPayments,
+            progressReports = progressReports
         )
     }
 
@@ -574,6 +593,29 @@ class FirebasePortalSync(
         db.collection("tuitionPayments").document(payment.id).set(payload).await()
     }
 
+    suspend fun createProgressReport(report: StudentProgressReport): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val payload = hashMapOf<String, Any?>(
+            "studentUid" to report.studentUid,
+            "studentName" to report.studentName,
+            "branchId" to report.branch.id,
+            "divisionId" to report.division.id,
+            "academicLevel" to report.academicLevel?.id,
+            "termLabel" to report.termLabel,
+            "speakingScore" to report.speakingScore,
+            "listeningScore" to report.listeningScore,
+            "readingScore" to report.readingScore,
+            "writingScore" to report.writingScore,
+            "overallScore" to report.overallScore,
+            "promotionReady" to report.promotionReady,
+            "teacherNote" to report.teacherNote,
+            "instructorUid" to actorUid,
+            "instructorName" to report.instructorName,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("progressReports").document(report.id).set(payload).await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id
@@ -770,6 +812,34 @@ class FirebasePortalSync(
             note = doc.getString("note").orEmpty(),
             recordedByUid = doc.getString("recordedByUid").orEmpty(),
             recordedByName = doc.getString("recordedByName") ?: "Staff",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
+        )
+    }
+
+    private fun parseProgressReport(doc: DocumentSnapshot): StudentProgressReport? {
+        val studentUid = doc.getString("studentUid") ?: return null
+        val studentName = doc.getString("studentName") ?: "Student"
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val division = Division.entries.firstOrNull { it.id == doc.getString("divisionId") } ?: Division.ENGLISH_COURSE
+        val level = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return StudentProgressReport(
+            id = doc.id,
+            studentUid = studentUid,
+            studentName = studentName,
+            branch = branch,
+            division = division,
+            academicLevel = level,
+            termLabel = doc.getString("termLabel") ?: "",
+            speakingScore = (doc.getLong("speakingScore") ?: 0L).toInt(),
+            listeningScore = (doc.getLong("listeningScore") ?: 0L).toInt(),
+            readingScore = (doc.getLong("readingScore") ?: 0L).toInt(),
+            writingScore = (doc.getLong("writingScore") ?: 0L).toInt(),
+            overallScore = (doc.getLong("overallScore") ?: 0L).toInt(),
+            promotionReady = doc.getBoolean("promotionReady") ?: false,
+            teacherNote = doc.getString("teacherNote").orEmpty(),
+            instructorUid = doc.getString("instructorUid").orEmpty(),
+            instructorName = doc.getString("instructorName") ?: "Instructor",
             createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }

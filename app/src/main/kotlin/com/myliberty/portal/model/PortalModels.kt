@@ -100,6 +100,18 @@ enum class UserRole(
     /** Can view branch/province tuition dashboard (Owner, Executives, Front Office). */
     val canViewTuitionDashboard: Boolean
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, FRONT_OFFICE)
+
+    /** Can record Student Academic Progress Reports (Owner, Instructor Leader, Instructor). */
+    val canRecordProgressReport: Boolean
+        get() = this in setOf(OWNER, INSTRUCTOR_LEADER, INSTRUCTOR)
+
+    /** Can view branch/province At-Risk Student Alerts & Academic Progress dashboard. */
+    val canViewAtRiskAlerts: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            INSTRUCTOR_LEADER, INSTRUCTOR,
+            OPERATIONAL_LEADER, DIVISION_MANAGER, OPERATIONAL_ADMIN
+        )
 }
 
 data class RoleAssignment(
@@ -138,6 +150,9 @@ data class PortalUser(
     val canSubmitStudentIntake: Boolean get() = allRoles.any { it.canSubmitStudentIntake }
     val canManageTuition: Boolean get() = allRoles.any { it.canManageTuition }
     val canViewTuitionDashboard: Boolean get() = allRoles.any { it.canViewTuitionDashboard }
+    val canRecordProgressReport: Boolean get() = allRoles.any { it.canRecordProgressReport }
+    val canViewAtRiskAlerts: Boolean get() = allRoles.any { it.canViewAtRiskAlerts }
+    val canOpenProgressReports: Boolean get() = canViewAtRiskAlerts || UserRole.STUDENT in allRoles || isParent
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -341,4 +356,32 @@ data class TuitionPayment(
     val recordedByUid: String,
     val recordedByName: String,
     val createdAtLabel: String
+)
+
+data class StudentProgressReport(
+    val id: String,
+    val studentUid: String,
+    val studentName: String,
+    val branch: Branch,
+    val division: Division,
+    val academicLevel: AcademicLevel? = null,
+    val termLabel: String,
+    val speakingScore: Int,
+    val listeningScore: Int,
+    val readingScore: Int,
+    val writingScore: Int,
+    val overallScore: Int,
+    val promotionReady: Boolean,
+    val teacherNote: String = "",
+    val instructorUid: String,
+    val instructorName: String,
+    val createdAtLabel: String
+)
+
+data class AtRiskStudentAlert(
+    val student: PortalUser,
+    val reasons: List<String>,
+    val latestScore: Int?,
+    val attendanceRatePercent: Int?,
+    val isHighPriority: Boolean
 )

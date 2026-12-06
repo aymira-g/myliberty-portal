@@ -1,0 +1,651 @@
+package com.myliberty.portal.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.export.StudentProgressAnalyzer
+import com.myliberty.portal.model.AtRiskStudentAlert
+import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.UserRole
+import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertyEmptyStateCard
+import com.myliberty.portal.ui.components.LibertyHeroBanner
+import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.components.LibertyStatusBadge
+import com.myliberty.portal.ui.theme.LibertyNavy
+import com.myliberty.portal.ui.theme.StatusError
+import com.myliberty.portal.ui.theme.StatusErrorContainer
+import com.myliberty.portal.ui.theme.StatusSuccess
+import com.myliberty.portal.ui.theme.StatusSuccessContainer
+import com.myliberty.portal.ui.theme.StatusWarning
+import com.myliberty.portal.ui.theme.StatusWarningContainer
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudentProgressScreen(
+    currentUser: PortalUser,
+    allUsers: List<PortalUser>,
+    attendanceRecords: List<StudentAttendanceRecord>,
+    progressReports: List<StudentProgressReport>,
+    onRecordReport: (
+        studentUid: String,
+        termLabel: String,
+        speaking: Int,
+        listening: Int,
+        reading: Int,
+        writing: Int,
+        teacherNote: String
+    ) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showRecordDialog by remember { mutableStateOf(false) }
+
+    val visibleStudents = remember(allUsers, currentUser) {
+        allUsers.filter { u ->
+            u.badgeActive && UserRole.STUDENT in u.allRoles && when {
+                currentUser.hasProvinceWideAcademicScope -> true
+                currentUser.canViewAtRiskAlerts -> u.primaryBranch in currentUser.allBranches
+                currentUser.isParent -> u.uid in currentUser.linkedStudentIds
+                else -> u.uid == currentUser.uid
+            }
+        }
+    }
+
+    val visibleReports = remember(progressReports, currentUser) {
+        progressReports.filter { r ->
+            when {
+                currentUser.hasProvinceWideAcademicScope -> true
+                currentUser.canViewAtRiskAlerts -> r.branch in currentUser.allBranches
+                currentUser.isParent && UserRole.STUDENT in currentUser.allRoles ->
+                    r.studentUid == currentUser.uid || r.studentUid in currentUser.linkedStudentIds
+                currentUser.isParent -> r.studentUid in currentUser.linkedStudentIds
+                else -> r.studentUid == currentUser.uid
+            }
+        }
+    }
+
+    val atRiskAlerts = remember(visibleStudents, attendanceRecords, visibleReports) {
+        if (!currentUser.canViewAtRiskAlerts) emptyList()
+        else StudentProgressAnalyzer.evaluateAtRiskStudents(
+            users = visibleStudents,
+            attendanceRecords = attendanceRecords,
+            progressReports = visibleReports,
+            todayYmd = WitaClock.todayYmd()
+        )
+    }
+
+    val filteredReports = remember(visibleReports, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) visibleReports
+        else visibleReports.filter {
+            it.studentName.lowercase().contains(q) ||
+                it.termLabel.lowercase().contains(q) ||
+                it.division.displayName.lowercase().contains(q) ||
+                it.branch.displayName.lowercase().contains(q)
+        }
+    }
+
+    val promotionReadyCount = visibleReports.count { it.promotionReady }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Back to Home", style = MaterialTheme.typography.labelMedium)
+                }
+
+                if (currentUser.canRecordProgressReport) {
+                    Button(
+                        onClick = { showRecordDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = LibertyNavy),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Record Report", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        item {
+            LibertyHeroBanner(
+                badgeText = if (currentUser.hasProvinceWideAcademicScope) "All 6 Gorontalo Branches" else currentUser.primaryBranch.displayName,
+                title = "Academic Progress & Alerts",
+                subtitle = if (currentUser.canViewAtRiskAlerts) {
+                    "4-skill English evaluations (Speaking, Listening, Reading, Writing) and automatic At-Risk student alerts."
+                } else {
+                    "Track Speaking, Listening, Reading & Writing scores, teacher feedback, and level promotion readiness."
+                }
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LibertyMetricCard(
+                    label = "Reports",
+                    value = visibleReports.size.toString(),
+                    caption = "Logged evaluations",
+                    icon = Icons.Rounded.Assessment,
+                    modifier = Modifier.weight(1f)
+                )
+                LibertyMetricCard(
+                    label = "Promo Ready",
+                    value = promotionReadyCount.toString(),
+                    caption = "70%+ Course avg",
+                    icon = Icons.Rounded.CheckCircle,
+                    modifier = Modifier.weight(1f)
+                )
+                if (currentUser.canViewAtRiskAlerts) {
+                    LibertyMetricCard(
+                        label = "At-Risk",
+                        value = atRiskAlerts.size.toString(),
+                        caption = if (atRiskAlerts.isNotEmpty()) "Needs follow-up" else "All on track",
+                        isAlert = atRiskAlerts.isNotEmpty(),
+                        icon = Icons.Rounded.WarningAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (currentUser.canViewAtRiskAlerts) {
+            item {
+                val tabs = listOf(
+                    "Reports (${visibleReports.size})",
+                    "At-Risk (${atRiskAlerts.size})"
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    tabs.forEachIndexed { index, label ->
+                        SegmentedButton(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (selectedTab == 0 || !currentUser.canViewAtRiskAlerts) {
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    placeholder = { Text("Search student, term, or division...") }
+                )
+            }
+
+            if (filteredReports.isEmpty()) {
+                item {
+                    LibertyEmptyStateCard(
+                        icon = Icons.Rounded.School,
+                        title = "No Progress Reports Yet",
+                        subtitle = if (currentUser.canRecordProgressReport) {
+                            "Tap 'Record Report' above to log Speaking, Listening, Reading & Writing scores."
+                        } else {
+                            "Progress reports recorded by instructors will appear here automatically."
+                        }
+                    )
+                }
+            } else {
+                items(filteredReports, key = { it.id }) { report ->
+                    ProgressReportCard(
+                        report = report,
+                        onShare = {
+                            val text = StudentProgressAnalyzer.buildParentShareMessage(report)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "MyLiberty Progress Report - ${report.studentName}")
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Progress Report"))
+                        }
+                    )
+                }
+            }
+        } else {
+            if (atRiskAlerts.isEmpty()) {
+                item {
+                    LibertyEmptyStateCard(
+                        icon = Icons.Rounded.CheckCircle,
+                        title = "No At-Risk Students Flagged",
+                        subtitle = "All active students in your scope have healthy attendance (>= 75%) and academic scores (>= 65%)."
+                    )
+                }
+            } else {
+                items(atRiskAlerts, key = { it.student.uid }) { alert ->
+                    AtRiskAlertCard(alert = alert)
+                }
+            }
+        }
+    }
+
+    if (showRecordDialog) {
+        RecordProgressReportDialog(
+            students = visibleStudents,
+            onDismiss = { showRecordDialog = false },
+            onSave = { studentUid, term, spk, lis, rdg, wrt, note ->
+                onRecordReport(studentUid, term, spk, lis, rdg, wrt, note)
+                showRecordDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProgressReportCard(
+    report: StudentProgressReport,
+    onShare: () -> Unit
+) {
+    val isLowScore = report.overallScore < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD
+    val (statusLabel, statusBg, statusFg) = when {
+        report.promotionReady -> Triple("Promotion Ready", StatusSuccessContainer, StatusSuccess)
+        isLowScore -> Triple("Needs Support", StatusErrorContainer, StatusError)
+        else -> Triple("Steady Progress", StatusWarningContainer, StatusWarning)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        report.studentName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        buildString {
+                            append(report.division.displayName)
+                            if (report.academicLevel != null) append(" · ${report.academicLevel.displayName}")
+                            append(" · ${report.branch.displayName}")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${report.termLabel} · ${report.createdAtLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "${report.overallScore}%",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isLowScore) StatusError else LibertyNavy
+                    )
+                    LibertyStatusBadge(
+                        text = statusLabel,
+                        containerColor = statusBg,
+                        contentColor = statusFg
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SkillScoreChip("Speaking", report.speakingScore, Modifier.weight(1f))
+                SkillScoreChip("Listening", report.listeningScore, Modifier.weight(1f))
+                SkillScoreChip("Reading", report.readingScore, Modifier.weight(1f))
+                SkillScoreChip("Writing", report.writingScore, Modifier.weight(1f))
+            }
+
+            if (report.teacherNote.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Instructor Note: ${report.teacherNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "By ${report.instructorName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onShare,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share Report", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkillScoreChip(label: String, score: Int, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "$score",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (score < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD) StatusError else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun AtRiskAlertCard(alert: AtRiskStudentAlert) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (alert.isHighPriority) StatusError.copy(alpha = 0.65f) else StatusWarning.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        alert.student.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        buildString {
+                            append(alert.student.studentDivision?.displayName ?: "Student")
+                            if (alert.student.academicLevel != null) append(" · ${alert.student.academicLevel.displayName}")
+                            append(" · ${alert.student.primaryBranch.displayName}")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                LibertyStatusBadge(
+                    text = if (alert.isHighPriority) "High Priority" else "Needs Follow-Up",
+                    containerColor = if (alert.isHighPriority) StatusErrorContainer else StatusWarningContainer,
+                    contentColor = if (alert.isHighPriority) StatusError else StatusWarning
+                )
+            }
+
+            alert.reasons.forEach { reason ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = StatusError,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(reason, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordProgressReportDialog(
+    students: List<PortalUser>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int, Int, Int, Int, String) -> Unit
+) {
+    var selectedStudent by remember { mutableStateOf(students.firstOrNull()) }
+    var termLabel by remember { mutableStateOf("Term · ${WitaClock.todayYmd().take(7)}") }
+    var speakingText by remember { mutableStateOf("80") }
+    var listeningText by remember { mutableStateOf("80") }
+    var readingText by remember { mutableStateOf("80") }
+    var writingText by remember { mutableStateOf("80") }
+    var teacherNote by remember { mutableStateOf("") }
+
+    val spk = speakingText.toIntOrNull()
+    val lis = listeningText.toIntOrNull()
+    val rdg = readingText.toIntOrNull()
+    val wrt = writingText.toIntOrNull()
+    val validScores = listOf(spk, lis, rdg, wrt).all { it != null && it in 0..100 }
+    val previewOverall = if (validScores) {
+        StudentProgressAnalyzer.calculateOverallScore(spk!!, lis!!, rdg!!, wrt!!)
+    } else null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record Student Progress Report", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (students.isEmpty()) {
+                    Text(
+                        "No active students found in your assigned branch.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StatusError
+                    )
+                } else {
+                    LibertyDropdown(
+                        label = "Student",
+                        selectedText = selectedStudent?.let { "${it.displayName} (${it.primaryBranch.displayName})" } ?: "Select student",
+                        options = students,
+                        optionLabel = { "${it.displayName} (${it.studentDivision?.displayName ?: "Student"})" },
+                        onSelect = { selectedStudent = it }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = termLabel,
+                    onValueChange = { termLabel = it },
+                    label = { Text("Term / Period Label") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = speakingText,
+                        onValueChange = { speakingText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Speaking") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = listeningText,
+                        onValueChange = { listeningText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Listening") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = readingText,
+                        onValueChange = { readingText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Reading") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = writingText,
+                        onValueChange = { writingText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Writing") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (previewOverall != null) {
+                    val ready = selectedStudent?.studentDivision?.hasAcademicLevels == true &&
+                        previewOverall >= StudentProgressAnalyzer.PROMOTION_SCORE_THRESHOLD
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (previewOverall < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD) StatusErrorContainer else StatusSuccessContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Overall Average: $previewOverall%")
+                                if (ready) append(" · Ready for Next Level!")
+                                else if (previewOverall < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD) append(" · Flags At-Risk Alert")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (previewOverall < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD) StatusError else StatusSuccess,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = teacherNote,
+                    onValueChange = { teacherNote = it },
+                    label = { Text("Instructor Note (visible to Parents)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedStudent != null && validScores,
+                onClick = {
+                    selectedStudent?.let { stu ->
+                        onSave(stu.uid, termLabel, spk!!, lis!!, rdg!!, wrt!!, teacherNote)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = LibertyNavy)
+            ) {
+                Text("Save Report")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
