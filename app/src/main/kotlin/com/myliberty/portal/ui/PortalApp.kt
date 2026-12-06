@@ -192,6 +192,7 @@ fun PortalApp(
                         state = state,
                         onToggleKioskMode = viewModel::setKioskMode,
                         onUpdateKioskPin = viewModel::updateKioskExitPin,
+                        onSetKioskSoundEnabled = viewModel::setKioskSoundEnabled,
                         onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,
                         onClearKioskConfirmation = viewModel::clearKioskConfirmation,
                         onSetPunchMode = viewModel::setKioskPunchMode,

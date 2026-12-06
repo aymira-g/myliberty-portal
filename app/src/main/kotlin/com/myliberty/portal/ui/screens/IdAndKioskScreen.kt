@@ -49,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.delay
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.qr.KioskFeedbackTone
 import com.myliberty.portal.qr.KioskQrCameraView
 import com.myliberty.portal.qr.QrCodeGenerator
 import com.myliberty.portal.ui.PortalUiState
@@ -63,6 +64,7 @@ fun IdAndKioskScreen(
     state: PortalUiState,
     onToggleKioskMode: (Boolean) -> Unit,
     onUpdateKioskPin: (String) -> Boolean,
+    onSetKioskSoundEnabled: (Boolean) -> Unit,
     onTryExitKioskWithPin: (String) -> Boolean,
     onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
@@ -75,6 +77,7 @@ fun IdAndKioskScreen(
     if (state.isKioskModeActive) {
         KioskScannerModeView(
             state = state,
+            onSetKioskSoundEnabled = onSetKioskSoundEnabled,
             onTryExitKioskWithPin = onTryExitKioskWithPin,
             onClearKioskConfirmation = onClearKioskConfirmation,
             onSetPunchMode = onSetPunchMode,
@@ -245,6 +248,7 @@ fun IdAndKioskScreen(
 @Composable
 private fun KioskScannerModeView(
     state: PortalUiState,
+    onSetKioskSoundEnabled: (Boolean) -> Unit,
     onTryExitKioskWithPin: (String) -> Boolean,
     onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
@@ -261,9 +265,17 @@ private fun KioskScannerModeView(
         showExitPinDialog = true
     }
 
-    // Auto-clear the visual verification banner after 4 seconds so the next visitor sees a clean screen
+    // Play crisp Kiosk feedback chime & auto-clear visual verification banner after 4 seconds
     LaunchedEffect(state.lastKioskConfirmation) {
-        if (state.lastKioskConfirmation != null) {
+        val conf = state.lastKioskConfirmation
+        if (conf != null) {
+            if (state.kioskSoundEnabled) {
+                when {
+                    !conf.success -> KioskFeedbackTone.playError()
+                    conf.isDuplicateIgnored -> KioskFeedbackTone.playDuplicate()
+                    else -> KioskFeedbackTone.playSuccess()
+                }
+            }
             delay(4000L)
             onClearKioskConfirmation()
         }
@@ -342,11 +354,18 @@ private fun KioskScannerModeView(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                OutlinedButton(onClick = {
-                    pinInput = ""
-                    showExitPinDialog = true
-                }) {
-                    Text("Unlock / Exit")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = state.kioskSoundEnabled,
+                        onClick = { onSetKioskSoundEnabled(!state.kioskSoundEnabled) },
+                        label = { Text(if (state.kioskSoundEnabled) "Sound On" else "Muted") }
+                    )
+                    OutlinedButton(onClick = {
+                        pinInput = ""
+                        showExitPinDialog = true
+                    }) {
+                        Text("Unlock / Exit")
+                    }
                 }
             }
 

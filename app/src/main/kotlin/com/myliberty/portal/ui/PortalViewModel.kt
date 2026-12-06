@@ -50,6 +50,7 @@ data class PortalUiState(
     val selectedDay: String = "Mon",
     val isKioskModeActive: Boolean = false,
     val kioskExitPin: String = "2026",
+    val kioskSoundEnabled: Boolean = true,
     val kioskPinError: String? = null,
     val isInstructorAiOpen: Boolean = false,
     val isAiLoading: Boolean = false,
@@ -105,20 +106,26 @@ class PortalViewModel(
         if (appContext != null) return
         val ctx = context.applicationContext
         appContext = ctx
-        val cached = OfflinePortalCache.load(ctx) ?: return
-        if (cached.timetables.isNotEmpty()) {
-            repository.timetableEntries.clear()
-            repository.timetableEntries.addAll(cached.timetables)
-        }
-        if (cached.announcements.isNotEmpty()) {
-            repository.announcements.clear()
-            repository.announcements.addAll(cached.announcements)
+        val savedPin = OfflinePortalCache.loadKioskExitPin(ctx)
+        val savedSound = OfflinePortalCache.loadKioskSoundEnabled(ctx)
+        val cached = OfflinePortalCache.load(ctx)
+        if (cached != null) {
+            if (cached.timetables.isNotEmpty()) {
+                repository.timetableEntries.clear()
+                repository.timetableEntries.addAll(cached.timetables)
+            }
+            if (cached.announcements.isNotEmpty()) {
+                repository.announcements.clear()
+                repository.announcements.addAll(cached.announcements)
+            }
         }
         _uiState.update {
             it.copy(
+                kioskExitPin = savedPin ?: it.kioskExitPin,
+                kioskSoundEnabled = savedSound,
                 timetable = repository.timetableEntries.toList(),
                 announcements = repository.announcements.toList(),
-                lastOfflineCacheLabel = cached.savedAtLabel
+                lastOfflineCacheLabel = cached?.savedAtLabel ?: it.lastOfflineCacheLabel
             )
         }
     }
@@ -378,14 +385,20 @@ class PortalViewModel(
             _uiState.update { it.copy(kioskPinError = "Kiosk PIN must be exactly 4 digits.") }
             return false
         }
+        appContext?.let { OfflinePortalCache.saveKioskExitPin(it, clean) }
         _uiState.update {
             it.copy(
                 kioskExitPin = clean,
                 kioskPinError = null,
-                bannerMessage = "Kiosk exit PIN updated"
+                bannerMessage = "Kiosk exit PIN updated & saved on this device"
             )
         }
         return true
+    }
+
+    fun setKioskSoundEnabled(enabled: Boolean) {
+        appContext?.let { OfflinePortalCache.saveKioskSoundEnabled(it, enabled) }
+        _uiState.update { it.copy(kioskSoundEnabled = enabled) }
     }
 
     fun tryExitKioskWithPin(enteredPin: String): Boolean {

@@ -25,6 +25,8 @@ object OfflinePortalCache {
     private const val KEY_TIMETABLES = "timetables_data"
     private const val KEY_ANNOUNCEMENTS = "announcements_data"
     private const val KEY_SAVED_AT = "saved_at_wita"
+    private const val KEY_KIOSK_EXIT_PIN = "kiosk_exit_pin"
+    private const val KEY_KIOSK_SOUND_ENABLED = "kiosk_sound_enabled"
 
     fun save(
         context: Context,
@@ -51,6 +53,26 @@ object OfflinePortalCache {
             announcements = deserializeAnnouncements(annRaw),
             savedAtLabel = savedAt
         )
+    }
+
+    fun saveKioskExitPin(context: Context, pin: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_KIOSK_EXIT_PIN, pin).apply()
+    }
+
+    fun loadKioskExitPin(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_KIOSK_EXIT_PIN, null)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    }
+
+    fun saveKioskSoundEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_KIOSK_SOUND_ENABLED, enabled).apply()
+    }
+
+    fun loadKioskSoundEnabled(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_KIOSK_SOUND_ENABLED, true)
     }
 
     // --- Pure-Kotlin Serialization (100% JVM unit-testable) ---

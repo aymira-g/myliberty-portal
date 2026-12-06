@@ -127,3 +127,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Custom Clock-Out Time & Reason Dialog (`AttendanceScreen.kt`):**
   - Replaced the hardcoded `17:00 WITA` missing Clock-Out fix with a **Fix Missing Clock-Out** dialog featuring quick presets (`15:30`, `17:00`, `18:00`, `20:00`), custom 24-hour `HH:mm` time entry, live Payroll shift-hours preview (`PayrollSummaryCalculator`), and a required Audit Log reason (strictly preserving Maker-Checker no self-approval).
   - Added unit tests in `PortalGovernanceAuditTest.kt` and synced `docs/CHANGELOG.md`.
+- **Kiosk Mode Real-Desk Polish (Scan Chimes + Device-Persisted Staff PIN):**
+  - Added built-in Android `ToneGenerator` audio feedback (`qr/KioskFeedbackTone.kt`: crisp success chime, neutral duplicate beep, and clear error tone) with a **Sound On / Muted** toggle in `IdAndKioskScreen.kt`.
+  - Persisted the custom 4-digit **Kiosk Staff Exit PIN** and sound preference locally on the device via `OfflinePortalCache.kt` so settings survive app restarts and tablet reboots; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
