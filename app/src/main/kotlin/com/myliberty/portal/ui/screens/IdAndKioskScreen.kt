@@ -254,13 +254,22 @@ fun IdAndKioskScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    OutlinedButton(
-                        onClick = { showReissueConfirmDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reissue_badge_button")
-                    ) {
-                        Text("Lost Badge? Revoke & Reissue New QR")
+                    if (user.canManageDirectory) {
+                        OutlinedButton(
+                            onClick = { showReissueConfirmDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reissue_badge_button")
+                        ) {
+                            Text("Lost Badge? Revoke & Reissue New QR")
+                        }
+                    } else {
+                        Text(
+                            text = "Lost your printed badge? Ask Front Office or Operational Admin to revoke your old QR and issue a new one.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }

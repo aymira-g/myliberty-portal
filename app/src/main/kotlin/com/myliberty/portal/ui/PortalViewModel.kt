@@ -270,14 +270,33 @@ class PortalViewModel(
     }
 
     fun signInWithEmail(email: String, password: String) {
-        if (email.isBlank() || password.isBlank()) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.isBlank()) {
             _uiState.update { it.copy(loginError = "Please enter your email and password.", loginNotice = null) }
             return
         }
-        // Try live Firebase Authentication first; fall back to local pilot demo accounts if offline/not yet created.
+        if (!cleanEmail.contains("@") || !cleanEmail.contains(".")) {
+            _uiState.update {
+                it.copy(
+                    loginError = "Please enter a valid email address (for example: name@myliberty.sch.id).",
+                    loginNotice = null
+                )
+            }
+            return
+        }
+        if (cleanEmail.endsWith("@sandbox.myliberty.local", ignoreCase = true) && _uiState.value.localSandboxHost == null) {
+            _uiState.update {
+                it.copy(
+                    loginError = "Sandbox emails only work when connected to your PC's Local Sandbox. To test here right now, scroll down and tap any Debug Pilot Preview card.",
+                    loginNotice = null
+                )
+            }
+            return
+        }
+        // Try live Firebase Authentication first; in debug builds fall back to offline pilot demo accounts if matched.
         viewModelScope.launch {
             _uiState.update { it.copy(isSigningIn = true, loginError = null, loginNotice = null) }
-            val firebaseResult = firebaseSync.signInWithEmail(email, password)
+            val firebaseResult = firebaseSync.signInWithEmail(cleanEmail, password)
             if (firebaseResult.isSuccess) {
                 val user = firebaseResult.getOrThrow()
                 val banner = if (user.profilePendingAdminSetup) {
@@ -299,19 +318,42 @@ class PortalViewModel(
                 }
                 refreshFromFirebase()
             } else {
-                val localUser = repository.findUserByEmail(email)
+                val localUser = if (com.myliberty.portal.BuildConfig.DEBUG && _uiState.value.localSandboxHost == null) {
+                    repository.findUserByEmail(cleanEmail)
+                } else {
+                    null
+                }
                 if (localUser != null) {
                     signInAs(localUser)
                 } else {
                     _uiState.update {
                         it.copy(
                             isSigningIn = false,
-                            loginError = firebaseResult.exceptionOrNull()?.localizedMessage
-                                ?: "Account not found. Try a Quick Pilot Preview account below!"
+                            loginError = formatFriendlyAuthError(firebaseResult.exceptionOrNull())
                         )
                     }
                 }
             }
+        }
+    }
+
+    private fun formatFriendlyAuthError(error: Throwable?): String {
+        val raw = error?.localizedMessage.orEmpty()
+        return when {
+            raw.contains("credential is incorrect", ignoreCase = true) ||
+                raw.contains("INVALID_LOGIN_CREDENTIALS", ignoreCase = true) ||
+                raw.contains("password is invalid", ignoreCase = true) ||
+                raw.contains("no user record", ignoreCase = true) ->
+                "Email or password didn't match. Check for typos, tap 'Continue with Google Workspace' if you sign in with Google, or tap 'Forgot Password?' to set a password."
+            raw.contains("badly formatted", ignoreCase = true) ->
+                "Please enter a valid email address."
+            raw.contains("network", ignoreCase = true) ->
+                "No internet connection. Please check your Wi-Fi or mobile data and try again."
+            raw.contains("too-many-requests", ignoreCase = true) ||
+                raw.contains("unusual activity", ignoreCase = true) ->
+                "Too many sign-in attempts. Please wait a minute and try again."
+            raw.isNotBlank() -> raw
+            else -> "Unable to sign in. Please check your email and password."
         }
     }
 

@@ -435,7 +435,7 @@ fun AttendanceScreen(
                 val visibleStudents = when {
                     user.canTakeClassRollCall || user.canEditOrReviewAttendance -> periodSummary.filteredStudentRecords
                     user.linkedStudentIds.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in user.linkedStudentIds }
-                    else -> state.studentAttendance.filter { it.studentUid == user.uid }
+                    else -> state.studentAttendance.filter { user.matchesUid(it.studentUid) }
                 }
 
                 Text(
@@ -507,7 +507,7 @@ fun AttendanceScreen(
                 val visibleLogs = if (user.canEditOrReviewAttendance) {
                     periodSummary.filteredStaffLogs
                 } else {
-                    state.staffTimeLogs.filter { it.staffUid == user.uid }
+                    state.staffTimeLogs.filter { user.matchesUid(it.staffUid) }
                 }
 
                 Text(
@@ -578,7 +578,7 @@ fun AttendanceScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     if (user.canEditOrReviewAttendance) {
-                                        if (log.staffUid == user.uid) {
+                                        if (user.matchesUid(log.staffUid)) {
                                             Text(
                                                 text = "Self-approval blocked — another authorized admin must fix your timecard.",
                                                 style = MaterialTheme.typography.bodySmall,

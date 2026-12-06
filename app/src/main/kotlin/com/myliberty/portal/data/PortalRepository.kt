@@ -356,7 +356,7 @@ class PortalRepository {
         val newUser = PortalUser(
             uid = cleanId,
             displayName = displayName.trim(),
-            email = email.trim(),
+            email = email.trim().lowercase(),
             badgeToken = badgeToken,
             badgeActive = true,
             assignments = assignments,
@@ -420,7 +420,7 @@ class PortalRepository {
         }
         val updated = old.copy(
             displayName = displayName.trim().ifBlank { old.displayName },
-            email = email.trim().ifBlank { old.email },
+            email = email.trim().lowercase().ifBlank { old.email.lowercase() },
             assignments = assignments,
             studentDivision = if (isStudent) studentDivision else null,
             ageGroup = if (isStudent) ageGroup else null,

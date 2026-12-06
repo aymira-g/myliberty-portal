@@ -30,6 +30,7 @@ rules_version = '2';
 //   - studentDivision: string (optional/nullable, valid Division ID)
 //   - ageGroup: string (optional/nullable, valid AgeGroup ID)
 //   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//   - claimedFromUid: string (optional/nullable, usr_* placeholder UID claimed on first login, immutable)
 //
 // Collection: guardianLinks
 // Document ID: linkId
@@ -53,6 +54,7 @@ rules_version = '2';
 //   - endTime: string (required, HH:MM 24h)
 //   - ageGroup: string (optional/nullable, valid AgeGroup ID)
 //   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//   - claimedFromUid: string (optional/nullable, usr_* placeholder UID claimed on first login, immutable)
 //
 // Collection: kioskDevices
 // Document ID: deviceId
@@ -143,6 +145,7 @@ rules_version = '2';
 //   - divisionId: string (required, valid Division ID)
 //   - ageGroup: string (optional/nullable, valid AgeGroup ID)
 //   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
+//   - claimedFromUid: string (optional/nullable, usr_* placeholder UID claimed on first login, immutable)
 //   - paymentPlan: string (optional/nullable, MONTHLY | PER_TERM | FULL_COURSE)
 //   - notes: string (optional/nullable, 0..500 chars)
 //   - status: string (required, PENDING on create; PENDING | APPROVED | ARCHIVED)
@@ -337,6 +340,69 @@ service cloud.firestore {
              studentUid in currentUser().linkedStudentIds;
     }
 
+    function isPreCreatedPlaceholderId(uid) {
+      return uid is string && uid.matches('^usr_[A-Za-z0-9_-]{3,120}$');
+    }
+
+    function isOwnOrClaimedUid(targetUid) {
+      return isOwner(targetUid) ||
+             (currentUserExists() &&
+              'claimedFromUid' in currentUser() &&
+              currentUser().claimedFromUid == targetUid);
+    }
+
+    function isVerifiedEmailMatch(targetEmail) {
+      return isAuthenticated() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             targetEmail is string &&
+             targetEmail == request.auth.token.email;
+    }
+
+    function matchesPreCreatedProfileData(src, data) {
+      return src.badgeActive == true &&
+             src.email is string &&
+             src.email.lower() == request.auth.token.email.lower() &&
+             data.email.lower() == src.email.lower() &&
+             data.displayName == src.displayName &&
+             data.roles == src.roles &&
+             data.branchIds == src.branchIds &&
+             data.badgeToken == src.badgeToken &&
+             data.badgeActive == src.badgeActive &&
+             (('linkedStudentIds' in src && src.linkedStudentIds != null)
+               ? ('linkedStudentIds' in data && data.linkedStudentIds == src.linkedStudentIds)
+               : (!('linkedStudentIds' in data) || data.linkedStudentIds == null || data.linkedStudentIds == [])) &&
+             (('studentDivision' in src && src.studentDivision != null)
+               ? ('studentDivision' in data && data.studentDivision == src.studentDivision)
+               : (!('studentDivision' in data) || data.studentDivision == null)) &&
+             (('ageGroup' in src && src.ageGroup != null)
+               ? ('ageGroup' in data && data.ageGroup == src.ageGroup)
+               : (!('ageGroup' in data) || data.ageGroup == null)) &&
+             (('academicLevel' in src && src.academicLevel != null)
+               ? ('academicLevel' in data && data.academicLevel == src.academicLevel)
+               : (!('academicLevel' in data) || data.academicLevel == null));
+    }
+
+    function matchesPreCreatedProfile(srcId, data) {
+      let srcPath = /databases/$(database)/documents/users/$(srcId);
+      return exists(srcPath) && matchesPreCreatedProfileData(get(srcPath).data, data);
+    }
+
+    function isValidPreCreatedProfileClaim(uid, data) {
+      return isOwner(uid) &&
+             !currentUserExists() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             'claimedFromUid' in data &&
+             isPreCreatedPlaceholderId(data.claimedFromUid) &&
+             data.claimedFromUid != uid &&
+             matchesPreCreatedProfile(data.claimedFromUid, data);
+    }
+
     // ===============================================================
     // Generic Field & Schema Validation Helpers
     // ===============================================================
@@ -462,7 +528,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'displayName', 'email', 'roles', 'branchIds',
                'badgeToken', 'badgeActive', 'linkedStudentIds',
-               'studentDivision', 'ageGroup', 'academicLevel'
+               'studentDivision', 'ageGroup', 'academicLevel',
+               'claimedFromUid'
              ]) &&
              hasRequiredFields([
                'displayName', 'email', 'roles', 'branchIds', 'badgeToken', 'badgeActive'
@@ -489,7 +556,10 @@ service cloud.firestore {
               isValidAgeGroup(data.ageGroup)) &&
              (!('academicLevel' in data) ||
               data.academicLevel == null ||
-              isValidAcademicLevel(data.academicLevel));
+              isValidAcademicLevel(data.academicLevel)) &&
+             (!('claimedFromUid' in data) ||
+              data.claimedFromUid == null ||
+              isPreCreatedPlaceholderId(data.claimedFromUid));
     }
 
     function isValidGuardianLink(data) {
@@ -917,19 +987,24 @@ service cloud.firestore {
     // ===============================================================
     match /users/{uid} {
       allow read: if isOwner(uid) ||
+                     isLinkedParentOf(uid) ||
+                     isVerifiedEmailMatch(resource.data.email) ||
                      isExecutive() ||
                      (isBranchStaff() && sharesBranchWith(resource.data.branchIds));
 
-      // Directory managers only: owner (any valid user) or operational_admin
-      // (non-executive roles only, branchIds must be a subset of their own branchIds)
+      // Directory managers only (owner or branch-scoped operational_admin),
+      // OR a verified-email user claiming their exact admin pre-created usr_* profile on first sign-in.
       allow create: if isValidUser(request.resource.data) &&
                        uidUnchanged() &&
-                       isDirectoryManager() &&
                        (
-                         isOwnerRole() ||
-                         (isStrictOperationalAdmin() &&
-                          !hasExecutiveRole(request.resource.data.roles) &&
-                          hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))
+                         (isDirectoryManager() &&
+                          (
+                            isOwnerRole() ||
+                            (isStrictOperationalAdmin() &&
+                             !hasExecutiveRole(request.resource.data.roles) &&
+                             hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))
+                          )) ||
+                         isValidPreCreatedProfileClaim(uid, request.resource.data)
                        );
 
       allow update: if isValidUser(request.resource.data) &&
@@ -938,7 +1013,7 @@ service cloud.firestore {
                          // Owner can update any valid user profile
                          isOwnerRole() ||
                          // Operational admins can update non-executive users in their branch,
-                         // cannot grant executive roles, cannot modify their own roles/branchIds,
+                         // cannot grant executive roles, cannot modify their own roles/branchIds/claimedFromUid,
                          // and cannot assign branches outside their own assignment
                          (isDirectoryManager() &&
                           isStrictOperationalAdmin() &&
@@ -946,7 +1021,7 @@ service cloud.firestore {
                           !hasExecutiveRole(request.resource.data.roles) &&
                           sharesBranchWith(resource.data.branchIds) &&
                           (uid != request.auth.uid ||
-                           areImmutableFieldsUnchanged(['roles', 'branchIds'])) &&
+                           areImmutableFieldsUnchanged(['roles', 'branchIds', 'claimedFromUid'])) &&
                           (areImmutableFieldsUnchanged(['branchIds']) ||
                            hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))) ||
                          // Regular users can only update their own displayName;
@@ -955,12 +1030,19 @@ service cloud.firestore {
                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']) &&
                           areImmutableFieldsUnchanged([
                             'roles', 'branchIds', 'badgeToken', 'badgeActive',
-                            'linkedStudentIds', 'email', 'studentDivision', 'ageGroup', 'academicLevel'
+                            'linkedStudentIds', 'email', 'studentDivision',
+                            'ageGroup', 'academicLevel', 'claimedFromUid'
                           ]))
                        );
 
-      // Only owner can delete user profiles
-      allow delete: if isOwnerRole();
+      // Only owner can delete user profiles, except a verified user cleaning up
+      // the admin-created usr_* placeholder document they just claimed into their own UID.
+      allow delete: if isOwnerRole() ||
+                       (isPreCreatedPlaceholderId(uid) &&
+                        isVerifiedEmailMatch(resource.data.email) &&
+                        currentUserExists() &&
+                        'claimedFromUid' in currentUser() &&
+                        currentUser().claimedFromUid == uid);
     }
 
     // ===============================================================
@@ -1051,7 +1133,7 @@ service cloud.firestore {
       // Executives and Instructor Leaders have province-wide academic read access
       // across all Gorontalo branches; regular instructors remain branch-scoped.
       allow read: if isAuthenticated() &&
-                     (resource.data.studentUid == request.auth.uid ||
+                     (isOwnOrClaimedUid(resource.data.studentUid) ||
                       isLinkedParentOf(resource.data.studentUid) ||
                       isExecutive() ||
                       isInstructorLeader() ||
@@ -1081,7 +1163,7 @@ service cloud.firestore {
     // ===============================================================
     match /staffTimeLogs/{logId} {
       allow read: if isAuthenticated() &&
-                     (resource.data.staffUid == request.auth.uid ||
+                     (isOwnOrClaimedUid(resource.data.staffUid) ||
                       isExecutive() ||
                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
 
@@ -1102,9 +1184,9 @@ service cloud.firestore {
                         (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
 
       // Maker-Checker: no employee (not even operational admin or executive) may edit or
-      // approve their own timecard. Server-authoritative updatedAt when present.
+      // approve their own timecard (including pre-login claimed timecards). Server-authoritative updatedAt when present.
       allow update: if isValidStaffTimeLog(request.resource.data) &&
-                       resource.data.staffUid != request.auth.uid &&
+                       !isOwnOrClaimedUid(resource.data.staffUid) &&
                        areImmutableFieldsUnchanged(['staffUid', 'branchId', 'date']) &&
                        (!('updatedAt' in request.resource.data) ||
                         request.resource.data.updatedAt == null ||
@@ -1252,7 +1334,7 @@ service cloud.firestore {
       // parents can read their own receipts.
       allow read: if isExecutive() ||
                      (isFrontOffice() && isAssignedToBranch(resource.data.branchId)) ||
-                     isOwner(resource.data.studentUid) ||
+                     isOwnOrClaimedUid(resource.data.studentUid) ||
                      isLinkedParentOf(resource.data.studentUid);
 
       // STRICT: ONLY owner and branch-scoped front_office may create tuition receipts;
@@ -1282,7 +1364,7 @@ service cloud.firestore {
                      isInstructorLeader() ||
                      (hasAnyRole(['instructor', 'operational_leader', 'division_manager', 'operational_admin']) &&
                       isAssignedToBranch(resource.data.branchId)) ||
-                     isOwner(resource.data.studentUid) ||
+                     isOwnOrClaimedUid(resource.data.studentUid) ||
                      isLinkedParentOf(resource.data.studentUid);
 
       // STRICT: ONLY owner (all 6 branches), instructor_leader (all 6 branches), or

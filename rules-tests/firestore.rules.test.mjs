@@ -471,3 +471,147 @@ test('10. /announcements allows ONLY Owner (any/all) & branch-scoped Front Offic
   await assertSucceeds(deleteDoc(doc(foDb, 'announcements', 'ann_kota')));
   await assertSucceeds(deleteDoc(doc(ownerDb, 'announcements', 'ann_all')));
 });
+
+test('11. Linked Parent can read their verified child profile card, blocked from reading unrelated students', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_parent_only'), {
+      displayName: 'Ibu Aisyah',
+      email: 'ibu.aisyah@example.com',
+      roles: ['parent'],
+      branchIds: ['kota_gorontalo'],
+      linkedStudentIds: ['uid_child_aisyah'],
+      badgeToken: 'MLB-1111-2222',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_child_aisyah'), {
+      displayName: 'Aisyah Suleman',
+      email: 'aisyah@example.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-3333-4444',
+      badgeActive: true,
+      studentDivision: 'kids_division',
+      ageGroup: 'kindergarten_a',
+    });
+    await setDoc(doc(db, 'users', 'uid_other_student'), {
+      displayName: 'Other Student',
+      email: 'other@example.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-5555-6666',
+      badgeActive: true,
+    });
+  });
+
+  const parentDb = testEnv.authenticatedContext('uid_parent_only').firestore();
+  await assertSucceeds(getDoc(doc(parentDb, 'users', 'uid_child_aisyah')));
+  await assertFails(getDoc(doc(parentDb, 'users', 'uid_other_student')));
+});
+
+test('12. Verified-email first-login claiming links admin pre-created usr_* profile without privilege escalation', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'usr_pre12345'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia.yunus@gmail.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-NAD1-8899',
+      badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
+    });
+    await setDoc(doc(db, 'users', 'usr_inactive99'), {
+      displayName: 'Deactivated User',
+      email: 'inactive@gmail.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-DEAD-0000',
+      badgeActive: false,
+    });
+  });
+
+  // Unverified email CANNOT claim
+  const unverifiedDb = testEnv
+    .authenticatedContext('fb_nadia_unverified', {
+      email: 'nadia.yunus@gmail.com',
+      email_verified: false,
+    })
+    .firestore();
+  await assertFails(getDoc(doc(unverifiedDb, 'users', 'usr_pre12345')));
+  await assertFails(
+    setDoc(doc(unverifiedDb, 'users', 'fb_nadia_unverified'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia.yunus@gmail.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-NAD1-8899',
+      badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
+      claimedFromUid: 'usr_pre12345',
+    }),
+  );
+
+  // Verified email user CANNOT tamper/escalate roles during claim
+  const verifiedNadiaDb = testEnv
+    .authenticatedContext('fb_nadia_real', {
+      email: 'nadia.yunus@gmail.com',
+      email_verified: true,
+    })
+    .firestore();
+  await assertSucceeds(getDoc(doc(verifiedNadiaDb, 'users', 'usr_pre12345')));
+  await assertFails(
+    setDoc(doc(verifiedNadiaDb, 'users', 'fb_nadia_real'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia.yunus@gmail.com',
+      roles: ['owner'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-NAD1-8899',
+      badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
+      claimedFromUid: 'usr_pre12345',
+    }),
+  );
+
+  // Exact verbatim claim succeeds and allows cleaning up the old usr_* placeholder
+  await assertSucceeds(
+    setDoc(doc(verifiedNadiaDb, 'users', 'fb_nadia_real'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia.yunus@gmail.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-NAD1-8899',
+      badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
+      claimedFromUid: 'usr_pre12345',
+    }),
+  );
+  await assertSucceeds(deleteDoc(doc(verifiedNadiaDb, 'users', 'usr_pre12345')));
+
+  // Verified email CANNOT claim an inactive/revoked profile
+  const inactiveUserDb = testEnv
+    .authenticatedContext('fb_inactive_real', {
+      email: 'inactive@gmail.com',
+      email_verified: true,
+    })
+    .firestore();
+  await assertFails(
+    setDoc(doc(inactiveUserDb, 'users', 'fb_inactive_real'), {
+      displayName: 'Deactivated User',
+      email: 'inactive@gmail.com',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-DEAD-0000',
+      badgeActive: false,
+      claimedFromUid: 'usr_inactive99',
+    }),
+  );
+});

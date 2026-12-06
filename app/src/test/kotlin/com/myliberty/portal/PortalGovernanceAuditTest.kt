@@ -858,4 +858,29 @@ class PortalGovernanceAuditTest {
         assertTrue("Bottleneck radar should detect pilot missing clock-out", summary.totalMissingClockOuts >= 1)
         assertTrue("Bottleneck radar should detect pilot pending intake", summary.totalPendingIntake >= 1)
     }
+
+    @Test
+    fun addPerson_normalizesEmailToLowercase_andClaimedUidMatchesHistory() {
+        val repo = PortalRepository()
+        val added = repo.addPerson(
+            displayName = "Fajar Ismail",
+            email = "  Fajar.Ismail@MyLiberty.SCH.ID ",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = "Owner"
+        )
+        assertEquals("fajar.ismail@myliberty.sch.id", added.email)
+        assertTrue(added.uid.startsWith("usr_"))
+
+        val claimed = added.copy(
+            uid = "firebase_uid_fajar_999",
+            claimedFromUid = added.uid
+        )
+        assertTrue(claimed.matchesUid("firebase_uid_fajar_999"))
+        assertTrue(claimed.matchesUid(added.uid))
+        assertFalse(claimed.matchesUid("usr_someone_else"))
+    }
 }

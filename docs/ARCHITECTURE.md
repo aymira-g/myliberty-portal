@@ -60,7 +60,7 @@ flowchart TD
 - **Region:** `asia-southeast2` (Jakarta — closest to Gorontalo).
 - **Plan:** **Spark (\$0/month)** — no Cloud Functions or paid Cloud Storage required in V1. *(Note: On Spark, exceeding a daily quota pauses that service until the next day; local timetable caching keeps daily reads very low.)*
 - **Security Rules:** [`firestore.rules`](../firestore.rules) enforces:
-  - Directory writes (`/users`, `/guardianLinks`, `/timetables`) strictly for `owner` and branch-scoped `operational_admin` (anti-escalation: cannot grant executive roles).
+  - Directory writes (`/users`, `/guardianLinks`, `/timetables`) strictly for `owner` and branch-scoped `operational_admin` (anti-escalation: cannot grant executive roles), plus safe **verified-email first-login profile claiming** (`claimedFromUid`) so pre-created `usr_*` profiles link seamlessly to a user's real Firebase UID without privilege escalation and preserve read access to attendance, timecards, tuition receipts, and progress reports.
   - Province-wide read on `/timetables` and `/attendanceRecords` for `instructor_leader`.
   - Maker-Checker no self-approval (`resource.data.staffUid != request.auth.uid`) on `/staffTimeLogs` updates.
   - Deterministic daily timecard ID (`{staffUid}_{YYYY-MM-DD}`), server timestamps (`request.time`), and active `kioskDeviceId` verification against `/kioskDevices`.

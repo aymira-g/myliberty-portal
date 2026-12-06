@@ -116,9 +116,9 @@ fun StudentProgressScreen(
                 currentUser.hasProvinceWideAcademicScope -> true
                 currentUser.canViewAtRiskAlerts -> r.branch in currentUser.allBranches
                 currentUser.isParent && UserRole.STUDENT in currentUser.allRoles ->
-                    r.studentUid == currentUser.uid || r.studentUid in currentUser.linkedStudentIds
+                    currentUser.matchesUid(r.studentUid) || r.studentUid in currentUser.linkedStudentIds
                 currentUser.isParent -> r.studentUid in currentUser.linkedStudentIds
-                else -> r.studentUid == currentUser.uid
+                else -> currentUser.matchesUid(r.studentUid)
             }
         }
     }

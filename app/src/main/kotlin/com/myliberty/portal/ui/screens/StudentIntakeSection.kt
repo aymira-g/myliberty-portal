@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -393,25 +394,28 @@ fun StudentIntakeCockpit(
                                         )
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                             ) {
-                                Text("WhatsApp")
+                                Text("WhatsApp", maxLines = 1)
                             }
                         }
                         if (app.status == ApplicationStatus.PENDING && canApprove) {
                             Button(
                                 onClick = { approvingApp = app },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                             ) {
-                                Text("Approve & Place")
+                                Text("Approve", maxLines = 1)
                             }
                         }
                         if (app.status == ApplicationStatus.PENDING && canArchiveOrRestore) {
                             OutlinedButton(
                                 onClick = { archivingApp = app },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                             ) {
-                                Text("Archive")
+                                Text("Archive", maxLines = 1)
                             }
                         }
                         if (app.status == ApplicationStatus.ARCHIVED && canArchiveOrRestore) {

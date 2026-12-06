@@ -89,7 +89,7 @@ fun TuitionScreen(
             user.canViewAllBranches -> state.tuitionPayments
             user.canManageTuition -> state.tuitionPayments.filter { it.branch in user.allBranches }
             user.linkedStudentIds.isNotEmpty() -> state.tuitionPayments.filter { it.studentUid in user.linkedStudentIds }
-            else -> state.tuitionPayments.filter { it.studentUid == user.uid }
+            else -> state.tuitionPayments.filter { user.matchesUid(it.studentUid) }
         }
     }
 

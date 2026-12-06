@@ -131,7 +131,8 @@ data class PortalUser(
     val ageGroup: AgeGroup? = null,
     val academicLevel: AcademicLevel? = null,
     val linkedStudentIds: List<String> = emptyList(),
-    val profilePendingAdminSetup: Boolean = false
+    val profilePendingAdminSetup: Boolean = false,
+    val claimedFromUid: String? = null
 ) {
     val isEmployee: Boolean get() = assignments.any { it.role.isEmployee }
     val primaryBranch: Branch get() = assignments.first().branch
@@ -157,6 +158,9 @@ data class PortalUser(
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
         get() = displayName.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+
+    /** Matches either the user's live Firebase UID or the pre-created usr_* UID they claimed on first login. */
+    fun matchesUid(targetUid: String): Boolean = uid == targetUid || (claimedFromUid != null && claimedFromUid == targetUid)
 }
 
 data class TimetableEntry(

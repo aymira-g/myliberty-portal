@@ -100,16 +100,76 @@ class FirebasePortalSync(
     private suspend fun loadPortalUser(firebaseUser: FirebaseUser, fallbackEmail: String): PortalUser {
         val uid = firebaseUser.uid
         val doc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
-        return if (doc != null && doc.exists()) {
-            parsePortalUser(doc, fallbackEmail)
+        if (doc != null && doc.exists()) {
+            return parsePortalUser(doc, fallbackEmail)
+        }
+
+        // Safe $0 first-login linking: if an Owner or Operational Admin pre-created a
+        // usr_... profile for this user's verified email (via Manage -> People, Bulk CSV,
+        // or Student Intake), claim it automatically into /users/{uid}.
+        val claimedUser = tryClaimPreCreatedProfile(firebaseUser)
+        if (claimedUser != null) {
+            return claimedUser
+        }
+
+        return PortalUser(
+            uid = uid,
+            displayName = firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
+            email = (firebaseUser.email ?: fallbackEmail).trim().lowercase(),
+            badgeToken = "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
+            assignments = listOf(RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE)),
+            profilePendingAdminSetup = true
+        )
+    }
+
+    private suspend fun tryClaimPreCreatedProfile(firebaseUser: FirebaseUser): PortalUser? {
+        val verifiedEmail = firebaseUser.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+        if (!firebaseUser.isEmailVerified) return null
+
+        val matchingDocs = runCatching {
+            db.collection("users")
+                .whereEqualTo("email", verifiedEmail)
+                .limit(5)
+                .get()
+                .await()
+                .documents
+        }.getOrNull().orEmpty()
+
+        val placeholderDoc = matchingDocs.firstOrNull { d ->
+            d.id.startsWith("usr_") &&
+                d.id != firebaseUser.uid &&
+                (d.getBoolean("badgeActive") == true)
+        } ?: return null
+
+        val payload = hashMapOf<String, Any?>(
+            "displayName" to placeholderDoc.getString("displayName"),
+            "email" to (placeholderDoc.getString("email") ?: verifiedEmail).trim().lowercase(),
+            "roles" to (placeholderDoc.get("roles") as? List<*>),
+            "branchIds" to (placeholderDoc.get("branchIds") as? List<*>),
+            "badgeToken" to placeholderDoc.getString("badgeToken"),
+            "badgeActive" to (placeholderDoc.getBoolean("badgeActive") ?: true),
+            "claimedFromUid" to placeholderDoc.id
+        )
+        placeholderDoc.get("linkedStudentIds")?.let { payload["linkedStudentIds"] = it }
+        placeholderDoc.getString("studentDivision")?.let { payload["studentDivision"] = it }
+        placeholderDoc.getString("ageGroup")?.let { payload["ageGroup"] = it }
+        placeholderDoc.getString("academicLevel")?.let { payload["academicLevel"] = it }
+
+        val claimSaved = runCatching {
+            db.collection("users").document(firebaseUser.uid).set(payload).await()
+        }.isSuccess
+        if (!claimSaved) return null
+
+        // Clean up the old usr_* placeholder doc so Manage -> People has no duplicate entry
+        runCatching { db.collection("users").document(placeholderDoc.id).delete().await() }
+
+        val freshDoc = runCatching { db.collection("users").document(firebaseUser.uid).get().await() }.getOrNull()
+        return if (freshDoc != null && freshDoc.exists()) {
+            parsePortalUser(freshDoc, verifiedEmail)
         } else {
-            PortalUser(
-                uid = uid,
-                displayName = firebaseUser.displayName ?: fallbackEmail.substringBefore("@"),
-                email = firebaseUser.email ?: fallbackEmail,
-                badgeToken = "MLB-${uid.take(4).uppercase()}-${uid.takeLast(4).uppercase()}",
-                assignments = listOf(RoleAssignment(UserRole.STUDENT, Branch.KOTA_GORONTALO, Division.ENGLISH_COURSE)),
-                profilePendingAdminSetup = true
+            parsePortalUser(placeholderDoc, verifiedEmail).copy(
+                uid = firebaseUser.uid,
+                claimedFromUid = placeholderDoc.id
             )
         }
     }
@@ -140,6 +200,7 @@ class FirebasePortalSync(
      */
     suspend fun fetchLiveSnapshot(user: PortalUser): Result<CloudSnapshot> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Not signed in to Firebase.")
+        val selfUids = listOfNotNull(uid, user.claimedFromUid).distinct()
         val branchIds = user.assignments.map { it.branch.id }.distinct().ifEmpty { listOf(Branch.KOTA_GORONTALO.id) }
 
         // 1. Directory Users
@@ -150,6 +211,15 @@ class FirebasePortalSync(
                 user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("users").whereArrayContainsAny("branchIds", branchIds.take(10)).limit(200).get().await()
                         .documents.map { parsePortalUser(it) }
+                user.linkedStudentIds.isNotEmpty() -> {
+                    val linkedChildren = user.linkedStudentIds.take(10).mapNotNull { childId ->
+                        runCatching { db.collection("users").document(childId).get().await() }
+                            .getOrNull()
+                            ?.takeIf { it.exists() }
+                            ?.let { parsePortalUser(it) }
+                    }
+                    (listOf(user) + linkedChildren).distinctBy { it.uid }
+                }
                 else -> listOf(user)
             }
         }.getOrDefault(listOf(user))
@@ -173,6 +243,8 @@ class FirebasePortalSync(
                     db.collection("attendanceRecords").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
                 user.linkedStudentIds.isNotEmpty() ->
                     db.collection("attendanceRecords").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(100).get().await()
+                selfUids.size > 1 ->
+                    db.collection("attendanceRecords").whereIn("studentUid", selfUids).limit(100).get().await()
                 else ->
                     db.collection("attendanceRecords").whereEqualTo("studentUid", uid).limit(100).get().await()
             }
@@ -187,6 +259,8 @@ class FirebasePortalSync(
                     db.collection("staffTimeLogs").limit(200).get().await()
                 user.canEditOrReviewAttendance ->
                     db.collection("staffTimeLogs").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
+                selfUids.size > 1 ->
+                    db.collection("staffTimeLogs").whereIn("staffUid", selfUids).limit(100).get().await()
                 else ->
                     db.collection("staffTimeLogs").whereEqualTo("staffUid", uid).limit(100).get().await()
             }
@@ -248,6 +322,8 @@ class FirebasePortalSync(
                     db.collection("tuitionPayments").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
                 user.linkedStudentIds.isNotEmpty() ->
                     db.collection("tuitionPayments").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
+                    db.collection("tuitionPayments").whereIn("studentUid", selfUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles ->
                     db.collection("tuitionPayments").whereEqualTo("studentUid", uid).limit(50).get().await()
                 else -> return@runCatching emptyList()
@@ -264,6 +340,8 @@ class FirebasePortalSync(
                     db.collection("progressReports").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
                 user.linkedStudentIds.isNotEmpty() ->
                     db.collection("progressReports").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
+                    db.collection("progressReports").whereIn("studentUid", selfUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles ->
                     db.collection("progressReports").whereEqualTo("studentUid", uid).limit(50).get().await()
                 else -> return@runCatching emptyList()
@@ -423,7 +501,7 @@ class FirebasePortalSync(
         if (auth.currentUser == null) return@runCatching
         val payload = hashMapOf<String, Any?>(
             "displayName" to user.displayName,
-            "email" to user.email,
+            "email" to user.email.trim().lowercase(),
             "badgeToken" to user.badgeToken,
             "badgeActive" to user.badgeActive,
             "roles" to user.assignments.map { it.role.id }.distinct(),
@@ -433,6 +511,7 @@ class FirebasePortalSync(
             "ageGroup" to user.ageGroup?.id,
             "academicLevel" to user.academicLevel?.id
         )
+        user.claimedFromUid?.let { payload["claimedFromUid"] = it }
         db.collection("users").document(user.uid).set(payload).await()
     }
 
@@ -644,7 +723,8 @@ class FirebasePortalSync(
             studentDivision = studentDiv,
             ageGroup = ageGroup,
             academicLevel = level,
-            linkedStudentIds = (doc.get("linkedStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            linkedStudentIds = (doc.get("linkedStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+            claimedFromUid = doc.getString("claimedFromUid")
         )
     }
 

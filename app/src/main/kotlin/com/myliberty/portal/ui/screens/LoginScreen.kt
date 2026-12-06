@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -54,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +108,10 @@ fun LoginScreen(
                         onValueChange = { resetEmailInput = it },
                         label = { Text("Email address") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            autoCorrectEnabled = false
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reset_password_email_input")
@@ -274,6 +280,10 @@ fun LoginScreen(
                     label = { Text("Email address") },
                     singleLine = true,
                     enabled = !isBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("login_email_input")
@@ -284,6 +294,10 @@ fun LoginScreen(
                     label = { Text("Password") },
                     singleLine = true,
                     enabled = !isBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false
+                    ),
                     visualTransformation = if (passwordVisible) {
                         VisualTransformation.None
                     } else {

@@ -27,7 +27,7 @@ It is designed around two core principles:
 ---
 
 ## Key Features Built in V1 (Kota Gorontalo Pilot)
-- **Email/Password + Google Workspace Sign-In** (native Android Credential Manager + Firebase Auth).
+- **Email/Password + Google Workspace Sign-In with Automatic First-Login Profile Linking** (native Android Credential Manager + Firebase Auth — when a teacher, parent, or newly approved student signs in with a verified Google email for the first time, the app automatically links their admin-created profile, roles, QR badge, and history at \$0 cost).
 - **Single Unified Multi-Role Dashboard + Branch Notice Board** — Employees with multiple roles (e.g., Instructor + Operational Leader + Parent) see all their tools (Kiosk, Instructor AI, My Children, Timecards) on **one unified Home screen** simultaneously — zero role switching required. Includes a **Notice Board** where strictly **Owner** (any branch or **All 6 Gorontalo Branches**) and **Front Office** (their assigned branch) can post, pin, and remove announcements.
 - **Physical Badge QR + Printable Lanyard Card Exporter** — Every student and employee has an unguessable QR code (`MLB-XXXX-XXXX`) with lost-badge Revoke & Reissue, plus a 1-tap **"Share / Print Lanyard Badge PNG"** button (Owner & Operational Admin) that generates a crisp Liberty Navy & Dark White lanyard card ready to print or share.
 - **Unified Branch Kiosk Mode (Screen-Level PIN Exit Guard)** — Live on-device camera QR scanner (Front & Back camera toggle) for Employee Clock-In/Out and Student Check-In, with a 4-digit Staff Exit PIN guard (pair with Android App Pinning on reception tablets), 2-minute duplicate scan protection, and a 4-second auto-clearing visual verification screen for Front Office.
