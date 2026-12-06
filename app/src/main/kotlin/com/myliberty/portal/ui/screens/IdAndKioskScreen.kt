@@ -1,8 +1,10 @@
 package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -30,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,14 +56,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.delay
+import com.myliberty.portal.R
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.qr.KioskFeedbackTone
 import com.myliberty.portal.qr.KioskQrCameraView
 import com.myliberty.portal.qr.QrCodeGenerator
 import com.myliberty.portal.ui.PortalUiState
-import com.myliberty.portal.ui.theme.LibertyGold
+import com.myliberty.portal.ui.theme.LibertyDarkWhite
 import com.myliberty.portal.ui.theme.LibertyNavy
+import com.myliberty.portal.ui.theme.LibertyNavyDark
+import com.myliberty.portal.ui.theme.LibertyNavyMid
 import com.myliberty.portal.ui.theme.StatusSuccess
 import com.myliberty.portal.ui.theme.StatusSuccessContainer
 
@@ -90,6 +102,35 @@ fun IdAndKioskScreen(
     val qrBitmap = remember(user.badgeToken) {
         QrCodeGenerator.generateBadgeQr(user.badgeToken)
     }
+    var showReissueConfirmDialog by remember { mutableStateOf(false) }
+
+    if (showReissueConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showReissueConfirmDialog = false },
+            title = { Text("Revoke & Reissue Badge QR?") },
+            text = {
+                Text(
+                    "Your current printed lanyard QR badge (${user.badgeToken}) will stop working immediately at the Branch Kiosk, and a brand-new QR code will be created. Continue?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showReissueConfirmDialog = false
+                        onReissueBadge()
+                    },
+                    modifier = Modifier.testTag("confirm_reissue_badge_button")
+                ) {
+                    Text("Revoke & Reissue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReissueConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -101,41 +142,70 @@ fun IdAndKioskScreen(
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Branded Liberty Navy & Gold ID Card Header Strip
+                // Branded Liberty Navy & Dark White ID Card Header matching printed physical lanyard
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(LibertyNavy)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(LibertyNavyMid, LibertyNavy, LibertyNavyDark)
+                            )
+                        )
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "MYLIBERTY OFFICIAL ID BADGE",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LibertyGold,
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.myliberty_seal),
+                            contentDescription = "MyLiberty Official School Seal",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, LibertyDarkWhite, CircleShape)
                         )
-                        Text(
-                            text = user.displayName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "${user.rolesSummary} · ${user.primaryBranch.displayName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "MYLIBERTY OFFICIAL ID BADGE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LibertyDarkWhite,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = user.displayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${user.rolesSummary} · ${user.primaryBranch.displayName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LibertyDarkWhite.copy(alpha = 0.88f)
+                            )
+                        }
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(LibertyDarkWhite)
+                )
 
                 Column(
                     modifier = Modifier
@@ -185,8 +255,10 @@ fun IdAndKioskScreen(
                     )
 
                     OutlinedButton(
-                        onClick = onReissueBadge,
-                        modifier = Modifier.fillMaxWidth()
+                        onClick = { showReissueConfirmDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reissue_badge_button")
                     ) {
                         Text("Lost Badge? Revoke & Reissue New QR")
                     }
@@ -258,6 +330,15 @@ private fun KioskScannerModeView(
     var manualCode by remember { mutableStateOf("") }
     var showExitPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
+    val view = LocalView.current
+
+    // Keep Front Office tablet or phone screen awake while Kiosk Mode is active (zero extra permissions)
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
 
     // Block Android Back gesture/button while Kiosk Mode is locked — require 4-digit Staff PIN
     BackHandler(enabled = true) {

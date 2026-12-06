@@ -7,19 +7,36 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+enum class AppThemeMode(val id: String, val label: String) {
+    SYSTEM("system", "Auto"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    fun next(): AppThemeMode = when (this) {
+        SYSTEM -> LIGHT
+        LIGHT -> DARK
+        DARK -> SYSTEM
+    }
+
+    companion object {
+        fun fromId(id: String?): AppThemeMode =
+            entries.firstOrNull { it.id == id } ?: SYSTEM
+    }
+}
+
 private val LibertyLightColorScheme = lightColorScheme(
     primary = LibertyNavy,
     onPrimary = Color.White,
     primaryContainer = LibertyNavyLight,
     onPrimaryContainer = LibertyNavyDark,
-    secondary = LibertyGold,
+    secondary = LibertySlateAccent,
     onSecondary = Color.White,
-    secondaryContainer = LibertyGoldSoft,
-    onSecondaryContainer = LibertyGoldDark,
-    tertiary = LibertyGold,
+    secondaryContainer = LibertyDarkWhiteSoft,
+    onSecondaryContainer = LibertyDarkWhiteText,
+    tertiary = LibertyNavyMid,
     onTertiary = Color.White,
-    tertiaryContainer = LibertyGoldSoft,
-    onTertiaryContainer = LibertyGoldDark,
+    tertiaryContainer = LibertyDarkWhite,
+    onTertiaryContainer = LibertyNavyDark,
     background = LightBackground,
     onBackground = LightOnSurface,
     surface = LightSurface,
@@ -39,14 +56,14 @@ private val LibertyDarkColorScheme = darkColorScheme(
     onPrimary = LibertyNavyDark,
     primaryContainer = LibertyNavy,
     onPrimaryContainer = LibertyNavyLight,
-    secondary = LibertyGoldOnDark,
-    onSecondary = LibertyGoldDark,
-    secondaryContainer = Color(0xFF3E2B05),
-    onSecondaryContainer = LibertyGoldSoft,
-    tertiary = LibertyGoldOnDark,
-    onTertiary = LibertyGoldDark,
-    tertiaryContainer = Color(0xFF3E2B05),
-    onTertiaryContainer = LibertyGoldSoft,
+    secondary = LibertyDarkWhiteOnDark,
+    onSecondary = LibertyNavyDark,
+    secondaryContainer = LibertyDarkWhiteContainerDark,
+    onSecondaryContainer = LibertyDarkWhiteOnDark,
+    tertiary = LibertyDarkWhite,
+    onTertiary = LibertyNavyDark,
+    tertiaryContainer = LibertyDarkWhiteContainerDark,
+    onTertiaryContainer = LibertyDarkWhite,
     background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
@@ -62,16 +79,21 @@ private val LibertyDarkColorScheme = darkColorScheme(
 )
 
 /**
- * Official MyLiberty Portal Material 3 Theme (Liberty Navy Blue & Warm Gold).
- * Uses brand colors consistently across all phones & Front Office Kiosk tablets,
- * with clean Light Mode first and automatic Dark Mode support.
+ * Official MyLiberty Portal Material 3 Theme (Liberty Navy Blue & Dark White).
+ * Supports System Auto, crisp Light Mode, and glare-free Dark Mode consistently
+ * across all Android phones & Front Office Kiosk tablets.
  */
 @Composable
 fun MyLibertyPortalTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) LibertyDarkColorScheme else LibertyLightColorScheme
+    val useDarkTheme = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+    val colorScheme = if (useDarkTheme) LibertyDarkColorScheme else LibertyLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

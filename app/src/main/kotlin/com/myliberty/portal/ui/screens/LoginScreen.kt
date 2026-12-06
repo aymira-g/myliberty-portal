@@ -1,7 +1,11 @@
 package com.myliberty.portal.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,17 +14,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,61 +48,211 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.R
 import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.ui.theme.AppThemeMode
+import com.myliberty.portal.ui.theme.LibertyDarkWhite
+import com.myliberty.portal.ui.theme.LibertyNavy
+import com.myliberty.portal.ui.theme.LibertyNavyDark
+import com.myliberty.portal.ui.theme.LibertyNavyMid
 
 @Composable
 fun LoginScreen(
     demoUsers: List<PortalUser>,
+    themeMode: AppThemeMode,
+    onCycleThemeMode: () -> Unit,
+    isRestoringSession: Boolean,
+    isSigningIn: Boolean,
     errorMessage: String?,
+    noticeMessage: String?,
     localSandboxHost: String?,
     onConnectLocalSandbox: (String) -> Unit,
     onEmailSignIn: (String, String) -> Unit,
+    onSendPasswordReset: (String) -> Unit,
     onGoogleWorkspaceSignIn: () -> Unit,
     onQuickDemoSignIn: (PortalUser) -> Unit
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var resetEmailInput by remember { mutableStateOf("") }
     var sandboxHostInput by remember { mutableStateOf(localSandboxHost ?: "10.0.2.2") }
+    val isBusy = isSigningIn || isRestoringSession
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    if (showForgotPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showForgotPasswordDialog = false },
+            title = { Text("Reset Your Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your MyLiberty account email and we will send you a password reset link.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = resetEmailInput,
+                        onValueChange = { resetEmailInput = it },
+                        label = { Text("Email address") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset_password_email_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showForgotPasswordDialog = false
+                        onSendPasswordReset(resetEmailInput)
+                    },
+                    modifier = Modifier.testTag("send_reset_link_button")
+                ) {
+                    Text("Send Reset Link")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgotPasswordDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.myliberty_seal),
-                contentDescription = "MyLiberty International English School Official Seal",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-            )
-            Text(
-                text = "MyLiberty Portal",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "Kota Gorontalo Pilot · Unified School & Staff Attendance",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Signature Liberty Navy & Dark White Brand Header Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(LibertyNavyMid, LibertyNavy, LibertyNavyDark)
+                                )
+                            )
+                            .padding(horizontal = 20.dp, vertical = 22.dp)
+                    ) {
+                        val themeIcon = when (themeMode) {
+                            AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                            AppThemeMode.LIGHT -> Icons.Filled.LightMode
+                            AppThemeMode.DARK -> Icons.Filled.DarkMode
+                        }
+                        IconButton(
+                            onClick = onCycleThemeMode,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .testTag("login_theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = themeIcon,
+                                contentDescription = "Switch Theme (${themeMode.label})",
+                                tint = LibertyDarkWhite
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.myliberty_seal),
+                                contentDescription = "MyLiberty International English School Official Seal",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .clip(CircleShape)
+                                    .border(2.5.dp, LibertyDarkWhite, CircleShape)
+                            )
+                            Surface(
+                                color = LibertyDarkWhite.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, LibertyDarkWhite.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = "GORONTALO · 6 EQUAL BRANCHES",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LibertyDarkWhite
+                                )
+                            }
+                            Text(
+                                text = "MyLiberty Portal",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Kota Gorontalo Pilot · Unified School & Staff Attendance",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LibertyDarkWhite.copy(alpha = 0.9f),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    // Sleek Dark White accent strip at bottom of header
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(LibertyDarkWhite)
+                    )
+                }
+            }
+
+        if (isRestoringSession) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "Restoring your MyLiberty session...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
         }
 
         Card(
@@ -104,16 +273,68 @@ fun LoginScreen(
                     onValueChange = { email = it },
                     label = { Text("Email address") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("login_email_input")
                 )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text("Password") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = !isBusy,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("toggle_password_visibility_button")
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Filled.VisibilityOff
+                                } else {
+                                    Icons.Filled.Visibility
+                                },
+                                contentDescription = if (passwordVisible) {
+                                    "Hide password"
+                                } else {
+                                    "Show password"
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("login_password_input")
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = {
+                            resetEmailInput = email.trim()
+                            showForgotPasswordDialog = true
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("forgot_password_button")
+                    ) {
+                        Text("Forgot Password?")
+                    }
+                }
+                if (noticeMessage != null) {
+                    Text(
+                        text = noticeMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 if (errorMessage != null) {
                     Text(
                         text = errorMessage,
@@ -123,15 +344,40 @@ fun LoginScreen(
                 }
                 Button(
                     onClick = { onEmailSignIn(email, password) },
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("email_sign_in_button")
                 ) {
-                    Text("Sign In with Email")
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Signing In...")
+                    } else {
+                        Text("Sign In with Email")
+                    }
                 }
                 OutlinedButton(
                     onClick = onGoogleWorkspaceSignIn,
-                    modifier = Modifier.fillMaxWidth()
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("google_sign_in_button")
                 ) {
-                    Text("Continue with Google Workspace")
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Opening Google Sign-In...")
+                    } else {
+                        Text("Continue with Google Workspace")
+                    }
                 }
             }
         }
@@ -263,6 +509,7 @@ fun LoginScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 }

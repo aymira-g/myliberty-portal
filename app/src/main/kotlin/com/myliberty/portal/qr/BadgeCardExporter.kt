@@ -38,8 +38,8 @@ object BadgeCardExporter {
         val canvas = Canvas(bitmap)
 
         val navy = Color.parseColor("#12355B")
-        val gold = Color.parseColor("#D99B26")
-        val lightBg = Color.parseColor("#F6F8FB")
+        val darkWhite = Color.parseColor("#D8DFE8")
+        val lightBg = Color.parseColor("#F4F6FA")
         val darkText = Color.parseColor("#101828")
         val mutedText = Color.parseColor("#475467")
 
@@ -48,7 +48,7 @@ object BadgeCardExporter {
 
         // Outer card border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D0D7E2")
+            color = Color.parseColor("#CBD5E1")
             style = Paint.Style.STROKE
             strokeWidth = 4f
         }
@@ -59,20 +59,20 @@ object BadgeCardExporter {
         canvas.drawRoundRect(RectF(12f, 12f, CARD_WIDTH - 12f, 290f), 36f, 36f, headerPaint)
         canvas.drawRect(12f, 220f, CARD_WIDTH - 12f, 290f, headerPaint)
 
-        // Warm Gold accent strip
-        val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = gold }
-        canvas.drawRect(12f, 290f, CARD_WIDTH - 12f, 304f, goldPaint)
+        // Dark White accent strip
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = darkWhite }
+        canvas.drawRect(12f, 290f, CARD_WIDTH - 12f, 304f, accentPaint)
 
         // Lanyard slot guide at top center
         val slotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lightBg }
         canvas.drawRoundRect(RectF(300f, 36f, 420f, 54f), 10f, 10f, slotPaint)
 
-        // Official circular MyLiberty school seal in header (with Warm Gold rim)
+        // Official circular MyLiberty school seal in header (with Dark White rim)
         val headerTextCenterX = if (sealBitmap != null) 416f else CARD_WIDTH / 2f
         if (sealBitmap != null) {
             val sealRect = RectF(48f, 82f, 168f, 202f)
             val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = gold
+                color = darkWhite
                 style = Paint.Style.STROKE
                 strokeWidth = 5f
             }
@@ -82,7 +82,7 @@ object BadgeCardExporter {
 
         // Header Text
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = gold
+            color = darkWhite
             textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER

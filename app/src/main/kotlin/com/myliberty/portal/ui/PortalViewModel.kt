@@ -27,6 +27,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
+import com.myliberty.portal.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,7 +61,10 @@ data class PortalUiState(
     val kioskPunchMode: KioskPunchMode = KioskPunchMode.CLOCK_IN,
     val kioskStudentScope: CheckInScope = CheckInScope.BRANCH_ARRIVAL,
     val lastKioskConfirmation: KioskScanConfirmation? = null,
+    val isRestoringSession: Boolean = false,
+    val isSigningIn: Boolean = false,
     val loginError: String? = null,
+    val loginNotice: String? = null,
     val bannerMessage: String? = null,
     val demoUsers: List<PortalUser> = emptyList(),
     val timetable: List<TimetableEntry> = emptyList(),
@@ -70,7 +74,8 @@ data class PortalUiState(
     val excuseRequests: List<ExcuseRequest> = emptyList(),
     val announcements: List<BranchAnnouncement> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
-    val localSandboxHost: String? = null
+    val localSandboxHost: String? = null,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -97,6 +102,7 @@ class PortalViewModel(
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
 
     private var appContext: Context? = null
+    private var hasAttemptedSessionRestore: Boolean = false
 
     /**
      * Attaches the application context once so Timetable & Notice Board are immediately
@@ -108,6 +114,7 @@ class PortalViewModel(
         appContext = ctx
         val savedPin = OfflinePortalCache.loadKioskExitPin(ctx)
         val savedSound = OfflinePortalCache.loadKioskSoundEnabled(ctx)
+        val savedTheme = AppThemeMode.fromId(OfflinePortalCache.loadThemeMode(ctx))
         val cached = OfflinePortalCache.load(ctx)
         if (cached != null) {
             if (cached.timetables.isNotEmpty()) {
@@ -123,9 +130,21 @@ class PortalViewModel(
             it.copy(
                 kioskExitPin = savedPin ?: it.kioskExitPin,
                 kioskSoundEnabled = savedSound,
+                themeMode = savedTheme,
                 timetable = repository.timetableEntries.toList(),
                 announcements = repository.announcements.toList(),
                 lastOfflineCacheLabel = cached?.savedAtLabel ?: it.lastOfflineCacheLabel
+            )
+        }
+    }
+
+    fun cycleThemeMode() {
+        val nextMode = _uiState.value.themeMode.next()
+        appContext?.let { OfflinePortalCache.saveThemeMode(it, nextMode.id) }
+        _uiState.update {
+            it.copy(
+                themeMode = nextMode,
+                bannerMessage = if (it.currentUser != null) "Appearance set to ${nextMode.label} Mode" else it.bannerMessage
             )
         }
     }
@@ -158,13 +177,91 @@ class PortalViewModel(
         }
     }
 
+    /**
+     * Automatically restores an already signed-in Firebase session when the user reopens the app
+     * so staff, students, and parents don't have to sign in again every time.
+     */
+    fun restoreFirebaseSessionIfSignedIn() {
+        if (hasAttemptedSessionRestore) return
+        hasAttemptedSessionRestore = true
+        if (_uiState.value.currentUser != null || !firebaseSync.isSignedInToFirebase) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRestoringSession = true, loginError = null) }
+            val result = firebaseSync.restoreExistingSession()
+            val restoredUser = result.getOrNull()
+            if (restoredUser != null) {
+                val banner = if (restoredUser.profilePendingAdminSetup) {
+                    "Welcome back — waiting for Owner or Operational Admin to assign your MyLiberty role & branch."
+                } else {
+                    "Welcome back · ${restoredUser.displayName}"
+                }
+                _uiState.update {
+                    it.copy(
+                        currentUser = restoredUser,
+                        isLiveFirebaseSession = true,
+                        isRestoringSession = false,
+                        activeAssignmentIndex = 0,
+                        selectedTab = PortalTab.HOME,
+                        isKioskModeActive = false,
+                        loginError = null,
+                        loginNotice = null,
+                        bannerMessage = banner
+                    )
+                }
+                refreshFromFirebase()
+            } else {
+                _uiState.update { it.copy(isRestoringSession = false) }
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            _uiState.update {
+                it.copy(
+                    loginError = "Please enter your email address first so we can send a reset link.",
+                    loginNotice = null
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSigningIn = true, loginError = null, loginNotice = null) }
+            val result = firebaseSync.sendPasswordResetEmail(cleanEmail)
+            if (result.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isSigningIn = false,
+                        loginError = null,
+                        loginNotice = "Password reset link sent to $cleanEmail. Check your inbox (and spam folder)."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isSigningIn = false,
+                        loginError = result.exceptionOrNull()?.localizedMessage
+                            ?: "Could not send password reset email. Please check the email address."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissBanner() {
+        _uiState.update { it.copy(bannerMessage = null) }
+    }
+
     fun signInWithEmail(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
-            _uiState.update { it.copy(loginError = "Please enter your email and password.") }
+            _uiState.update { it.copy(loginError = "Please enter your email and password.", loginNotice = null) }
             return
         }
         // Try live Firebase Authentication first; fall back to local pilot demo accounts if offline/not yet created.
         viewModelScope.launch {
+            _uiState.update { it.copy(isSigningIn = true, loginError = null, loginNotice = null) }
             val firebaseResult = firebaseSync.signInWithEmail(email, password)
             if (firebaseResult.isSuccess) {
                 val user = firebaseResult.getOrThrow()
@@ -177,6 +274,7 @@ class PortalViewModel(
                     it.copy(
                         currentUser = user,
                         isLiveFirebaseSession = true,
+                        isSigningIn = false,
                         activeAssignmentIndex = 0,
                         selectedTab = PortalTab.HOME,
                         isKioskModeActive = false,
@@ -192,6 +290,7 @@ class PortalViewModel(
                 } else {
                     _uiState.update {
                         it.copy(
+                            isSigningIn = false,
                             loginError = firebaseResult.exceptionOrNull()?.localizedMessage
                                 ?: "Account not found. Try a Quick Pilot Preview account below!"
                         )
@@ -202,45 +301,54 @@ class PortalViewModel(
     }
 
     fun signInWithGoogleWorkspace(context: Context) {
+        if (_uiState.value.isSigningIn) return
         viewModelScope.launch {
-            _uiState.update { it.copy(loginError = null) }
-            val tokenResult = GoogleSignInHelper.requestGoogleIdToken(context)
-            if (tokenResult.isFailure) {
-                _uiState.update {
-                    it.copy(
-                        loginError = tokenResult.exceptionOrNull()?.localizedMessage
-                            ?: "Google Sign-In failed."
-                    )
+            _uiState.update { it.copy(isSigningIn = true, loginError = null) }
+            when (val tokenResult = GoogleSignInHelper.requestGoogleIdToken(context)) {
+                GoogleSignInHelper.GoogleSignInResult.Cancelled -> {
+                    _uiState.update { it.copy(isSigningIn = false) }
+                    return@launch
                 }
-                return@launch
-            }
-            val idToken = tokenResult.getOrThrow()
-            val authResult = firebaseSync.signInWithGoogleIdToken(idToken)
-            if (authResult.isSuccess) {
-                val user = authResult.getOrThrow()
-                val banner = if (user.profilePendingAdminSetup) {
-                    "Signed in with Google — waiting for Owner or Operational Admin to assign your role & branch."
-                } else {
-                    "Signed in with Google · ${user.displayName}"
+                is GoogleSignInHelper.GoogleSignInResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isSigningIn = false,
+                            loginError = tokenResult.message
+                        )
+                    }
+                    return@launch
                 }
-                _uiState.update {
-                    it.copy(
-                        currentUser = user,
-                        isLiveFirebaseSession = true,
-                        activeAssignmentIndex = 0,
-                        selectedTab = PortalTab.HOME,
-                        isKioskModeActive = false,
-                        loginError = null,
-                        bannerMessage = banner
-                    )
-                }
-                refreshFromFirebase()
-            } else {
-                _uiState.update {
-                    it.copy(
-                        loginError = authResult.exceptionOrNull()?.localizedMessage
-                            ?: "Firebase Google Sign-In failed."
-                    )
+                is GoogleSignInHelper.GoogleSignInResult.Success -> {
+                    val authResult = firebaseSync.signInWithGoogleIdToken(tokenResult.idToken)
+                    if (authResult.isSuccess) {
+                        val user = authResult.getOrThrow()
+                        val banner = if (user.profilePendingAdminSetup) {
+                            "Signed in with Google — waiting for Owner or Operational Admin to assign your role & branch."
+                        } else {
+                            "Signed in with Google · ${user.displayName}"
+                        }
+                        _uiState.update {
+                            it.copy(
+                                currentUser = user,
+                                isLiveFirebaseSession = true,
+                                isSigningIn = false,
+                                activeAssignmentIndex = 0,
+                                selectedTab = PortalTab.HOME,
+                                isKioskModeActive = false,
+                                loginError = null,
+                                bannerMessage = banner
+                            )
+                        }
+                        refreshFromFirebase()
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isSigningIn = false,
+                                loginError = authResult.exceptionOrNull()?.localizedMessage
+                                    ?: "Firebase Google Sign-In failed."
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -251,6 +359,7 @@ class PortalViewModel(
             it.copy(
                 currentUser = user,
                 isLiveFirebaseSession = false,
+                isSigningIn = false,
                 activeAssignmentIndex = 0,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
@@ -261,11 +370,20 @@ class PortalViewModel(
     }
 
     fun signOut() {
-        firebaseSync.signOut()
+        val ctx = appContext
+        if (ctx != null) {
+            viewModelScope.launch {
+                GoogleSignInHelper.clearCredentialState(ctx)
+                firebaseSync.signOut()
+            }
+        } else {
+            firebaseSync.signOut()
+        }
         _uiState.update {
             it.copy(
                 currentUser = null,
                 isLiveFirebaseSession = false,
+                isSigningIn = false,
                 activeAssignmentIndex = 0,
                 isKioskModeActive = false,
                 lastKioskConfirmation = null,

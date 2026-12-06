@@ -27,6 +27,7 @@ object OfflinePortalCache {
     private const val KEY_SAVED_AT = "saved_at_wita"
     private const val KEY_KIOSK_EXIT_PIN = "kiosk_exit_pin"
     private const val KEY_KIOSK_SOUND_ENABLED = "kiosk_sound_enabled"
+    private const val KEY_THEME_MODE = "app_theme_mode"
 
     fun save(
         context: Context,
@@ -73,6 +74,16 @@ object OfflinePortalCache {
     fun loadKioskSoundEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_KIOSK_SOUND_ENABLED, true)
+    }
+
+    fun saveThemeMode(context: Context, themeModeId: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_THEME_MODE, themeModeId).apply()
+    }
+
+    fun loadThemeMode(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_THEME_MODE, null)
     }
 
     // --- Pure-Kotlin Serialization (100% JVM unit-testable) ---

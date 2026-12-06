@@ -134,3 +134,26 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added **Saturday (`Sat`)** tab and 1-tap **"Mark All Unmarked as Present"** button inside `TimetableScreen.kt` (and excluded deactivated students from active Classroom Roll Calls).
   - Stamped the official circular **MY LIBERTY International English School** seal (with Warm Gold rim) onto the top header of every exported `720×1120 px` Printable Lanyard Badge PNG in `BadgeCardExporter.kt`.
   - Added **Verified Parent–Child Links** list and safe **Unlink** confirmation dialog in `Manage → Guardians` (`AdminManageScreen.kt`, `PortalRepository.kt`, `PortalViewModel.kt`, `FirebasePortalSync.kt`), synced to Firestore + Append-Only Audit Log, added unit tests in `PortalGovernanceAuditTest.kt`, and synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+
+---
+
+## 2026-12-06 — AI Studio Live Phone Preview & Cloud Build Setup
+
+- **AI Studio Preview & Debug Build Compatibility:**
+  - Added AI Studio platform metadata (`metadata.json`) synced with the `MyLiberty Portal` app name and added the `debugConfig` signing block in `app/build.gradle.kts` (while keeping the existing release signing setup and the **$0 Free Spark Plan** `myliberty-portal-gtlo` Firebase connection completely untouched).
+  - Verified clean Android debug APK compilation (`assembleDebug`) and passed all Kotlin governance unit tests (`:app:testDebugUnitTest`).
+- **Upgraded Google Sign-In Flow (`GetSignInWithGoogleOption` + Loading State + Clean Sign-Out):**
+  - Upgraded `GoogleSignInHelper.kt` from `GetGoogleIdOption` to `GetSignInWithGoogleOption` with safe `Activity` context unwrapping so staff, parents, and students can either pick an existing Google account or add one right on the spot without opening Android Settings first.
+  - Added clean loading spinners and double-tap protection on `LoginScreen.kt`, quiet reset when the user cancels the Google sheet (no false error message), and Credential Manager state cleanup (`ClearCredentialStateRequest`) inside `PortalViewModel.signOut()`; synced `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md`.
+- **Daily-Use Reliability & UX Polish (All 4 Upgrades at \$0 Cost):**
+  - **Auto-Session Restore:** Automatically restores an existing signed-in Firebase session on app reopen (`FirebasePortalSync.restoreExistingSession` + `PortalViewModel.restoreFirebaseSessionIfSignedIn`) so staff, students, and parents land straight on Home.
+  - **Kiosk Keep-Screen-Awake + Badge Safety Guard:** Keeps reception tablet/phone screens awake while Kiosk Mode is active (`view.keepScreenOn = true` with automatic cleanup on exit) and adds an *"Are you sure?"* confirmation dialog before revoking a personal printed lanyard QR badge (`IdAndKioskScreen.kt`).
+  - **Password Visibility Eye Toggle & Free "Forgot Password?":** Added show/hide password toggle and a **Forgot Password?** email reset dialog (`FirebaseAuth.sendPasswordResetEmail`) in `LoginScreen.kt`.
+  - **Smoother Back Navigation & Dismissible Banners:** Added `BackHandler` in `PortalApp.kt` so Back returns cleanly from Instructor AI Helper or secondary tabs to Home instead of exiting, plus a 1-tap `✕` button to dismiss top status banners; synced `docs/UI_LAYOUT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Cosmetics & Layout Overhaul — Liberty Navy & Dark White Brand Refresh (All 5 Upgrades):**
+  - **Liberty Navy (`#12355B`) & Dark White (`#DCE2EA`) Palette:** Replaced Warm Gold accents with crisp, high-contrast Dark White / Cool Pearl tones across `Color.kt`, `Theme.kt`, `LibertyComponents.kt`, `HomeScreen.kt`, `IdAndKioskScreen.kt`, `LoginScreen.kt`, and printable lanyard PNGs (`BadgeCardExporter.kt`).
+  - **Custom Offline School Typography:** Bundled **Plus Jakarta Sans** (headings, hero banners, KPIs, buttons) and **Inter** (schedules, tables, body text) locally in `res/font/` via `Type.kt` at \$0 cost.
+  - **Signature Headers & Matching Digital ID Card:** Upgraded `LoginScreen.kt` with a framed Liberty Navy & Dark White header card, added subtle geometric Dark White accents to `LibertyHeroBanner`, and stamped the circular **MyLiberty Seal** with a Dark White rim onto the in-app Digital ID card so it matches printed lanyards 1-to-1.
+  - **Faster Visual Scanning on Home & Timetable:** Added icon-led Quick Action tiles (`LibertyQuickActionTile`), left-accented Notice Board cards, color-coded Timetable division strips with schedule/room icons, branch rollout status pills, and icon-backed empty states (`LibertyEmptyStateCard`).
+  - **True Tablet Navigation Rail & 1-Tap Light / Dark / Auto Switch:** Automatically switches to a left-side Material 3 `NavigationRail` with centered content (`widthIn(max = 760.dp)`) on wide screens (`>= 600dp`) outside Kiosk Mode, and added a device-persisted 1-tap theme mode toggle (`AppThemeMode` in `OfflinePortalCache.kt`, `PortalApp.kt`, and `LoginScreen.kt`); synced `README.md`, `docs/UI_LAYOUT.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+

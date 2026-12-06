@@ -1,22 +1,40 @@
 package com.myliberty.portal.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.HowToReg
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,7 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.model.Branch
@@ -38,10 +58,12 @@ import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyHeroBanner
 import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.components.LibertyQuickActionTile
 import com.myliberty.portal.ui.components.LibertyStatusBadge
-import com.myliberty.portal.ui.theme.LibertyGold
+import com.myliberty.portal.ui.theme.LibertyDarkWhite
 
 /**
  * Single Unified Multi-Role Dashboard.
@@ -158,34 +180,44 @@ fun HomeScreen(
                         text = studentInfo,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = LibertyGold
+                        color = LibertyDarkWhite
                     )
                 }
             }
         )
 
-        // Primary Quick Actions (adapts seamlessly to all combined capabilities)
+        // Primary Icon-Led Quick Action Tiles
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            LibertyQuickActionTile(
+                title = "My Badge QR",
+                subtitle = "Show digital ID",
+                icon = Icons.Filled.QrCode2,
+                highlighted = true,
                 onClick = { onNavigateTab(PortalTab.ID_KIOSK) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("My Badge QR")
-            }
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_badge_qr_tile")
+            )
             if (user.canOperateKiosk) {
-                OutlinedButton(
+                LibertyQuickActionTile(
+                    title = "Open Kiosk",
+                    subtitle = "Scan staff & students",
+                    icon = Icons.Filled.QrCodeScanner,
                     onClick = onLaunchKiosk,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Open Kiosk")
-                }
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_open_kiosk_tile")
+                )
             } else {
-                OutlinedButton(
+                LibertyQuickActionTile(
+                    title = "Timetable",
+                    subtitle = "Mon–Sat classes",
+                    icon = Icons.Filled.CalendarMonth,
                     onClick = { onNavigateTab(PortalTab.TIMETABLE) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Timetable")
-                }
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_timetable_tile")
+                )
             }
         }
 
@@ -193,8 +225,9 @@ fun HomeScreen(
         if (visibleAnnouncements.isNotEmpty() || user.canPostAnnouncements) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -228,54 +261,77 @@ fun HomeScreen(
                     }
 
                     if (visibleAnnouncements.isEmpty()) {
-                        Text(
-                            text = "No notices posted yet. Tap '+ Post Notice' to share an update.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        LibertyEmptyStateCard(
+                            icon = Icons.Filled.Campaign,
+                            title = "No notices posted yet",
+                            subtitle = "Tap '+ Post Notice' above to share an update with your branch."
                         )
                     } else {
                         visibleAnnouncements.forEachIndexed { idx, ann ->
-                            if (idx > 0) HorizontalDivider()
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             val canDeleteThis = user.isOwner ||
                                 (user.canPostAnnouncements && ann.branchId != "all" && ann.branchId in userBranchIds)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = ann.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (ann.pinned) {
-                                        LibertyStatusBadge(
-                                            text = "Pinned",
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(4.dp)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (ann.pinned) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            }
                                         )
-                                    }
-                                }
-                                Text(
-                                    text = ann.body,
-                                    style = MaterialTheme.typography.bodySmall
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = ann.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (ann.pinned) {
+                                            LibertyStatusBadge(
+                                                text = "Pinned",
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = "${ann.branchLabel} · ${ann.authorName} · ${ann.createdAtLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
+                                        text = ann.body,
+                                        style = MaterialTheme.typography.bodySmall
                                     )
-                                    if (canDeleteThis) {
-                                        TextButton(onClick = { pendingDeleteNotice = ann }) {
-                                            Text("Remove")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${ann.branchLabel} · ${ann.authorName} · ${ann.createdAtLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (canDeleteThis) {
+                                            TextButton(onClick = { pendingDeleteNotice = ann }) {
+                                                Text("Remove")
+                                            }
                                         }
                                     }
                                 }
@@ -290,22 +346,50 @@ fun HomeScreen(
         if (user.canUseInstructorAi) {
             Card(
                 onClick = onOpenInstructorAi,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_instructor_ai_card"),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "✨ Instructor AI Helper (Gemini)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Text(
-                        text = "Generate 5-minute class warmups (Warrior → Epic & Kids) or summarize today's attendance.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Instructor AI Helper",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = "Generate 5-minute class warmups (Warrior → Epic & Kids) or summarize today's attendance.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
                 }
             }
         }
@@ -314,8 +398,9 @@ fun HomeScreen(
         if (user.isParent && linkedChildren.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,7 +418,8 @@ fun HomeScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(child.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -354,6 +440,7 @@ fun HomeScreen(
                 label = "Student Check-ins",
                 value = "${state.studentAttendance.size}",
                 caption = primaryBranch.displayName,
+                icon = Icons.Filled.HowToReg,
                 modifier = Modifier.weight(1f)
             )
             LibertyMetricCard(
@@ -361,6 +448,7 @@ fun HomeScreen(
                 value = "${state.staffTimeLogs.size}",
                 caption = if (missingClockOuts > 0) "$missingClockOuts missing out" else "All complete",
                 isAlert = missingClockOuts > 0,
+                icon = Icons.Filled.Schedule,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -369,22 +457,35 @@ fun HomeScreen(
         if (user.canViewAllBranches) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Gorontalo Branch Rollout Status",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Branch.entries.forEach { branch ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(branch.displayName, style = MaterialTheme.typography.bodyMedium)
-                            Text(
+                            LibertyStatusBadge(
                                 text = if (branch.isPilot) "V1 Pilot Live" else "Ready for V2",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (branch.isPilot) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = if (branch.isPilot) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                contentColor = if (branch.isPilot) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                }
                             )
                         }
                     }

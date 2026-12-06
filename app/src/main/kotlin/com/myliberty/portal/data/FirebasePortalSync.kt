@@ -104,6 +104,22 @@ class FirebasePortalSync(
         }
     }
 
+    suspend fun restoreExistingSession(): Result<PortalUser?> = runCatching {
+        val firebaseUser = auth.currentUser ?: return@runCatching null
+        loadPortalUser(
+            firebaseUser = firebaseUser,
+            fallbackEmail = firebaseUser.email ?: "user@myliberty.sch.id"
+        )
+    }
+
+    suspend fun sendPasswordResetEmail(email: String): Result<Unit> = runCatching {
+        val cleanEmail = email.trim()
+        require(cleanEmail.isNotBlank() && cleanEmail.contains("@")) {
+            "Please enter a valid email address."
+        }
+        auth.sendPasswordResetEmail(cleanEmail).await()
+    }
+
     fun signOut() {
         runCatching { auth.signOut() }
     }

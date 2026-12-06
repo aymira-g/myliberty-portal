@@ -1,9 +1,10 @@
 # MyLiberty Portal — Official UI & Layout Guide
 
 **Status:** Approved Visual & Layout Baseline  
-**Brand Palette:** Liberty Navy Blue (`#12355B`) & Warm Gold (`#D99B26`)  
-**Appearance:** Clean, bright Light Mode first + automatic Dark Mode support  
-**Device Support:** Portrait for Android phones · Adaptive Landscape Split-Screen for Kiosk tablets (`>= 600dp` wide)
+**Brand Palette:** Liberty Navy Blue (`#12355B`) & Dark White / Pearl Silver (`#DCE2EA`)  
+**Typography:** Bundled **Plus Jakarta Sans** (headings, hero banners, KPIs, buttons) + **Inter** (schedules, tables, body copy) — 100% offline, \$0 cost  
+**Appearance:** Crisp Light Mode, glare-free Dark Mode, or System Auto (1-tap toggle in Top Bar & Login header, persisted on device)  
+**Device Support:** Portrait for Android phones · Adaptive Tablet Navigation Rail + Centered Content + Landscape Split-Screen Kiosk (`>= 600dp` wide)
 
 ---
 
@@ -13,10 +14,10 @@ We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty
 
 | Role | Light Mode | Dark Mode | Where It Is Used |
 | :--- | :--- | :--- | :--- |
-| **Primary (Liberty Navy)** | `#12355B` | `#9EC5FE` | Primary buttons, active navigation tabs, hero banners, Digital ID header |
-| **Secondary (Warm Gold)** | `#D99B26` | `#F5C451` | Brand accent badges, level highlights (`Warrior → Epic`), AI Helper accent |
-| **Background Canvas** | `#F6F8FB` | `#0E141B` | Main screen background (soft, glare-free) |
-| **Card Surface** | `#FFFFFF` | `#161F2A` | Schedule cards, attendance rows, directory cards, Kiosk panels |
+| **Primary (Liberty Navy)** | `#12355B` | `#9EC5FE` | Primary buttons, active navigation tabs/rail, hero banners, Digital ID & Login headers |
+| **Brand Accent (Dark White)** | `#DCE2EA` / `#475569` | `#D8DFE8` | Header badges, circular seal trims, lanyard divider strips, secondary containers & pills |
+| **Background Canvas** | `#F4F6FA` | `#0E141B` | Main screen background (soft, glare-free) |
+| **Card Surface** | `#FFFFFF` | `#161F2A` | Schedule cards, attendance rows, directory cards, Kiosk panels (with crisp subtle borders) |
 | **Success (Present / On-Time)** | `#1E8E5A` | `#57D19A` | Checked-in badges, verified Kiosk scan banner |
 | **Warning (Late / Pending)** | `#D97706` | `#FBBF24` | Late badges, caution banners |
 | **Error (Absent / Missing Out)** | `#C62828` | `#F87171` | Missing Clock-Out alerts, revoked badges, self-approval blocks |
@@ -26,40 +27,42 @@ We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty
 ## 2. Global App Shell & Spacing
 
 - **Outer Screen Padding:** `16dp` on phones, `20dp` on tablets.
-- **Card Corners:** `16dp` for standard cards, `20dp` for hero banners & the Digital ID card.
-- **Vertical Rhythm:** `12dp–14dp` gap between cards; clear bold section titles above each group.
-- **Top App Bar:** Shows **MyLiberty Portal**, combined **Roles · Branch** subtitle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**.
-- **Single Unified Multi-Role Home Dashboard + Notice Board:** No role switcher required — the Hero Banner displays all of a user's roles as clean pills, the **Notice Board** shows pinned and branch-specific announcements (with **+ Post Notice** & **Remove** controls strictly for **Owner** and **Front Office**), and modular cards (Operations/Kiosk, Instructor AI Helper, My Children/Parent Excuse, 6-Branch Overview) automatically appear for every capability the user holds.
-- **Clean Dropdown Forms (Across All Screens):** Uses a shared Material 3 `LibertyDropdown` (`ExposedDropdownMenuBox`) across `Manage` (creating and editing People, Guardian Links, and Timetable classes — including **"All 6 Gorontalo Branches"** for Owner, Executives, and Instructor Leader — plus safe confirmation dialogs for Deactivating people and Removing classes), `Instructor AI Helper` (Division, Age Grouping, Academic Level), and `Attendance` (Weekly/Monthly Report Period, Branch Scope filter, and Parent child picker for excuse notes). Fast 1-tap switches are kept only where single-tap speed matters (Kiosk 2-option scan modes, camera flip, 5-day Timetable bar, and Classroom Roll Call `Present/Late/Absent/Excused` buttons).
-- **Class-by-Class Roll Call (`Timetable` Tab):** Supports `Mon`–`Sat` schedules; Instructors & Operational staff tap any scheduled class card to open an inline Classroom Roll Call view showing active enrolled students, live Present/Late/Absent/Excused tally, a 1-tap **"Mark All Unmarked as Present"** button, Front Office arrival clues, approved parent excuse clues, and 1-tap status chips. Students and Parents see Timetable cleanly as read-only.
-- **Bottom Navigation Bar:**
-  - Regular users (12 roles): **4 clean tabs** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
-  - **Owner & Operational Admin only:** **5 tabs** — adds `Manage` for directory, guardian links, timetables, and cloud setup.
-  - **Kiosk Mode:** Hides both Top Bar and Bottom Navigation, uses a device-persisted **4-digit Staff PIN** as a screen-level exit guard (blocking Back/Exit inside the app; pair with Android App Pinning to lock the Home button), plays crisp **Success / Duplicate / Error scan chimes** (with a persisted **Sound On / Muted** toggle), and auto-clears the scan verification card after 4 seconds.
+- **Card Corners:** `18dp` for standard cards & tiles, `22dp–24dp` for hero banners, Login header & Digital ID card.
+- **Vertical Rhythm:** `12dp–14dp` gap between cards; clear bold `Plus Jakarta Sans` headings above each group.
+- **Top App Bar & Dismissible Banners:** Shows **MyLiberty Portal**, combined **Roles · Branch** subtitle, 1-tap **Light / Dark / Auto** theme toggle, **Refresh (↻)** button (when synced live with Firebase), and **Sign Out**, with a dismissible (`✕`) top status banner and Android Back-button navigation returning cleanly from Instructor AI Helper or secondary tabs to Home.
+- **Single Unified Multi-Role Home Dashboard + Notice Board:** No role switcher required — the Hero Banner displays all of a user's roles as clean pills over subtle geometric Dark White accents, icon-led **Quick Action Tiles** give 1-tap access to Digital ID, Kiosk, and Timetable, the **Notice Board** highlights pinned announcements with a bold left accent strip (with **+ Post Notice** & **Remove** controls strictly for **Owner** and **Front Office**), and modular cards (Instructor AI Helper, My Children/Parent Excuse, Metric KPIs, 6-Branch Rollout Pills) automatically appear for every capability the user holds.
+- **Clean Dropdown Forms (Across All Screens):** Uses a shared Material 3 `LibertyDropdown` (`ExposedDropdownMenuBox`) across `Manage`, `Instructor AI Helper`, and `Attendance`.
+- **Class-by-Class Roll Call (`Timetable` Tab):** Supports `Mon`–`Sat` schedules with **color-coded left division accent strips** (Liberty Navy for English Course, Slate/Dark White for Kids Division), schedule/room icons, and friendly icon empty states; Instructors & Operational staff tap any scheduled class card to open inline Classroom Roll Call.
+- **Navigation (Phone Bottom Bar vs. Tablet Side Rail):**
+  - Regular users (12 roles): **4 clean destinations** — `Home` · `Timetable` · `ID / Kiosk` · `Attendance`.
+  - **Owner & Operational Admin only:** **5 destinations** — adds `Manage`.
+  - **Digital ID & Kiosk Mode:** Digital ID displays the official circular **MyLiberty Seal** framed in a Dark White ring (matching printed lanyards 1-to-1) and includes an *"Are you sure?"* confirmation dialog before revoking a badge. Kiosk Mode hides Top Bar and Navigation, keeps the tablet/phone screen awake (`keepScreenOn = true` while locked), uses a device-persisted **4-digit Staff PIN**, plays **Success / Duplicate / Error scan chimes**, and auto-clears the scan verification card after 4 seconds.
 
 ---
 
-## 3. Adaptive Layouts (Phone Portrait vs. Kiosk Tablet Landscape)
+## 3. Adaptive Layouts (Phone Portrait vs. Wide Tablets)
 
-### Android Phones (Portrait `< 600dp` wide)
-- Single vertical scrollable column.
-- Large thumb-friendly buttons at the top of each workflow (**My Badge QR**, **Open Kiosk**, **Instructor AI Helper**).
-- Kiosk Mode stacks vertically: **Live Camera Scanner** → **3-Second Verification Banner** → **Clock-In/Out & Location Toggles** → **Manual Backup**.
+### Android Phones (`< 600dp` wide)
+- Single vertical scrollable column with thumb-friendly bottom `NavigationBar`.
+- Icon-led Quick Action tiles at the top of Home (**My Badge QR**, **Open Kiosk** / **Timetable**).
+- Kiosk Mode stacks vertically: **Live Camera Scanner** → **Verification Banner** → **Clock-In/Out & Location Toggles** → **Manual Backup**.
 
-### Branch Kiosk Tablets (Landscape `>= 600dp` wide)
+### Wide Tablets & Foldables (`>= 600dp` wide)
+- **Side Navigation Rail + Centered Content:** Outside Kiosk Mode, automatically switches the bottom bar to a left-side Material 3 **`NavigationRail`** and centers page content cleanly (`widthIn(max = 760.dp)`, `520.dp` on Login) so forms and lists never stretch awkwardly wall-to-wall.
 - **Automatic Split-Screen Kiosk Layout:**
-  - **Left Panel (50%):** Large **Live Camera QR Scanner** with Front/Back camera toggle and bright target frame.
-  - **Right Panel (50%):** Prominent **3-Second Visual Verification Card** (Name, Role/Division, WITA time for Front Office glance check) + **Employee Clock-In / Clock-Out** toggle + **Front Office / Classroom** toggle + manual fallback.
+  - **Left Panel (50%):** Large **Live Camera QR Scanner** with Front/Back camera toggle and target frame.
+  - **Right Panel (50%):** Prominent **Visual Verification Card** + **Employee Clock-In / Clock-Out** toggle + **Front Office / Classroom** toggle + manual fallback.
 
 ---
 
 ## 4. Reusable Components (`ui/components/LibertyComponents.kt`)
 
-Every new screen or feature should reuse these standard building blocks so the whole app stays visually consistent:
-- **`LibertyHeroBanner`** — Navy branded header card with subtle gold accent tag.
-- **`LibertyDropdown`** — Shared Material 3 read-only dropdown field (`ExposedDropdownMenuBox`) used across `Manage`, `Instructor AI Helper`, and Parent excuse forms so every selection picker looks and behaves identically.
-- **`LibertyStatusBadge`** — Color-coded rounded pill (`Present`, `Late`, `Absent`, `Excused`, `Missing Out`, `Pilot Live`).
-- **`LibertyMetricCard`** — Clean 2-column summary tile with big bold number and muted caption.
-- **`ConnectivityBanner`** — Live network status strip (uses Android `ConnectivityManager`) that immediately warns staff across all screens (including Kiosk Mode) whenever Wi-Fi/internet drops so nobody assumes an offline scan reached Firebase.
-- **Official App Icon, Splash Screen & Login Seal** — Uses the official MyLiberty graduate-and-book mark across all Android launcher icon densities (`mipmap-mdpi` .. `mipmap-xxxhdpi` + adaptive `mipmap-anydpi-v26`) and the official circular **MY LIBERTY International English School** seal (`drawable-nodpi/myliberty_seal.png` & `myliberty_seal_splash.png`) on the Liberty Navy Android 12+ Splash Screen (`androidx.core:core-splashscreen`) and Login header.
-- **Printable Lanyard Badge PNG (`720×1120 px`)** — Vertical CR80-proportioned card exported from `Manage → People` with Liberty Navy header, official circular **MY LIBERTY International English School** seal with Warm Gold rim, Warm Gold accent strip, lanyard punch guide, role/division/level line, white QR card, and monospace badge code.
+Every screen reuses these standard building blocks so the whole app stays visually consistent:
+- **`LibertyHeroBanner`** — Liberty Navy gradient header with subtle geometric Dark White ring accents and Dark White pill badge.
+- **`LibertyQuickActionTile`** — Icon-led 1-tap shortcut card used on Home.
+- **`LibertyEmptyStateCard`** — Centered icon + friendly message card for open schedule days or empty queues.
+- **`LibertyDropdown`** — Shared Material 3 read-only dropdown field (`ExposedDropdownMenuBox`).
+- **`LibertyStatusBadge`** — Color-coded rounded pill (`Present`, `Late`, `Absent`, `Excused`, `Missing Out`, `V1 Pilot Live`, `Pinned`).
+- **`LibertyMetricCard`** — Bordered 2-column summary tile with bold figure, optional icon, and caption.
+- **`ConnectivityBanner`** — Live network status strip warning staff whenever Wi-Fi/internet drops.
+- **Official App Icon, Splash Screen, Login Header & Digital ID Seal** — Uses the official MyLiberty graduate-and-book mark for launcher icons and the official circular **MY LIBERTY International English School** seal with Dark White rim across Splash, Login, in-app Digital ID, and exported `720×1120 px` Printable Lanyard Badge PNGs.
