@@ -37,11 +37,11 @@ object BadgeCardExporter {
         val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val navy = Color.parseColor("#12355B")
-        val darkWhite = Color.parseColor("#D8DFE8")
-        val lightBg = Color.parseColor("#F4F6FA")
-        val darkText = Color.parseColor("#101828")
-        val mutedText = Color.parseColor("#475467")
+        val navy = Color.parseColor("#1A3A8F")
+        val darkWhite = Color.parseColor("#E0E7FF")
+        val lightBg = Color.parseColor("#F8FAFC")
+        val darkText = Color.parseColor("#1E293B")
+        val mutedText = Color.parseColor("#475569")
 
         // Background canvas
         canvas.drawColor(lightBg)

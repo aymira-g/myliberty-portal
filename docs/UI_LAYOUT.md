@@ -1,7 +1,7 @@
 # MyLiberty Portal — Official UI & Layout Guide
 
 **Status:** Approved Visual & Layout Baseline  
-**Brand Palette:** Liberty Navy Blue (`#12355B`) & Dark White / Pearl Silver (`#DCE2EA`)  
+**Brand Palette:** MyLiberty SPA Royal Blue (`#1A3A8F`) & Soft Indigo / Crisp Slate (`#E0E7FF` / `#F8FAFC`)  
 **Typography:** Bundled **Plus Jakarta Sans** (headings, hero banners, KPIs, buttons) + **Inter** (schedules, tables, body copy) — 100% offline, \$0 cost  
 **Appearance:** Crisp Light Mode, glare-free Dark Mode, or System Auto (1-tap toggle in Top Bar & Login header, persisted on device)  
 **Device Support:** Portrait for Android phones · Adaptive Tablet Navigation Rail + Centered Content + Landscape Split-Screen Kiosk (`>= 600dp` wide)
@@ -10,17 +10,17 @@
 
 ## 1. Brand Color System
 
-We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty Portal always looks unmistakably like MyLiberty** on every phone and Front Office tablet.
+We intentionally disable Android's wallpaper-based dynamic colors so **MyLiberty Portal always looks unmistakably like MyLiberty** (matching the official MyLiberty SPA palette) on every phone and Front Office tablet.
 
 | Role | Light Mode | Dark Mode | Where It Is Used |
 | :--- | :--- | :--- | :--- |
-| **Primary (Liberty Navy)** | `#12355B` | `#9EC5FE` | Primary buttons, active navigation tabs/rail, hero banners, Digital ID & Login headers |
-| **Brand Accent (Dark White)** | `#DCE2EA` / `#475569` | `#D8DFE8` | Header badges, circular seal trims, lanyard divider strips, secondary containers & pills |
-| **Background Canvas** | `#F4F6FA` | `#0E141B` | Main screen background (soft, glare-free) |
-| **Card Surface** | `#FFFFFF` | `#161F2A` | Schedule cards, attendance rows, directory cards, Kiosk panels (with crisp subtle borders) |
-| **Success (Present / On-Time)** | `#1E8E5A` | `#57D19A` | Checked-in badges, verified Kiosk scan banner |
-| **Warning (Late / Pending)** | `#D97706` | `#FBBF24` | Late badges, caution banners |
-| **Error (Absent / Missing Out)** | `#C62828` | `#F87171` | Missing Clock-Out alerts, revoked badges, self-approval blocks |
+| **Primary (SPA Royal Blue)** | `#1A3A8F` | `#A5B4FC` | Primary buttons, active navigation tabs/rail, hero banners, Splash Screen, Digital ID & Login headers |
+| **Brand Accent (Soft Indigo)** | `#E0E7FF` / `#475569` | `#E2E8F0` | Header badges, circular seal trims, lanyard divider strips, secondary containers & pills |
+| **Background Canvas (Slate-50)** | `#F8FAFC` | `#0B1120` | Main screen background (soft, glare-free) |
+| **Card Surface** | `#FFFFFF` | `#151E32` | Schedule cards, attendance rows, directory cards, Kiosk panels (with crisp subtle borders) |
+| **Success (Emerald)** | `#059669` | `#34D399` | Checked-in badges, verified Kiosk scan banner, Promotion Ready bars |
+| **Warning (Amber)** | `#D97706` | `#FBBF24` | Late badges, caution banners |
+| **Error (Rose / Red)** | `#DC2626` | `#F87171` | Missing Clock-Out alerts, revoked badges, At-Risk alerts, self-approval blocks |
 
 ---
 
