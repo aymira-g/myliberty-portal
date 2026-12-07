@@ -215,4 +215,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Expanded 8-Gate Audit & E2E Sandbox Coverage (14 Rules Tests + Operational Leader E2E):**
   - Added Emulator Test 13 (`Operational Leader` branch-scoped `/timetables` Class Batch writes + non-empty delete protection) and Test 14 (live same-day self Kiosk Clock-Out vs. Maker-Checker past-day block) to `rules-tests/firestore.rules.test.mjs`, plus Flow 3E (`Operational Leader` Class Batch create/enroll/delete) in `rules-tests/e2e.sandbox.test.mjs`.
   - Updated `scripts/run-audit.ps1` (Gate 1 now checks all 10 baseline docs including `docs/GOOGLE_FORM_BRIDGE.md`; Gate 7 reports all 14 live emulator tests) and synced `docs/AUDIT_GUIDE.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
+- **Pop-Out Sidebar Navigation (`☰`) & Streamlined `Overview` Dashboard (`PortalApp.kt`, `HomeScreen.kt`):**
+  - Replaced the bottom navigation bar & side rail with a clean Material 3 **Pop-Out Sidebar (`ModalNavigationDrawer`)** opened from the top-left **`☰`** button (with SPA Royal Blue profile header, live badge counts on `Attendance`, `Class Batches`, `Student Intake`, and `Progress & Alerts`, automatic lock during Kiosk Mode, and Back-button support).
+  - Streamlined the landing `Home` tab into a focused **Overview** dashboard showing today's active classes, pending intake, attendance/score KPIs, Course Level Track, Executive 6-Branch Cockpit, Notice Board, and My Children without duplicating module cards; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 

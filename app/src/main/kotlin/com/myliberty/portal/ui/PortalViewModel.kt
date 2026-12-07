@@ -42,11 +42,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class PortalTab(val label: String) {
-    HOME("Home"),
+    HOME("Overview"),
     TIMETABLE("Timetable"),
     ID_KIOSK("ID / Kiosk"),
     ATTENDANCE("Attendance"),
-    MANAGE("Manage")
+    MANAGE("Manage Directory")
 }
 
 data class PortalUiState(
@@ -1904,6 +1904,18 @@ class PortalViewModel(
 
     fun setClassManagementOpen(open: Boolean) {
         _uiState.update { it.copy(isClassManagementOpen = open) }
+    }
+
+    fun closeAllOverlays() {
+        _uiState.update {
+            it.copy(
+                isInstructorAiOpen = false,
+                isStudentIntakeOpen = false,
+                isTuitionOpen = false,
+                isProgressOpen = false,
+                isClassManagementOpen = false
+            )
+        }
     }
 
     fun createClassBatch(

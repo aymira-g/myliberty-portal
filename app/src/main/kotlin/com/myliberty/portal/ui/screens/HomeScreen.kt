@@ -157,15 +157,15 @@ fun HomeScreen(
         // Unified Hero Banner showing ALL of the user's roles at once
         LibertyHeroBanner(
             badgeText = if (user.canViewAllBranches) {
-                "ALL 6 GORONTALO BRANCHES"
+                "OVERVIEW · ALL 6 GORONTALO BRANCHES"
             } else {
-                "${primaryBranch.displayName.uppercase()} BRANCH"
+                "OVERVIEW · ${primaryBranch.displayName.uppercase()}"
             },
             title = "Welcome, ${user.displayName}",
             subtitle = if (user.allRoles.size > 1) {
-                "Unified Dashboard · All ${user.allRoles.size} roles active at once"
+                "Live Overview · Tap ☰ top-left for all modules"
             } else {
-                user.rolesSummary
+                "${user.rolesSummary} · Tap ☰ top-left for all modules"
             },
             extraContent = {
                 FlowRow(
@@ -243,144 +243,51 @@ fun HomeScreen(
             }
         }
 
-        // Compact 2-Column Workspace Tools Grid (only tools authorized for the user's roles)
-        val canSeeTuitionCard = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
-        val atRiskCount = remember(state.demoUsers, state.studentAttendance, state.progressReports, user) {
-            if (!user.canViewAtRiskAlerts) 0
-            else {
-                val scopedStudents = state.demoUsers.filter { u ->
-                    u.badgeActive && UserRole.STUDENT in u.allRoles &&
-                        (user.hasProvinceWideAcademicScope || u.primaryBranch in user.allBranches)
-                }
-                StudentProgressAnalyzer.evaluateAtRiskStudents(
-                    users = scopedStudents,
-                    attendanceRecords = state.studentAttendance,
-                    progressReports = state.progressReports,
-                    todayYmd = WitaClock.todayYmd()
-                ).size
+        // Today's Overview Pulse (all full modules live cleanly in the ☰ Pop-Out Sidebar)
+        val todayDay = remember { WitaClock.todayTimetableDay() }
+        val todayClassCount = remember(state.timetable, user, todayDay) {
+            state.timetable.count { entry ->
+                entry.status.isActiveBatch &&
+                    entry.dayOfWeek.equals(todayDay, ignoreCase = true) &&
+                    (user.canViewAllBranches || user.hasProvinceWideAcademicScope || entry.branch in user.allBranches)
             }
         }
-        val workspaceTools = buildList {
-            if (user.canManageClasses || user.canViewAllBranches) {
-                val activeBatchCount = state.timetable.count { b ->
-                    b.status.isActiveBatch && (user.canViewAllBranches || b.branch in user.allBranches)
-                }
-                add(
-                    HomeWorkspaceTool(
-                        title = "Class Batches",
-                        subtitle = if (user.canManageClasses) "Rosters, seats & transfers" else "View live branch batches",
-                        icon = Icons.Filled.Class,
-                        badgeText = "$activeBatchCount Active",
-                        badgeIsAlert = false,
-                        testTag = "home_class_batches_tile",
-                        onClick = onOpenClassManagement
-                    )
-                )
+        val activeBatchCount = remember(state.timetable, user) {
+            state.timetable.count { b ->
+                b.status.isActiveBatch && (user.canViewAllBranches || user.hasProvinceWideAcademicScope || b.branch in user.allBranches)
             }
+        }
+        val pendingIntakeCount = remember(state.studentApplications, user) {
+            if (!user.canAccessStudentIntake) 0
+            else state.studentApplications.count { app ->
+                app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LibertyMetricCard(
+                label = "Classes Today ($todayDay)",
+                value = "$todayClassCount",
+                caption = "$activeBatchCount active batches",
+                icon = Icons.Filled.CalendarMonth,
+                modifier = Modifier.weight(1f)
+            )
             if (user.canAccessStudentIntake) {
-                val pendingIntakeCount = state.studentApplications.count { app ->
-                    app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)
-                }
-                add(
-                    HomeWorkspaceTool(
-                        title = "Student Intake",
-                        subtitle = "Walk-ins, WhatsApp & enroll",
-                        icon = Icons.Filled.PersonAdd,
-                        badgeText = if (pendingIntakeCount > 0) "$pendingIntakeCount Pending" else "Open",
-                        badgeIsAlert = false,
-                        testTag = "home_student_intake_tile",
-                        onClick = onOpenStudentIntake
-                    )
+                LibertyMetricCard(
+                    label = "Pending Intake",
+                    value = "$pendingIntakeCount",
+                    caption = if (pendingIntakeCount > 0) "Awaiting review" else "All caught up",
+                    isAlert = pendingIntakeCount > 0,
+                    icon = Icons.Filled.PersonAdd,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            if (canSeeTuitionCard) {
-                add(
-                    HomeWorkspaceTool(
-                        title = "Tuition & Receipts",
-                        subtitle = if (user.canManageTuition) "Cash / QRIS & WhatsApp" else "Electronic receipts",
-                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                        badgeText = if (user.canManageTuition) "Manage" else "Receipts",
-                        badgeIsAlert = false,
-                        testTag = "home_tuition_tile",
-                        onClick = onOpenTuition
-                    )
+            } else {
+                LibertyMetricCard(
+                    label = "Notices",
+                    value = "${visibleAnnouncements.size}",
+                    caption = primaryBranch.displayName,
+                    icon = Icons.Filled.Campaign,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            if (user.canOpenProgressReports) {
-                add(
-                    HomeWorkspaceTool(
-                        title = "Progress & Alerts",
-                        subtitle = when {
-                            user.canRecordProgressReport -> "Scores & At-Risk follow-up"
-                            user.canViewAtRiskAlerts -> "Branch scores & alerts"
-                            else -> "4-skill term reports"
-                        },
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        badgeText = when {
-                            user.canViewAtRiskAlerts && atRiskCount > 0 -> "$atRiskCount At-Risk"
-                            user.canRecordProgressReport -> "Evaluate"
-                            else -> "Reports"
-                        },
-                        badgeIsAlert = user.canViewAtRiskAlerts && atRiskCount > 0,
-                        testTag = "home_progress_tile",
-                        onClick = onOpenProgress
-                    )
-                )
-            }
-            if (user.canUseInstructorAi) {
-                add(
-                    HomeWorkspaceTool(
-                        title = "Instructor AI",
-                        subtitle = "5-min warmups & recaps",
-                        icon = Icons.Filled.AutoAwesome,
-                        badgeText = "Helper",
-                        badgeIsAlert = false,
-                        useTertiaryAccent = true,
-                        testTag = "home_instructor_ai_card",
-                        onClick = onOpenInstructorAi
-                    )
-                )
-            }
-        }
-
-        if (workspaceTools.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Workspace",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                workspaceTools.chunked(2).forEach { rowTools ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowTools.forEach { tool ->
-                            LibertyToolTile(
-                                title = tool.title,
-                                subtitle = tool.subtitle,
-                                icon = tool.icon,
-                                badgeText = tool.badgeText,
-                                badgeIsAlert = tool.badgeIsAlert,
-                                accentContainer = if (tool.useTertiaryAccent) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                accentIconTint = if (tool.useTertiaryAccent) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                onClick = tool.onClick,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag(tool.testTag)
-                            )
-                        }
-                    }
-                }
             }
         }
 
