@@ -615,3 +615,115 @@ test('12. Verified-email first-login claiming links admin pre-created usr_* prof
     }),
   );
 });
+
+test('13. /timetables Class Batch writes allow ONLY Owner, branch Front Office, and branch Operational Leader, and block deleting non-empty batches', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_opslead_kota'), {
+      displayName: 'Ops Lead Kota',
+      email: 'opslead@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-OPSL-1111',
+      badgeActive: true,
+    });
+  });
+
+  const opsLeadDb = testEnv.authenticatedContext('uid_opslead_kota').firestore();
+  const batchRef = doc(opsLeadDb, 'timetables', 'tt_opslead_batch');
+
+  // Operational Leader CAN create own-branch Class Batch with enrolledStudentIds
+  await assertSucceeds(
+    setDoc(batchRef, {
+      branchId: 'kota_gorontalo',
+      divisionId: 'english_course',
+      className: 'Ops Lead Managed Batch',
+      room: 'Room 202',
+      instructorName: 'Rina Suleman',
+      dayOfWeek: 'Thu',
+      startTime: '14:00',
+      endTime: '15:30',
+      enrolledStudentIds: ['uid_stu_1'],
+      maxCapacity: 15,
+      minQuorum: 4,
+      status: 'OPEN',
+    }),
+  );
+
+  // Operational Leader CANNOT create a Class Batch in another Gorontalo branch
+  await assertFails(
+    setDoc(doc(opsLeadDb, 'timetables', 'tt_opslead_boalemo'), {
+      branchId: 'kab_boalemo',
+      divisionId: 'english_course',
+      className: 'Cross-Branch Batch',
+      room: 'Room 1',
+      instructorName: 'Rina Suleman',
+      dayOfWeek: 'Thu',
+      startTime: '14:00',
+      endTime: '15:30',
+      maxCapacity: 15,
+      minQuorum: 4,
+      status: 'OPEN',
+    }),
+  );
+
+  // Deleting a non-empty batch MUST be blocked; clearing enrolledStudentIds allows deletion
+  await assertFails(deleteDoc(batchRef));
+  await assertSucceeds(updateDoc(batchRef, { enrolledStudentIds: [] }));
+  await assertSucceeds(deleteDoc(batchRef));
+});
+
+test('14. /staffTimeLogs allows live same-day self Kiosk Clock-Out while Maker-Checker still blocks past-day self-edits', async () => {
+  const todayWita = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const yesterdayWita = new Date(Date.now() + 8 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'staffTimeLogs', `uid_fo_kota_${todayWita}`), {
+      staffUid: 'uid_fo_kota',
+      staffName: 'Front Office Kota',
+      branchId: 'kota_gorontalo',
+      date: todayWita,
+      clockInTime: '08:00 WITA',
+      clockOutTime: null,
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      recordedByUid: 'uid_fo_kota',
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'staffTimeLogs', `uid_fo_kota_${yesterdayWita}`), {
+      staffUid: 'uid_fo_kota',
+      staffName: 'Front Office Kota',
+      branchId: 'kota_gorontalo',
+      date: yesterdayWita,
+      clockInTime: '08:00 WITA',
+      clockOutTime: null,
+      clockInAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      recordedByUid: 'uid_fo_kota',
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+
+  // Live same-day self Kiosk Clock-Out on an active branch Kiosk succeeds
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'staffTimeLogs', `uid_fo_kota_${todayWita}`), {
+      clockOutTime: '17:00 WITA',
+      clockOutAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Past-day self Clock-Out edit MUST still be blocked by Maker-Checker
+  await assertFails(
+    updateDoc(doc(foDb, 'staffTimeLogs', `uid_fo_kota_${yesterdayWita}`), {
+      clockOutTime: '17:00 WITA',
+      clockOutAt: serverTimestamp(),
+      kioskDeviceId: 'kiosk_kota_gorontalo_fo',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+});

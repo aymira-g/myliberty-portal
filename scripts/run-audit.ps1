@@ -40,6 +40,7 @@ $requiredDocs = @(
     "docs\AUDIT_GUIDE.md",
     "docs\PILOT_LAUNCH_CHECKLIST.md",
     "docs\E2E_TESTING_RUNDOWN.md",
+    "docs\GOOGLE_FORM_BRIDGE.md",
     "docs\CHANGELOG.md"
 )
 $missingDocs = $requiredDocs | Where-Object { -not (Test-Path (Join-Path $root $_)) -or ((Get-Item (Join-Path $root $_)).Length -lt 50) }
@@ -132,7 +133,7 @@ if (-not (Test-Path (Join-Path $rulesTestDir "node_modules"))) {
 }
 $emuOutput = npx -y firebase-tools@latest emulators:exec --only firestore --project myliberty-portal-gtlo "node --test rules-tests/firestore.rules.test.mjs" 2>&1
 $emuOk = ($LASTEXITCODE -eq 0)
-Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (10 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 10 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
+Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (14 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 14 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
 
 # Gate 8: Automated 5-Flow End-to-End Sandbox Suite (Real Local Auth + Firestore Emulators)
 Write-Host "Running Gate 8: Executing automated 5-Flow End-to-End Sandbox Suite (Auth + Firestore)..." -ForegroundColor Cyan

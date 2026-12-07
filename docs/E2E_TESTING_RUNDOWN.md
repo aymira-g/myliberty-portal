@@ -143,7 +143,7 @@ Use this summary to see at a glance what is **already verified automatically on 
 
 ### Already Covered Automatically (`Run_MyLiberty_Audit.bat` — All 8 Gates)
 - [x] **All 5 Role Flows End-to-End** (Owner, Front Office, Instructor + Leader + Parent, Operational Admin, Student) against real local Auth & Firestore Emulators.
-- [x] **All Live Firestore Security Rules** (`/branches`, `/users`, `/guardianLinks`, `/timetables`, `/kioskDevices`, `/attendanceRecords`, `/staffTimeLogs`, `/auditLogs`, `/excuseRequests`, `/announcements`).
+- [x] **All Live Firestore Security Rules (14 Emulator Tests + 5 E2E Flows):** `/branches`, `/users` (including verified-email auto-claiming), `/guardianLinks`, `/timetables` (Class Batches strictly Owner, Front Office & Operational Leader with non-empty delete guard), `/kioskDevices`, `/attendanceRecords`, `/staffTimeLogs` (same-day live self Kiosk Clock-Out + Maker-Checker past-day block), `/auditLogs`, `/excuseRequests`, `/announcements`, `/studentApplications`, `/tuitionPayments` (Owner & Front Office only — Op Admin excluded), and `/progressReports`.
 - [x] **Strict Governance & Anti-Tampering** (Maker-Checker no self-approval on timecards & excuses, Executive protection, Notice Board strictly Owner & branch-scoped Front Office, Append-Only Audit Log).
 - [x] **Business Logic & Calculations** (Weekly/Monthly Payroll Hours & Student Attendance Rate math, 2-minute duplicate scan guard, WITA Gorontalo timezone lock, CSV formula-injection safety, Bulk CSV Roster Import duplicate/governance checks, Offline Timetable & Notice Cache round-trip).
 - [x] **Release Safety** (Equal-branch naming guard, \$0 Spark Plan guard, `BuildConfig.DEBUG`-only demo/sandbox isolation, zero git-tracked signing keys).
@@ -152,8 +152,8 @@ Use this summary to see at a glance what is **already verified automatically on 
 - [ ] **1. Physical Camera QR Scanning:** Test rear & front camera focus on a real printed/screen QR badge in Kiosk Mode (plus landscape split-screen if using a Front Office tablet).
 - [ ] **2. Real Google Workspace Sign-In Popup:** Tap **"Continue with Google Workspace"** on a real phone with Google Play Services to confirm the Google account picker signs in cleanly.
 - [ ] **3. Live Instructor AI Helper (Gemini):** Tap **"Generate Warmup"** once on a real phone to confirm Gemini responds cleanly with Firebase App Check active *(does not write to your database)*.
-- [ ] **4. Android Share / Print Sheets (PNG Badge & CSV File):** Tap **Print Badge** and **Export Payroll Summary CSV** once to visually inspect the actual **Liberty Navy & Dark White** lanyard badge PNG (with your circular MyLiberty Seal) and open the `.csv` in Excel / Google Sheets.
-- [ ] **5. Visual Polish, Theme Switch & Auto-Session Restore:** Confirm the official **MyLiberty app icon**, **Liberty Navy splash screen**, **Login circular seal + Password Eye**, **1-tap Light / Dark / Auto theme toggle**, **Kiosk Keep-Screen-Awake & scan chime**, and **Auto-Session Restore** (close and reopen app → stays signed in) all feel crisp and smooth on your actual phone.
+- [ ] **4. Android Share / Print Sheets (PNG Badge, WhatsApp Receipt, Progress Report & CSV):** Tap **Print Badge**, **Send Receipt via WhatsApp**, **Share Report**, and **Export Payroll Summary CSV** once to visually inspect the **SPA Royal Blue (`#1A3A8F`)** lanyard badge PNG and confirm WhatsApp/Share sheets open cleanly.
+- [ ] **5. Visual Polish, Pull-to-Refresh, Class Batches & Auto-Session Restore:** Confirm the **SPA Royal Blue (`#1A3A8F`)** splash & theme, **Home 2-column Workspace Grid** (`Class Batches`, `Student Intake`, `Tuition`, `Progress & Alerts`, `Instructor AI`), **Executive 6-Branch Cockpit** (Owner only), **swipe-down Pull-to-Refresh**, **Bright QR Scan**, and **Auto-Session Restore** all feel crisp and smooth on your actual phone.
 
 ---
 

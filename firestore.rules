@@ -360,20 +360,6 @@ service cloud.firestore {
       return string(wita.year()) + '-' + pad2(wita.month()) + '-' + pad2(wita.day());
     }
 
-    function isLiveSelfKioskClockOut() {
-      return isOwnOrClaimedUid(resource.data.staffUid) &&
-             resource.data.date == todayWitaYmd() &&
-             (!('clockOutAt' in resource.data) || resource.data.clockOutAt == null) &&
-             'clockOutAt' in request.resource.data &&
-             request.resource.data.clockOutAt == request.time &&
-             'kioskDeviceId' in request.resource.data &&
-             request.resource.data.kioskDeviceId is string &&
-             isActiveKioskForBranch(request.resource.data.kioskDeviceId, resource.data.branchId) &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-               'clockOutTime', 'clockOutAt', 'kioskDeviceId', 'updatedAt'
-             ]);
-    }
-
     function isPreCreatedPlaceholderId(uid) {
       return uid is string && uid.matches('^usr_[A-Za-z0-9_-]{3,120}$');
     }
@@ -691,28 +677,69 @@ service cloud.firestore {
     }
 
     function isValidStaffTimeLog(data) {
-      return hasOnlyAllowedFields([
+      return data.keys().hasOnly([
                'staffUid', 'staffName', 'roleLabel', 'branchId',
                'date', 'clockInTime', 'clockOutTime',
                'clockInAt', 'clockOutAt', 'kioskDeviceId',
                'note', 'recordedByUid', 'updatedAt'
              ]) &&
-             hasRequiredFields(['staffUid', 'branchId', 'date']) &&
-             validStringLength(data.staffUid, 1, 128) &&
-             isValidOptionalString('staffName', 1, 100) &&
-             isValidOptionalString('roleLabel', 1, 100) &&
-             validStringLength(data.branchId, 1, 64) &&
-             isValidDateYmd(data.date) &&
-             isValidOptionalString('clockInTime', 0, 32) &&
-             isValidOptionalString('clockOutTime', 0, 32) &&
-             isValidOptionalTimestamp('clockInAt') &&
-             isValidOptionalTimestamp('clockOutAt') &&
+             data.keys().hasAll(['staffUid', 'branchId', 'date']) &&
+             data.staffUid is string &&
+             data.staffUid.size() >= 1 &&
+             data.staffUid.size() <= 128 &&
+             (!('staffName' in data) || data.staffName == null ||
+              (data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 100)) &&
+             (!('roleLabel' in data) || data.roleLabel == null ||
+              (data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 100)) &&
+             data.branchId is string &&
+             data.branchId.size() >= 1 &&
+             data.branchId.size() <= 64 &&
+             data.date is string &&
+             data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             (!('clockInTime' in data) || data.clockInTime == null ||
+              (data.clockInTime is string && data.clockInTime.size() <= 32)) &&
+             (!('clockOutTime' in data) || data.clockOutTime == null ||
+              (data.clockOutTime is string && data.clockOutTime.size() <= 32)) &&
+             (!('clockInAt' in data) || data.clockInAt == null || data.clockInAt is timestamp) &&
+             (!('clockOutAt' in data) || data.clockOutAt == null || data.clockOutAt is timestamp) &&
              (('clockInAt' in data && data.clockInAt is timestamp) ||
               ('clockOutAt' in data && data.clockOutAt is timestamp)) &&
-             isValidOptionalString('kioskDeviceId', 1, 128) &&
-             isValidOptionalString('note', 0, 500) &&
-             isValidOptionalString('recordedByUid', 1, 128) &&
-             isValidOptionalTimestamp('updatedAt');
+             (!('kioskDeviceId' in data) || data.kioskDeviceId == null ||
+              (data.kioskDeviceId is string && data.kioskDeviceId.size() >= 1 && data.kioskDeviceId.size() <= 128)) &&
+             (!('note' in data) || data.note == null ||
+              (data.note is string && data.note.size() <= 500)) &&
+             (!('recordedByUid' in data) || data.recordedByUid == null ||
+              (data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128)) &&
+             (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function canUpdateStaffTimeLog(existing, incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let claimedFromUid = user != null && 'claimedFromUid' in user && user.claimedFromUid is string
+        ? user.claimedFromUid : null;
+      let isSelf = request.auth != null &&
+        (request.auth.uid == existing.staffUid ||
+         (claimedFromUid != null && claimedFromUid == existing.staffUid));
+      let hasAuthority = roles.hasAny(['owner', 'director', 'vice_director']) ||
+        (roles.hasAny(['division_manager', 'operational_leader', 'front_office', 'operational_admin']) &&
+         existing.branchId in branches);
+      return userExists &&
+             hasAuthority &&
+             ((!isSelf) ||
+              (existing.date == todayWitaYmd() &&
+               (!('clockOutAt' in existing) || existing.clockOutAt == null) &&
+               'clockOutAt' in incoming &&
+               incoming.clockOutAt == request.time &&
+               'kioskDeviceId' in incoming &&
+               incoming.kioskDeviceId is string &&
+               isActiveKioskForBranch(incoming.kioskDeviceId, existing.branchId) &&
+               incoming.diff(existing).affectedKeys().hasOnly([
+                 'clockOutTime', 'clockOutAt', 'kioskDeviceId', 'updatedAt'
+               ])));
     }
 
     function isValidAuditLog(data) {
@@ -1253,20 +1280,20 @@ service cloud.firestore {
       // approve their own missed Clock-Out or past timecard (including pre-login claimed timecards).
       // Only a live same-day Kiosk Clock-Out on an active branch Kiosk tablet is allowed for self.
       allow update: if isValidStaffTimeLog(request.resource.data) &&
-                       (!isOwnOrClaimedUid(resource.data.staffUid) || isLiveSelfKioskClockOut()) &&
-                       areImmutableFieldsUnchanged(['staffUid', 'branchId', 'date']) &&
+                       !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                         'staffUid', 'branchId', 'date'
+                       ]) &&
                        (!('updatedAt' in request.resource.data) ||
                         request.resource.data.updatedAt == null ||
                         request.resource.data.updatedAt == request.time) &&
-                       (areImmutableFieldsUnchanged(['kioskDeviceId']) ||
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['kioskDeviceId']) ||
                         (request.resource.data.kioskDeviceId is string &&
-                         isActiveKioskForBranch(request.resource.data.kioskDeviceId, request.resource.data.branchId))) &&
+                         isActiveKioskForBranch(request.resource.data.kioskDeviceId, resource.data.branchId))) &&
                        (!('recordedByUid' in request.resource.data) ||
                         request.resource.data.recordedByUid == null ||
                         request.resource.data.recordedByUid == request.auth.uid ||
-                        areImmutableFieldsUnchanged(['recordedByUid'])) &&
-                       (isExecutive() ||
-                        (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['recordedByUid'])) &&
+                       canUpdateStaffTimeLog(resource.data, request.resource.data);
 
       allow delete: if isExecutive();
     }

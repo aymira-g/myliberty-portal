@@ -388,6 +388,25 @@ test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + N
     updateDoc(progRef, { overallScore: 99 }),
     'Instructor modifying immutable progress report',
   );
+
+  // 3E. Operational Leader (same sandbox user) CAN create & manage own-branch Class Batch
+  const opsLeadBatchRef = doc(db, 'timetables', 'tt_e2e_opslead_batch');
+  await setDoc(opsLeadBatchRef, {
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    className: 'Operational Leader Managed Batch',
+    room: 'Room 110',
+    instructorName: 'Sandbox Instructor & Parent',
+    dayOfWeek: 'Sat',
+    startTime: '10:30',
+    endTime: '12:00',
+    enrolledStudentIds: [studentUid],
+    maxCapacity: 12,
+    minQuorum: 4,
+    status: 'OPEN',
+  });
+  await updateDoc(opsLeadBatchRef, { enrolledStudentIds: [] });
+  await deleteDoc(opsLeadBatchRef);
 });
 
 test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Checker, Audit Log & Guards', async () => {
