@@ -20,8 +20,8 @@ It is designed around two core principles:
 2. **Interactive Sandbox Testing:** Double-click **`Start_Local_Sandbox.bat`** — starts the local Firebase Emulator on your PC, seeds 5 sandbox accounts (password `sandbox123`), and opens `http://localhost:4000`. Then open `app-debug.apk` (Virtual Phone or real phone on the same Wi-Fi) and tap **Connect to Local PC Sandbox** (`10.0.2.2` or your PC's Wi-Fi IP).
 
 ### On a Real Android Phone (Production Pilot APK)
-1. Copy `app\build\outputs\apk\release\app-release.apk` (clean signed release build — debug demo accounts hidden, Play Integrity App Check enabled) to your Android phone or Front Office Kiosk tablet.
-2. Tap the file on your phone to install and open **MyLiberty Portal**.
+1. Download the newest signed release APK from **[GitHub Releases (`v1.0.0-pilot`)](https://github.com/aymira-g/myliberty-portal/releases/latest)** (1-tap link you can share in your staff WhatsApp group!) — or copy `app\build\outputs\apk\release\app-release.apk` directly to your Android phone or Front Office Kiosk tablet.
+2. Tap the file on your phone to install and open **MyLiberty Portal** (version shown at the bottom of the **`☰`** sidebar).
 *(For local testing with Quick Pilot Preview accounts, use `app\build\outputs\apk\debug\app-debug.apk`.)*
 
 ---

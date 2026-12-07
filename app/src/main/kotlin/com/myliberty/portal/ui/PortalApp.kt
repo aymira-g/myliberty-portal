@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.ApplicationStatus
@@ -525,7 +526,14 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 onClick = { showSignOutDialog = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "MyLiberty Portal v${BuildConfig.VERSION_NAME}" +
+                                    if (BuildConfig.DEBUG) " (Debug)" else " · Gorontalo Pilot",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
                 }

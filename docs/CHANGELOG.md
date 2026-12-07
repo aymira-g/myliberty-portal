@@ -218,4 +218,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Pop-Out Sidebar Navigation (`☰`) & Streamlined `Overview` Dashboard (`PortalApp.kt`, `HomeScreen.kt`):**
   - Replaced the bottom navigation bar & side rail with a clean Material 3 **Pop-Out Sidebar (`ModalNavigationDrawer`)** opened from the top-left **`☰`** button (with SPA Royal Blue profile header, live badge counts on `Attendance`, `Class Batches`, `Student Intake`, and `Progress & Alerts`, automatic lock during Kiosk Mode, and Back-button support).
   - Streamlined the landing `Home` tab into a focused **Overview** dashboard showing today's active classes, pending intake, attendance/score KPIs, Course Level Track, Executive 6-Branch Cockpit, Notice Board, and My Children without duplicating module cards; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Pilot Distribution Release (`v1.0.0-pilot`) & Sidebar Version Footer:**
+  - Set `versionName = "1.0.0"` in `app/build.gradle.kts`, added a subtle `MyLiberty Portal v1.0.0 · Gorontalo Pilot` (or `(Debug)`) footer at the bottom of the **`☰`** Pop-Out Sidebar (`PortalApp.kt`), published signed `MyLiberty-Portal-v1.0.0-pilot.apk` to GitHub Releases for 1-tap WhatsApp staff distribution, and synced `README.md` and `docs/CHANGELOG.md`.
 
