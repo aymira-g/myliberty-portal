@@ -50,8 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -394,6 +396,7 @@ private fun KioskScannerModeView(
     var showExitPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
 
     // Keep Front Office tablet or phone screen awake while Kiosk Mode is active (zero extra permissions)
     DisposableEffect(view) {
@@ -409,10 +412,11 @@ private fun KioskScannerModeView(
         showExitPinDialog = true
     }
 
-    // Play crisp Kiosk feedback chime & auto-clear visual verification banner after 4 seconds
+    // Play crisp Kiosk feedback chime + haptic buzz & auto-clear visual verification banner after 4 seconds
     LaunchedEffect(state.lastKioskConfirmation) {
         val conf = state.lastKioskConfirmation
         if (conf != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             if (state.kioskSoundEnabled) {
                 when {
                     !conf.success -> KioskFeedbackTone.playError()

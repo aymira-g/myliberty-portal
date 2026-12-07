@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,11 +61,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.ExcuseStatus
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myliberty.portal.ui.components.ConnectivityBanner
 import com.myliberty.portal.ui.screens.AdminManageScreen
@@ -266,12 +273,54 @@ fun PortalApp(
                     },
                     bottomBar = {
                         if (!state.isKioskModeActive && !isWideTablet) {
+                            val haptics = LocalHapticFeedback.current
+                            val currentUser = state.currentUser
+                            val attendanceBadgeCount = remember(state.staffTimeLogs, state.excuseRequests, currentUser) {
+                                if (currentUser?.canEditOrReviewAttendance != true) 0
+                                else {
+                                    val missingOuts = state.staffTimeLogs.count {
+                                        it.isMissingClockOut && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                    }
+                                    val pendingExc = state.excuseRequests.count {
+                                        it.status == ExcuseStatus.PENDING && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                    }
+                                    missingOuts + pendingExc
+                                }
+                            }
+                            val manageBadgeCount = remember(state.studentApplications, currentUser) {
+                                if (currentUser?.canManageDirectory != true) 0
+                                else state.studentApplications.count {
+                                    it.status == ApplicationStatus.PENDING && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                }
+                            }
                             NavigationBar {
                                 visibleTabs.forEach { tab ->
+                                    val count = when (tab) {
+                                        PortalTab.ATTENDANCE -> attendanceBadgeCount
+                                        PortalTab.MANAGE -> manageBadgeCount
+                                        else -> 0
+                                    }
                                     NavigationBarItem(
                                         selected = state.selectedTab == tab,
-                                        onClick = { viewModel.selectTab(tab) },
-                                        icon = { Icon(imageVector = tab.icon(), contentDescription = tab.label) },
+                                        onClick = {
+                                            if (state.selectedTab != tab) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            viewModel.selectTab(tab)
+                                        },
+                                        icon = {
+                                            if (count > 0) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge { Text(if (count > 99) "99+" else count.toString()) }
+                                                    }
+                                                ) {
+                                                    Icon(imageVector = tab.icon(), contentDescription = tab.label)
+                                                }
+                                            } else {
+                                                Icon(imageVector = tab.icon(), contentDescription = tab.label)
+                                            }
+                                        },
                                         label = { Text(tab.label) }
                                     )
                                 }
@@ -285,12 +334,54 @@ fun PortalApp(
                             .padding(innerPadding)
                     ) {
                         if (isWideTablet && !state.isKioskModeActive) {
+                            val haptics = LocalHapticFeedback.current
+                            val currentUser = state.currentUser
+                            val attendanceBadgeCount = remember(state.staffTimeLogs, state.excuseRequests, currentUser) {
+                                if (currentUser?.canEditOrReviewAttendance != true) 0
+                                else {
+                                    val missingOuts = state.staffTimeLogs.count {
+                                        it.isMissingClockOut && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                    }
+                                    val pendingExc = state.excuseRequests.count {
+                                        it.status == ExcuseStatus.PENDING && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                    }
+                                    missingOuts + pendingExc
+                                }
+                            }
+                            val manageBadgeCount = remember(state.studentApplications, currentUser) {
+                                if (currentUser?.canManageDirectory != true) 0
+                                else state.studentApplications.count {
+                                    it.status == ApplicationStatus.PENDING && (currentUser.canViewAllBranches || it.branch in currentUser.allBranches)
+                                }
+                            }
                             NavigationRail(modifier = Modifier.fillMaxHeight()) {
                                 visibleTabs.forEach { tab ->
+                                    val count = when (tab) {
+                                        PortalTab.ATTENDANCE -> attendanceBadgeCount
+                                        PortalTab.MANAGE -> manageBadgeCount
+                                        else -> 0
+                                    }
                                     NavigationRailItem(
                                         selected = state.selectedTab == tab,
-                                        onClick = { viewModel.selectTab(tab) },
-                                        icon = { Icon(imageVector = tab.icon(), contentDescription = tab.label) },
+                                        onClick = {
+                                            if (state.selectedTab != tab) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            viewModel.selectTab(tab)
+                                        },
+                                        icon = {
+                                            if (count > 0) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge { Text(if (count > 99) "99+" else count.toString()) }
+                                                    }
+                                                ) {
+                                                    Icon(imageVector = tab.icon(), contentDescription = tab.label)
+                                                }
+                                            } else {
+                                                Icon(imageVector = tab.icon(), contentDescription = tab.label)
+                                            }
+                                        },
                                         label = { Text(tab.label) }
                                     )
                                 }
@@ -339,38 +430,37 @@ fun PortalApp(
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.TopCenter
-                            ) {
-                                val contentModifier = if (isWideTablet && !state.isKioskModeActive) {
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .widthIn(max = 760.dp)
-                                        .fillMaxWidth()
-                                } else {
-                                    Modifier.fillMaxSize()
-                                }
+                            val bodyHost: @Composable () -> Unit = {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    val contentModifier = if (isWideTablet && !state.isKioskModeActive) {
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .widthIn(max = 760.dp)
+                                            .fillMaxWidth()
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    }
 
-                                val activeDestinationKey = when {
-                                    state.isInstructorAiOpen -> "overlay_ai"
-                                    state.isStudentIntakeOpen -> "overlay_intake"
-                                    state.isTuitionOpen -> "overlay_tuition"
-                                    state.isProgressOpen && state.currentUser != null -> "overlay_progress"
-                                    else -> "tab_${state.selectedTab.name}"
-                                }
+                                    val activeDestinationKey = when {
+                                        state.isInstructorAiOpen -> "overlay_ai"
+                                        state.isStudentIntakeOpen -> "overlay_intake"
+                                        state.isTuitionOpen -> "overlay_tuition"
+                                        state.isProgressOpen && state.currentUser != null -> "overlay_progress"
+                                        else -> "tab_${state.selectedTab.name}"
+                                    }
 
-                                AnimatedContent(
-                                    targetState = activeDestinationKey,
-                                    transitionSpec = {
-                                        fadeIn(animationSpec = tween(180)) togetherWith
-                                            fadeOut(animationSpec = tween(130))
-                                    },
-                                    label = "portal_screen_transition",
-                                    modifier = contentModifier
-                                ) { destinationKey ->
+                                    AnimatedContent(
+                                        targetState = activeDestinationKey,
+                                        transitionSpec = {
+                                            fadeIn(animationSpec = tween(180)) togetherWith
+                                                fadeOut(animationSpec = tween(130))
+                                        },
+                                        label = "portal_screen_transition",
+                                        modifier = contentModifier
+                                    ) { destinationKey ->
                                     when (destinationKey) {
                                         "overlay_ai" -> InstructorAiScreen(
                                             state = state,
@@ -464,6 +554,26 @@ fun PortalApp(
                                             onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
                                         )
                                     }
+                                }
+                            }
+                            }
+                            if (state.isLiveFirebaseSession && !state.isKioskModeActive) {
+                                PullToRefreshBox(
+                                    isRefreshing = state.isCloudSyncing,
+                                    onRefresh = viewModel::refreshFromFirebase,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                ) {
+                                    bodyHost()
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                ) {
+                                    bodyHost()
                                 }
                             }
                         }

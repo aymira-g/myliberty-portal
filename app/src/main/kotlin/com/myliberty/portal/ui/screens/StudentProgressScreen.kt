@@ -35,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -424,14 +425,20 @@ private fun ProgressReportCard(
 
 @Composable
 private fun SkillScoreChip(label: String, score: Int, modifier: Modifier = Modifier) {
+    val barColor = when {
+        score >= StudentProgressAnalyzer.PROMOTION_SCORE_THRESHOLD -> StatusSuccess
+        score >= StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD -> StatusWarning
+        else -> StatusError
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
@@ -439,6 +446,14 @@ private fun SkillScoreChip(label: String, score: Int, modifier: Modifier = Modif
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = if (score < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD) StatusError else MaterialTheme.colorScheme.onSurface
+            )
+            LinearProgressIndicator(
+                progress = { (score / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp),
+                color = barColor,
+                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
         }
     }

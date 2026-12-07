@@ -70,6 +70,8 @@ Every screen reuses these standard building blocks so the whole app stays visual
 - **`LibertyDropdown`** — Shared Material 3 read-only dropdown field (`ExposedDropdownMenuBox`).
 - **`LibertySubScreenTopBar`** — Unified `← Back to Home` header row shared across `Tuition`, `Student Intake`, `Academic Progress`, and `Instructor AI`.
 - **`LibertySearchField`** — Shared search box with leading magnifying glass icon and 1-tap `✕` clear button (`Manage → People`, `Tuition`, `Academic Progress`).
+- **`LibertyLevelTrack`** — Visual 5-step Course Academic Level progress bar (`Warrior → Elite → Master → Grand Master → Epic`) shown on Course students' Home dashboard.
+- **Native Mobile Polish** — Material 3 **Pull-to-Refresh** across live Firebase screens (`PortalApp.kt`), live **Navigation Bar / Rail Badge Counters** on `Attendance` (missing Clock-Outs + pending excuses) and `Manage` (pending Student Intake), color-coded **4-Skill Progress Bars** on `StudentProgressScreen`, 1-tap **Directory Filter Chips & Initials Avatars** in `ManagePeopleSection`, and subtle **Haptic Feedback** on Kiosk scans, Roll Call taps, and tab switches.
 - **`LibertyStatusBadge`** — Color-coded rounded pill (`Present`, `Late`, `Absent`, `Excused`, `Missing Out`, `V1 Pilot Live`, `Pinned`).
 - **`LibertyMetricCard`** — Bordered 2-column summary tile with bold figure, optional icon, and caption.
 - **`ConnectivityBanner`** — Live network status strip warning staff whenever Wi-Fi/internet drops.

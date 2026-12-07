@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.ui.theme.LibertyDarkWhite
 import com.myliberty.portal.ui.theme.LibertyNavy
 import com.myliberty.portal.ui.theme.LibertyNavyDark
@@ -557,4 +559,86 @@ fun LibertySearchField(
         shape = RoundedCornerShape(14.dp),
         modifier = modifier.fillMaxWidth()
     )
+}
+
+/**
+ * Visual 5-step Course Academic Level progress track:
+ * Warrior -> Elite -> Master -> Grand Master -> Epic.
+ */
+@Composable
+fun LibertyLevelTrack(
+    currentLevel: AcademicLevel,
+    modifier: Modifier = Modifier
+) {
+    val ordered = remember { AcademicLevel.entries.sortedBy { it.rank } }
+    val currentRank = currentLevel.rank
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Course Level Journey",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                LibertyStatusBadge(
+                    text = "${currentLevel.displayName} (${currentRank}/5)",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ordered.forEach { level ->
+                    val reached = level.rank <= currentRank
+                    val isCurrent = level.rank == currentRank
+                    val shortLabel = when (level) {
+                        AcademicLevel.WARRIOR -> "War"
+                        AcademicLevel.ELITE -> "Elt"
+                        AcademicLevel.MASTER -> "Mst"
+                        AcademicLevel.GRAND_MASTER -> "GM"
+                        AcademicLevel.EPIC -> "Epic"
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (reached) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                )
+                        )
+                        Text(
+                            text = shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (reached) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

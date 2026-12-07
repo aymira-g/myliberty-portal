@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -275,19 +278,26 @@ internal fun ManagePeopleSection(
 
     HorizontalDivider()
     var searchQuery by remember { mutableStateOf("") }
-    val filteredUsers = remember(state.demoUsers, searchQuery) {
+    var directoryFilter by remember { mutableStateOf("All") }
+    val filterOptions = listOf("All", "Students", "Staff", "Parents", "Inactive")
+    val filteredUsers = remember(state.demoUsers, searchQuery, directoryFilter) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            state.demoUsers
-        } else {
-            state.demoUsers.filter { u ->
-                u.displayName.lowercase().contains(q) ||
-                    u.email.lowercase().contains(q) ||
-                    u.badgeToken.lowercase().contains(q) ||
-                    u.rolesSummary.lowercase().contains(q) ||
-                    u.allBranches.any { it.displayName.lowercase().contains(q) } ||
-                    (u.academicLevel?.displayName?.lowercase()?.contains(q) == true)
+        state.demoUsers.filter { u ->
+            val matchesRoleFilter = when (directoryFilter) {
+                "Students" -> u.badgeActive && UserRole.STUDENT in u.allRoles
+                "Staff" -> u.badgeActive && u.isEmployee
+                "Parents" -> u.badgeActive && u.isParent
+                "Inactive" -> !u.badgeActive
+                else -> true
             }
+            val matchesQuery = q.isEmpty() ||
+                u.displayName.lowercase().contains(q) ||
+                u.email.lowercase().contains(q) ||
+                u.badgeToken.lowercase().contains(q) ||
+                u.rolesSummary.lowercase().contains(q) ||
+                u.allBranches.any { it.displayName.lowercase().contains(q) } ||
+                (u.academicLevel?.displayName?.lowercase()?.contains(q) == true)
+            matchesRoleFilter && matchesQuery
         }
     }
 
@@ -301,6 +311,18 @@ internal fun ManagePeopleSection(
         onValueChange = { searchQuery = it },
         placeholder = "Search name, email, role, level, or badge..."
     )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        filterOptions.forEach { option ->
+            FilterChip(
+                selected = directoryFilter == option,
+                onClick = { directoryFilter = option },
+                label = { Text(option, style = MaterialTheme.typography.labelMedium) }
+            )
+        }
+    }
 
     val context = LocalContext.current
     var badgeExportStatus by remember { mutableStateOf<String?>(null) }
@@ -550,15 +572,35 @@ internal fun ManagePeopleSection(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = u.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Surface(
+                        color = if (u.badgeActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = CircleShape,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = u.initials,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (u.badgeActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = u.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = u.rolesSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (!u.badgeActive) {
                         LibertyStatusBadge(
                             text = "Inactive",
@@ -567,11 +609,6 @@ internal fun ManagePeopleSection(
                         )
                     }
                 }
-                Text(
-                    text = u.rolesSummary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
                 if (u.studentDivision != null) {
                     val studentMeta = buildString {
                         append(u.studentDivision.displayName)

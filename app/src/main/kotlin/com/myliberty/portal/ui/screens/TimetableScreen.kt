@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -424,9 +426,11 @@ private fun ClassRollCallView(
                     fontWeight = FontWeight.SemiBold
                 )
                 val unmarkedStudents = classStudents.filter { it.uid !in classRecordsByStudent }
+                val haptics = LocalHapticFeedback.current
                 if (unmarkedStudents.isNotEmpty()) {
                     Button(
                         onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             unmarkedStudents.forEach { stu ->
                                 onMarkStatus(stu.uid, AttendanceStatus.PRESENT)
                             }
@@ -495,11 +499,15 @@ private fun ClassRollCallView(
                                 color = MaterialTheme.colorScheme.secondary
                             )
                         }
+                        val chipHaptics = LocalHapticFeedback.current
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AttendanceStatus.entries.forEach { status ->
                                 FilterChip(
                                     selected = currentStatus == status,
-                                    onClick = { onMarkStatus(student.uid, status) },
+                                    onClick = {
+                                        chipHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onMarkStatus(student.uid, status)
+                                    },
                                     label = { Text(status.label) }
                                 )
                             }

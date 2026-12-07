@@ -70,6 +70,7 @@ import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyHeroBanner
+import com.myliberty.portal.ui.components.LibertyLevelTrack
 import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertyQuickActionTile
 import com.myliberty.portal.ui.components.LibertyStatusBadge
@@ -199,6 +200,11 @@ fun HomeScreen(
                 }
             }
         )
+
+        // Visual 5-Step Course Level Track (Warrior -> Epic) for Course Students
+        if (user.studentDivision?.hasAcademicLevels == true && user.academicLevel != null) {
+            LibertyLevelTrack(currentLevel = user.academicLevel)
+        }
 
         // Primary Icon-Led Quick Action Tiles
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
