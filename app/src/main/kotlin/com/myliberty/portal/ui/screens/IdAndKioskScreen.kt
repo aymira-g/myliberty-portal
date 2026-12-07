@@ -1,5 +1,8 @@
 package com.myliberty.portal.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -22,11 +25,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -106,6 +113,25 @@ fun IdAndKioskScreen(
         QrCodeGenerator.generateBadgeQr(user.badgeToken)
     }
     var showReissueConfirmDialog by remember { mutableStateOf(false) }
+    var boostBrightness by remember { mutableStateOf(true) }
+    val activity = LocalContext.current.findActivity()
+
+    DisposableEffect(activity, boostBrightness) {
+        val window = activity?.window
+        val previousBrightness = window?.attributes?.screenBrightness
+        if (window != null && boostBrightness) {
+            val params = window.attributes
+            params.screenBrightness = 0.95f
+            window.attributes = params
+        }
+        onDispose {
+            if (window != null && previousBrightness != null) {
+                val params = window.attributes
+                params.screenBrightness = previousBrightness
+                window.attributes = params
+            }
+        }
+    }
 
     if (showReissueConfirmDialog) {
         AlertDialog(
@@ -249,6 +275,21 @@ fun IdAndKioskScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
+                    )
+                    FilterChip(
+                        selected = boostBrightness,
+                        onClick = { boostBrightness = !boostBrightness },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.LightMode,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(if (boostBrightness) "Bright QR Scan: ON" else "Bright QR Scan: OFF")
+                        },
+                        modifier = Modifier.testTag("toggle_qr_brightness_chip")
                     )
                     Text(
                         text = "Same QR code as your printed MyLiberty ID lanyard. Flash at the Branch Kiosk for Front Office visual check-in.",
@@ -618,22 +659,30 @@ private fun KioskManualBackupCard(
                 Text("Submit Badge Scan")
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Quick Test Scans (Kota Gorontalo Pilot Badges):",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                state.demoUsers.forEach { sample ->
-                    OutlinedButton(onClick = { onScanBadge(sample.badgeToken) }) {
-                        Text("${sample.displayName.substringBefore(" ")} (${sample.assignments.first().role.displayName})")
+            if (!state.isLiveFirebaseSession) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Quick Test Scans (Offline Demo Badges):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.demoUsers.forEach { sample ->
+                        OutlinedButton(onClick = { onScanBadge(sample.badgeToken) }) {
+                            Text("${sample.displayName.substringBefore(" ")} (${sample.assignments.first().role.displayName})")
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -209,12 +209,12 @@ internal fun ManageGuardiansSection(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${parent.displayName} â†’ ${child.displayName}",
+                        text = "${parent.displayName} → ${child.displayName}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${child.studentDivision?.displayName ?: "Student"} Â· ${child.primaryBranch.displayName}",
+                        text = "${child.studentDivision?.displayName ?: "Student"} · ${child.primaryBranch.displayName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

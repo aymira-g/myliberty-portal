@@ -1,4 +1,4 @@
-﻿package com.myliberty.portal.ui.screens
+package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,7 +112,7 @@ internal fun ManageTimetablesSection(
             title = { Text("Remove '${entry.className}'?") },
             text = {
                 Text(
-                    "This removes ${entry.dayOfWeek} ${entry.startTime}â€“${entry.endTime} (${entry.room}) from the Timetable. " +
+                    "This removes ${entry.dayOfWeek} ${entry.startTime}–${entry.endTime} (${entry.room}) from the Timetable. " +
                         "Past attendance records will stay safely saved."
                 )
             },
@@ -271,17 +271,17 @@ internal fun ManageTimetablesSection(
             ) {
                 Text(entry.className, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "${entry.dayOfWeek} Â· ${entry.startTime}â€“${entry.endTime} Â· ${entry.room}",
+                    text = "${entry.dayOfWeek} · ${entry.startTime}–${entry.endTime} · ${entry.room}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
                 val meta = buildString {
                     append(entry.division.displayName)
-                    entry.ageGroup?.let { append(" Â· ${it.displayName}") }
-                    entry.academicLevel?.let { append(" Â· ${it.displayName}") }
+                    entry.ageGroup?.let { append(" · ${it.displayName}") }
+                    entry.academicLevel?.let { append(" · ${it.displayName}") }
                 }
                 Text(
-                    text = "$meta Â· Instructor: ${entry.instructorName} Â· ${entry.branch.displayName}",
+                    text = "$meta · Instructor: ${entry.instructorName} · ${entry.branch.displayName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

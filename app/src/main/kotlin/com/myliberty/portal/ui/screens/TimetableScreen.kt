@@ -1,5 +1,6 @@
 package com.myliberty.portal.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,16 +44,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AttendanceStatus
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalUiState
+import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.theme.LibertyNavy
@@ -65,6 +72,10 @@ fun TimetableScreen(
     val canTakeRollCall = user?.canTakeClassRollCall == true
     var activeRollCallClass by remember { mutableStateOf<TimetableEntry?>(null) }
 
+    BackHandler(enabled = activeRollCallClass != null) {
+        activeRollCallClass = null
+    }
+
     activeRollCallClass?.let { entry ->
         ClassRollCallView(
             entry = entry,
@@ -75,8 +86,31 @@ fun TimetableScreen(
         return
     }
 
+    val branchOptions = remember(user?.uid, user?.hasProvinceWideAcademicScope, user?.allBranches) {
+        when {
+            user == null -> emptyList()
+            user.canViewAllBranches || user.hasProvinceWideAcademicScope -> listOf<Branch?>(null) + Branch.entries
+            user.allBranches.size > 1 -> listOf<Branch?>(null) + user.allBranches
+            else -> listOf<Branch?>(user.primaryBranch)
+        }
+    }
+    var selectedBranchFilter by remember(user?.uid) {
+        mutableStateOf<Branch?>(
+            if (user == null || user.canViewAllBranches || user.hasProvinceWideAcademicScope || user.allBranches.size > 1) {
+                null
+            } else {
+                user.primaryBranch
+            }
+        )
+    }
+
     val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-    val entriesForDay = state.timetable.filter { it.dayOfWeek == state.selectedDay }
+    val todayDayChip = remember { WitaClock.todayTimetableDay() }
+    val entriesForDay = state.timetable.filter { entry ->
+        entry.dayOfWeek == state.selectedDay &&
+            (selectedBranchFilter == null || entry.branch == selectedBranchFilter) &&
+            (user == null || user.canViewAllBranches || user.hasProvinceWideAcademicScope || entry.branch in user.allBranches)
+    }
 
     Column(
         modifier = Modifier
@@ -86,7 +120,7 @@ fun TimetableScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Kota Gorontalo Timetable",
+            text = "${selectedBranchFilter?.displayName ?: "All 6 Branches"} Timetable",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
@@ -107,17 +141,77 @@ fun TimetableScreen(
             )
         }
 
+        if (branchOptions.size > 1) {
+            LibertyDropdown(
+                label = "Branch Schedule",
+                selectedText = selectedBranchFilter?.displayName ?: "All Assigned Branches",
+                options = branchOptions,
+                optionLabel = { it?.displayName ?: "All Assigned Branches" },
+                onSelect = { selectedBranchFilter = it }
+            )
+        }
+
+        // Sleek compact Mon–Sat pill selector (no text clipping on narrow phones; dot marks today in WITA)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             days.forEach { day ->
-                FilterChip(
-                    selected = state.selectedDay == day,
+                val isSelected = state.selectedDay == day
+                val isToday = day == todayDayChip
+                Surface(
                     onClick = { onSelectDay(day) },
-                    label = { Text(day) },
-                    modifier = Modifier.weight(1f)
-                )
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("timetable_day_${day.lowercase()}"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (isSelected) null else BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = day,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (isToday) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 3.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
+                                    )
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -125,7 +219,7 @@ fun TimetableScreen(
             LibertyEmptyStateCard(
                 icon = Icons.Filled.EventAvailable,
                 title = "No scheduled classes on ${state.selectedDay}",
-                subtitle = "Select another day above to check upcoming classes and rooms."
+                subtitle = "Select another day or branch above to check upcoming classes and rooms."
             )
         } else {
             entriesForDay.forEach { entry ->
@@ -204,8 +298,13 @@ fun TimetableScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
+                                val roomLine = if (selectedBranchFilter == null && branchOptions.size > 1) {
+                                    "${entry.branch.displayName} · ${entry.room} · ${entry.instructorName}"
+                                } else {
+                                    "${entry.room} · ${entry.instructorName}"
+                                }
                                 Text(
-                                    text = "${entry.room} · ${entry.instructorName}",
+                                    text = roomLine,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

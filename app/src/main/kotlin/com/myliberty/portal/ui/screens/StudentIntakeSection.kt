@@ -52,6 +52,7 @@ import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyStatusBadge
+import com.myliberty.portal.ui.components.LibertySubScreenTopBar
 import com.myliberty.portal.ui.theme.StatusSuccess
 import com.myliberty.portal.ui.theme.StatusSuccessContainer
 
@@ -91,26 +92,22 @@ fun StudentIntakeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Student Intake & Admissions",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Log inquiries, detect duplicates, message parents & enroll",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            OutlinedButton(onClick = onClose) {
-                Text("← Back")
-            }
+        LibertySubScreenTopBar(
+            onBack = onClose,
+            backButtonTestTag = "intake_back_button"
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Student Intake & Admissions",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Log inquiries, detect duplicates, message parents & enroll",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         StudentIntakeCockpit(

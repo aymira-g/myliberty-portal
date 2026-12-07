@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -219,7 +221,7 @@ fun LoginScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Kota Gorontalo Pilot · Unified School & Staff Attendance",
+                                text = "Unified School, Staff & Guardian Operations",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LibertyDarkWhite.copy(alpha = 0.9f),
                                 textAlign = TextAlign.Center
@@ -361,6 +363,7 @@ fun LoginScreen(
                     enabled = !isBusy,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("email_sign_in_button")
                 ) {
                     if (isSigningIn) {
@@ -375,11 +378,25 @@ fun LoginScreen(
                         Text("Sign In with Email")
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "or",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f))
+                }
                 OutlinedButton(
                     onClick = onGoogleWorkspaceSignIn,
                     enabled = !isBusy,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("google_sign_in_button")
                 ) {
                     if (isSigningIn) {
@@ -390,6 +407,12 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Opening Google Sign-In...")
                     } else {
+                        Icon(
+                            imageVector = Icons.Filled.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text("Continue with Google Workspace")
                     }
                 }

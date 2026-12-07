@@ -1,28 +1,23 @@
-﻿package com.myliberty.portal.ui.screens
+package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.FamilyRestroom
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import com.myliberty.portal.model.PaymentPlan
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -171,7 +166,8 @@ fun AdminManageScreen(
     }
 
     val isOwner = user.isOwner
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=People, 1=Guardians, 2=Timetables
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=People, 1=Guardians, 2=Timetables, 3=Intake
+    var isCloudSetupExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -180,94 +176,125 @@ fun AdminManageScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Admin Management",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = if (isOwner) {
-                "Owner Access Â· Can manage all 6 Gorontalo branches & all roles"
-            } else {
-                "Operational Admin Access Â· Scoped to ${user.primaryBranch.displayName} (non-executive roles)"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Admin Management",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isOwner) {
+                    "Owner Access · Can manage all 6 Gorontalo branches & all roles"
+                } else {
+                    "Operational Admin Access · Scoped to ${user.primaryBranch.displayName} (non-executive roles)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
 
-        // 1-Tap Kota Gorontalo Cloud Setup Card
+        // Collapsible 1-Tap Branch Cloud Setup Bar (keeps People / Guardians / Timetables / Intake right at the top)
+        val cloudSetupTitle = if (isOwner) {
+            "6-Branch Cloud Setup"
+        } else {
+            "${user.primaryBranch.displayName} Cloud Setup"
+        }
         Card(
+            onClick = { isCloudSetupExpanded = !isCloudSetupExpanded },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CloudSync,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = cloudSetupTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isCloudSetupExpanded) "Tap to hide" else "Tap to register branch Kiosks & starter schedules",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
                     Icon(
-                        imageVector = Icons.Filled.CloudSync,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Kota Gorontalo Cloud Setup (1-Tap)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        imageVector = if (isCloudSetupExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (isCloudSetupExpanded) "Collapse setup" else "Expand setup",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
-                Text(
-                    text = if (state.isLiveFirebaseSession) {
-                        "Registers your approved Kota Gorontalo Front Office Kiosk in Firestore and seeds starter schedules so multiple devices sync live."
-                    } else {
-                        "Sign in with a real Firebase Owner or Operational Admin account to run live cloud setup."
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Button(
-                    onClick = onRunCloudSetup,
-                    enabled = !state.isCloudSyncing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_cloud_setup_button")
-                ) {
-                    Text(if (state.isCloudSyncing) "Syncing with Firebase..." else "Initialize Kota Gorontalo Cloud")
+                AnimatedVisibility(visible = isCloudSetupExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (state.isLiveFirebaseSession) {
+                                if (isOwner) {
+                                    "Registers approved Front Office Kiosks for all 6 equal Gorontalo branches in Firestore and seeds starter schedules so multiple devices sync live."
+                                } else {
+                                    "Registers the approved ${user.primaryBranch.displayName} Front Office Kiosk in Firestore and seeds starter schedules so devices sync live."
+                                }
+                            } else {
+                                "Sign in with a real Firebase Owner or Operational Admin account to run live cloud setup."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            onClick = onRunCloudSetup,
+                            enabled = !state.isCloudSyncing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_cloud_setup_button")
+                        ) {
+                            Text(
+                                if (state.isCloudSyncing) {
+                                    "Syncing with Firebase..."
+                                } else if (isOwner) {
+                                    "Initialize All 6 Branches in Cloud"
+                                } else {
+                                    "Initialize ${user.primaryBranch.displayName} Cloud"
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        val sections = listOf(
-            "People" to Icons.Filled.People,
-            "Guardians" to Icons.Filled.FamilyRestroom,
-            "Timetables" to Icons.Filled.CalendarMonth,
-            "Intake" to Icons.Filled.PersonAdd
-        )
+        val sections = listOf("People", "Guardians", "Timetables", "Intake")
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("admin_section_tabs")
         ) {
-            sections.forEachIndexed { idx, (label, icon) ->
+            sections.forEachIndexed { idx, label ->
                 SegmentedButton(
                     selected = selectedSection == idx,
                     onClick = { selectedSection = idx },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = sections.size),
-                    icon = {
-                        SegmentedButtonDefaults.Icon(active = selectedSection == idx) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    },
+                    icon = {},
                     label = {
                         Text(
                             text = label,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium
                         )

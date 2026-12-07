@@ -35,7 +35,6 @@ import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyStatusBadge
-import com.myliberty.portal.ui.theme.LibertyNavy
 import com.myliberty.portal.ui.theme.StatusError
 import com.myliberty.portal.ui.theme.StatusErrorContainer
 import com.myliberty.portal.ui.theme.StatusSuccess
@@ -268,7 +267,7 @@ private fun ExecutiveBranchCard(
                     text = snapshot.branch.displayName.replace("Kabupaten ", "Kab. "),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = LibertyNavy,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
             }

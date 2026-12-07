@@ -67,8 +67,9 @@ import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyHeroBanner
 import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
-import com.myliberty.portal.ui.theme.LibertyNavy
+import com.myliberty.portal.ui.components.LibertySubScreenTopBar
 import com.myliberty.portal.ui.theme.StatusError
 import com.myliberty.portal.ui.theme.StatusErrorContainer
 import com.myliberty.portal.ui.theme.StatusSuccess
@@ -156,34 +157,25 @@ fun StudentProgressScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Back to Home", style = MaterialTheme.typography.labelMedium)
-                }
-
-                if (currentUser.canRecordProgressReport) {
-                    Button(
-                        onClick = { showRecordDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = LibertyNavy),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Record Report", style = MaterialTheme.typography.labelLarge)
+            LibertySubScreenTopBar(
+                onBack = onBack,
+                backButtonTestTag = "progress_back_button",
+                trailingContent = if (currentUser.canRecordProgressReport) {
+                    {
+                        Button(
+                            onClick = { showRecordDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Record Report", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
+                } else {
+                    null
                 }
-            }
+            )
         }
 
         item {
@@ -199,32 +191,38 @@ fun StudentProgressScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                LibertyMetricCard(
-                    label = "Reports",
-                    value = visibleReports.size.toString(),
-                    caption = "Logged evaluations",
-                    icon = Icons.Rounded.Assessment,
-                    modifier = Modifier.weight(1f)
-                )
-                LibertyMetricCard(
-                    label = "Promo Ready",
-                    value = promotionReadyCount.toString(),
-                    caption = "70%+ Course avg",
-                    icon = Icons.Rounded.CheckCircle,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LibertyMetricCard(
+                        label = "Reports",
+                        value = visibleReports.size.toString(),
+                        caption = "Logged evaluations",
+                        icon = Icons.Rounded.Assessment,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LibertyMetricCard(
+                        label = "Promo Ready",
+                        value = promotionReadyCount.toString(),
+                        caption = "70%+ Course avg",
+                        icon = Icons.Rounded.CheckCircle,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 if (currentUser.canViewAtRiskAlerts) {
                     LibertyMetricCard(
-                        label = "At-Risk",
+                        label = "At-Risk Students",
                         value = atRiskAlerts.size.toString(),
-                        caption = if (atRiskAlerts.isNotEmpty()) "Needs follow-up" else "All on track",
+                        caption = if (atRiskAlerts.isNotEmpty()) {
+                            "Needs instructor or branch follow-up"
+                        } else {
+                            "All monitored students on track"
+                        },
                         isAlert = atRiskAlerts.isNotEmpty(),
                         icon = Icons.Rounded.WarningAmber,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -251,14 +249,10 @@ fun StudentProgressScreen(
 
         if (selectedTab == 0 || !currentUser.canViewAtRiskAlerts) {
             item {
-                OutlinedTextField(
+                LibertySearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    placeholder = { Text("Search student, term, or division...") }
+                    placeholder = "Search student, term, or division..."
                 )
             }
 
@@ -369,7 +363,7 @@ private fun ProgressReportCard(
                         "${report.overallScore}%",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isLowScore) StatusError else LibertyNavy
+                        color = if (isLowScore) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
                     LibertyStatusBadge(
                         text = statusLabel,
@@ -642,8 +636,7 @@ private fun RecordProgressReportDialog(
                     selectedStudent?.let { stu ->
                         onSave(stu.uid, termLabel, spk!!, lis!!, rdg!!, wrt!!, teacherNote)
                     }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = LibertyNavy)
+                }
             ) {
                 Text("Save Report")
             }

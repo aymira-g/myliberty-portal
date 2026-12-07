@@ -54,6 +54,7 @@ import com.myliberty.portal.model.Division
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyHeroBanner
+import com.myliberty.portal.ui.components.LibertySubScreenTopBar
 import kotlinx.coroutines.delay
 
 @Composable
@@ -86,28 +87,15 @@ fun InstructorAiScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        LibertySubScreenTopBar(
+            onBack = onClose,
+            backButtonTestTag = "instructor_ai_back_button"
+        )
+
         LibertyHeroBanner(
             badgeText = "INSTRUCTOR TOOLKIT · FREE TIER",
             title = "Instructor AI Helper",
-            subtitle = "Generate 5-minute class warmups, quiz prompts, and attendance recaps in seconds.",
-            extraContent = {
-                OutlinedButton(
-                    onClick = onClose,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .testTag("instructor_ai_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Back to Home", color = MaterialTheme.colorScheme.onPrimary)
-                }
-            }
+            subtitle = "Generate 5-minute class warmups, quiz prompts, and attendance recaps in seconds."
         )
 
         // 1. Quick 5-Minute Lesson Warmup Generator

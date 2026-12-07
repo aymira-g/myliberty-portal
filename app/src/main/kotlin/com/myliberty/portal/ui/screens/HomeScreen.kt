@@ -21,13 +21,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.HowToReg
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.UserRole
@@ -67,6 +73,7 @@ import com.myliberty.portal.ui.components.LibertyHeroBanner
 import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertyQuickActionTile
 import com.myliberty.portal.ui.components.LibertyStatusBadge
+import com.myliberty.portal.ui.components.LibertyToolTile
 import com.myliberty.portal.ui.theme.LibertyDarkWhite
 
 /**
@@ -228,149 +235,127 @@ fun HomeScreen(
             }
         }
 
-        // Student Intake & Admissions Shortcut Card (for Front Office, Marketing, Ops & Owner)
-        if (user.canAccessStudentIntake) {
-            val pendingIntakeCount = state.studentApplications.count { app ->
-                app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)
-            }
-            Card(
-                onClick = onOpenStudentIntake,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Student Intake & Admissions",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = "Log walk-in inquiries, message parents on WhatsApp & enroll students.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        )
-                    }
-                    LibertyStatusBadge(
-                        text = "$pendingIntakeCount Pending",
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White
-                    )
-                }
-            }
-        }
-
-        // Tuition Payments & Digital Receipts Card (Owner, Executives, Front Office, Parents, Students — Operational Admin excluded!)
+        // Compact 2-Column Workspace Tools Grid (only tools authorized for the user's roles)
         val canSeeTuitionCard = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
-        if (canSeeTuitionCard) {
-            Card(
-                onClick = onOpenTuition,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Tuition & Digital Receipts",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = if (user.canManageTuition) {
-                                "Record Cash / Transfer / QRIS payments & send WhatsApp receipts."
-                            } else {
-                                "View official MyLiberty electronic payment receipts."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    LibertyStatusBadge(
-                        text = if (user.canManageTuition) "Manage" else "Receipts",
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+        val atRiskCount = remember(state.demoUsers, state.studentAttendance, state.progressReports, user) {
+            if (!user.canViewAtRiskAlerts) 0
+            else {
+                val scopedStudents = state.demoUsers.filter { u ->
+                    u.badgeActive && UserRole.STUDENT in u.allRoles &&
+                        (user.hasProvinceWideAcademicScope || u.primaryBranch in user.allBranches)
                 }
+                StudentProgressAnalyzer.evaluateAtRiskStudents(
+                    users = scopedStudents,
+                    attendanceRecords = state.studentAttendance,
+                    progressReports = state.progressReports,
+                    todayYmd = WitaClock.todayYmd()
+                ).size
             }
         }
-
-        // Academic Progress & At-Risk Alerts Card (Instructors, Leaders, Executives, Parents, Students)
-        if (user.canOpenProgressReports) {
-            val atRiskCount = remember(state.demoUsers, state.studentAttendance, state.progressReports, user) {
-                if (!user.canViewAtRiskAlerts) 0
-                else {
-                    val scopedStudents = state.demoUsers.filter { u ->
-                        u.badgeActive && UserRole.STUDENT in u.allRoles &&
-                            (user.hasProvinceWideAcademicScope || u.primaryBranch in user.allBranches)
-                    }
-                    StudentProgressAnalyzer.evaluateAtRiskStudents(
-                        users = scopedStudents,
-                        attendanceRecords = state.studentAttendance,
-                        progressReports = state.progressReports,
-                        todayYmd = WitaClock.todayYmd()
-                    ).size
+        val workspaceTools = buildList {
+            if (user.canAccessStudentIntake) {
+                val pendingIntakeCount = state.studentApplications.count { app ->
+                    app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)
                 }
+                add(
+                    HomeWorkspaceTool(
+                        title = "Student Intake",
+                        subtitle = "Walk-ins, WhatsApp & enroll",
+                        icon = Icons.Filled.PersonAdd,
+                        badgeText = if (pendingIntakeCount > 0) "$pendingIntakeCount Pending" else "Open",
+                        badgeIsAlert = false,
+                        testTag = "home_student_intake_tile",
+                        onClick = onOpenStudentIntake
+                    )
+                )
             }
-            Card(
-                onClick = onOpenProgress,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = if (user.canViewAtRiskAlerts) "Academic Progress & At-Risk Alerts" else "Academic Progress Reports",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = when {
-                                user.canRecordProgressReport -> "Log Speaking, Listening, Reading & Writing scores and follow up on At-Risk students."
-                                user.canViewAtRiskAlerts -> "Review branch academic scores and automatic At-Risk student alerts."
-                                else -> "View Speaking, Listening, Reading & Writing reports and instructor feedback."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    LibertyStatusBadge(
-                        text = when {
+            if (canSeeTuitionCard) {
+                add(
+                    HomeWorkspaceTool(
+                        title = "Tuition & Receipts",
+                        subtitle = if (user.canManageTuition) "Cash / QRIS & WhatsApp" else "Electronic receipts",
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        badgeText = if (user.canManageTuition) "Manage" else "Receipts",
+                        badgeIsAlert = false,
+                        testTag = "home_tuition_tile",
+                        onClick = onOpenTuition
+                    )
+                )
+            }
+            if (user.canOpenProgressReports) {
+                add(
+                    HomeWorkspaceTool(
+                        title = "Progress & Alerts",
+                        subtitle = when {
+                            user.canRecordProgressReport -> "Scores & At-Risk follow-up"
+                            user.canViewAtRiskAlerts -> "Branch scores & alerts"
+                            else -> "4-skill term reports"
+                        },
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        badgeText = when {
                             user.canViewAtRiskAlerts && atRiskCount > 0 -> "$atRiskCount At-Risk"
                             user.canRecordProgressReport -> "Evaluate"
                             else -> "Reports"
                         },
-                        containerColor = if (user.canViewAtRiskAlerts && atRiskCount > 0) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                        contentColor = if (user.canViewAtRiskAlerts && atRiskCount > 0) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        }
+                        badgeIsAlert = user.canViewAtRiskAlerts && atRiskCount > 0,
+                        testTag = "home_progress_tile",
+                        onClick = onOpenProgress
                     )
+                )
+            }
+            if (user.canUseInstructorAi) {
+                add(
+                    HomeWorkspaceTool(
+                        title = "Instructor AI",
+                        subtitle = "5-min warmups & recaps",
+                        icon = Icons.Filled.AutoAwesome,
+                        badgeText = "Helper",
+                        badgeIsAlert = false,
+                        useTertiaryAccent = true,
+                        testTag = "home_instructor_ai_card",
+                        onClick = onOpenInstructorAi
+                    )
+                )
+            }
+        }
+
+        if (workspaceTools.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Workspace",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                workspaceTools.chunked(2).forEach { rowTools ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowTools.forEach { tool ->
+                            LibertyToolTile(
+                                title = tool.title,
+                                subtitle = tool.subtitle,
+                                icon = tool.icon,
+                                badgeText = tool.badgeText,
+                                badgeIsAlert = tool.badgeIsAlert,
+                                accentContainer = if (tool.useTertiaryAccent) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                accentIconTint = if (tool.useTertiaryAccent) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                onClick = tool.onClick,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag(tool.testTag)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -496,58 +481,6 @@ fun HomeScreen(
             }
         }
 
-        // Teaching Capability Section (shown whenever any of the user's roles is Instructor / Leader / Executive)
-        if (user.canUseInstructorAi) {
-            Card(
-                onClick = onOpenInstructorAi,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_instructor_ai_card"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = CircleShape,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Instructor AI Helper",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        Text(
-                            text = "Generate 5-minute class warmups (Warrior → Epic & Kids) or summarize today's attendance.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                        )
-                    }
-                }
-            }
-        }
-
         // Family / Parent Capability Section (shown whenever the user has linked children)
         if (user.isParent && linkedChildren.isNotEmpty()) {
             Card(
@@ -588,23 +521,62 @@ fun HomeScreen(
             }
         }
 
-        // Operations / Academic Metrics Section
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LibertyMetricCard(
-                label = "Student Check-ins",
-                value = "${state.studentAttendance.size}",
-                caption = primaryBranch.displayName,
-                icon = Icons.Filled.HowToReg,
-                modifier = Modifier.weight(1f)
-            )
-            LibertyMetricCard(
-                label = "Staff Timecards",
-                value = "${state.staffTimeLogs.size}",
-                caption = if (missingClockOuts > 0) "$missingClockOuts missing out" else "All complete",
-                isAlert = missingClockOuts > 0,
-                icon = Icons.Filled.Schedule,
-                modifier = Modifier.weight(1f)
-            )
+        // Role-Tailored Summary Metrics Section
+        val todayYmd = WitaClock.todayYmd()
+        if (user.isEmployee || user.canViewAllBranches) {
+            val todayCheckIns = state.studentAttendance.count {
+                it.date == todayYmd && (user.canViewAllBranches || it.branch in user.allBranches)
+            }
+            val todayStaffLogs = state.staffTimeLogs.count {
+                it.date == todayYmd && (user.canViewAllBranches || it.branch in user.allBranches)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LibertyMetricCard(
+                    label = "Today's Check-ins",
+                    value = "$todayCheckIns",
+                    caption = "${state.studentAttendance.size} total · ${if (user.canViewAllBranches) "All 6 branches" else primaryBranch.displayName}",
+                    icon = Icons.Filled.HowToReg,
+                    modifier = Modifier.weight(1f)
+                )
+                LibertyMetricCard(
+                    label = "Staff Timecards",
+                    value = "$todayStaffLogs",
+                    caption = if (missingClockOuts > 0) "$missingClockOuts missing out" else "Today · All complete",
+                    isAlert = missingClockOuts > 0,
+                    icon = Icons.Filled.Schedule,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            val targetUids = remember(user, state.demoUsers) {
+                val set = mutableSetOf(user.uid)
+                user.claimedFromUid?.let { set.add(it) }
+                set.addAll(user.resolvedLinkedStudentUids(state.demoUsers))
+                set
+            }
+            val personalAttendance = state.studentAttendance.filter { it.studentUid in targetUids }
+            val presentOrLate = personalAttendance.count {
+                it.status == AttendanceStatus.PRESENT || it.status == AttendanceStatus.LATE
+            }
+            val personalReports = state.progressReports.filter { it.studentUid in targetUids }
+            val latestReport = personalReports.maxByOrNull { it.createdAtMillis } ?: personalReports.firstOrNull()
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LibertyMetricCard(
+                    label = if (user.isParent) "Family Attendance" else "My Attendance",
+                    value = "$presentOrLate/${personalAttendance.size}",
+                    caption = if (personalAttendance.isEmpty()) "No logs yet" else "Present / Late sessions",
+                    icon = Icons.Filled.HowToReg,
+                    modifier = Modifier.weight(1f)
+                )
+                LibertyMetricCard(
+                    label = "Latest Score",
+                    value = latestReport?.let { "${it.overallScore}%" } ?: "—",
+                    caption = latestReport?.termLabel ?: "No reports yet",
+                    icon = Icons.Filled.School,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // Executive Multi-Branch Performance Cockpit (STRICTLY Owner, Director, Vice Director — Operational Leader excluded)
@@ -619,6 +591,17 @@ fun HomeScreen(
         }
     }
 }
+
+private data class HomeWorkspaceTool(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val badgeText: String?,
+    val badgeIsAlert: Boolean,
+    val useTertiaryAccent: Boolean = false,
+    val testTag: String,
+    val onClick: () -> Unit
+)
 
 private data class NoticeBranchOption(
     val branchId: String,

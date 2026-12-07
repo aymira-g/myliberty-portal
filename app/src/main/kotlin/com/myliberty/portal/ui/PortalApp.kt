@@ -1,6 +1,14 @@
 package com.myliberty.portal.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -23,9 +32,12 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,17 +46,22 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myliberty.portal.ui.components.ConnectivityBanner
@@ -148,6 +165,35 @@ fun PortalApp(
                 AppThemeMode.LIGHT -> Icons.Filled.LightMode
                 AppThemeMode.DARK -> Icons.Filled.DarkMode
             }
+            var showSignOutDialog by remember { mutableStateOf(false) }
+
+            if (showSignOutDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSignOutDialog = false },
+                    title = { Text("Sign Out?") },
+                    text = {
+                        Text(
+                            "Sign out of ${state.currentUser?.displayName ?: "your account"} on this device?"
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showSignOutDialog = false
+                                viewModel.signOut()
+                            },
+                            modifier = Modifier.testTag("confirm_sign_out_button")
+                        ) {
+                            Text("Sign Out")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showSignOutDialog = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideTablet = maxWidth >= 600.dp
@@ -155,54 +201,67 @@ fun PortalApp(
                 Scaffold(
                     topBar = {
                         if (!state.isKioskModeActive) {
-                            TopAppBar(
-                                title = {
-                                    Column {
-                                        Text(
-                                            text = "MyLiberty Portal",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "${state.currentUser?.rolesSummary ?: ""} · ${state.currentUser?.primaryBranch?.displayName ?: ""}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                actions = {
-                                    IconButton(
-                                        onClick = viewModel::cycleThemeMode,
-                                        modifier = Modifier.testTag("top_bar_theme_toggle")
-                                    ) {
-                                        Icon(
-                                            imageVector = themeIcon,
-                                            contentDescription = "Theme: ${state.themeMode.label}"
-                                        )
-                                    }
-                                    if (state.isLiveFirebaseSession) {
+                            Column {
+                                TopAppBar(
+                                    title = {
+                                        Column {
+                                            Text(
+                                                text = "MyLiberty Portal",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${state.currentUser?.rolesSummary ?: ""} · ${state.currentUser?.primaryBranch?.displayName ?: ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    },
+                                    actions = {
                                         IconButton(
-                                            onClick = viewModel::refreshFromFirebase,
-                                            enabled = !state.isCloudSyncing,
-                                            modifier = Modifier.testTag("top_bar_refresh_button")
+                                            onClick = viewModel::cycleThemeMode,
+                                            modifier = Modifier.testTag("top_bar_theme_toggle")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.Refresh,
-                                                contentDescription = "Refresh from Cloud"
+                                                imageVector = themeIcon,
+                                                contentDescription = "Theme: ${state.themeMode.label}"
+                                            )
+                                        }
+                                        if (state.isLiveFirebaseSession) {
+                                            IconButton(
+                                                onClick = viewModel::refreshFromFirebase,
+                                                enabled = !state.isCloudSyncing,
+                                                modifier = Modifier.testTag("top_bar_refresh_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Refresh,
+                                                    contentDescription = "Refresh from Cloud"
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { showSignOutDialog = true },
+                                            modifier = Modifier.testTag("top_bar_sign_out_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                                contentDescription = "Sign Out"
                                             )
                                         }
                                     }
-                                    IconButton(
-                                        onClick = viewModel::signOut,
-                                        modifier = Modifier.testTag("top_bar_sign_out_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                            contentDescription = "Sign Out"
-                                        )
-                                    }
+                                )
+                                AnimatedVisibility(visible = state.isCloudSyncing) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.5.dp)
+                                    )
                                 }
-                            )
+                            }
                         }
                     },
                     bottomBar = {
@@ -242,33 +301,39 @@ fun PortalApp(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             ConnectivityBanner(isLiveFirebaseSession = state.isLiveFirebaseSession)
 
-                            state.bannerMessage?.let { msg ->
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                            AnimatedVisibility(
+                                visible = state.bannerMessage != null,
+                                enter = fadeIn(tween(180)) + expandVertically(),
+                                exit = fadeOut(tween(140)) + shrinkVertically()
+                            ) {
+                                state.bannerMessage?.let { msg ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.secondaryContainer
                                     ) {
-                                        Text(
-                                            text = msg,
-                                            modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                        IconButton(
-                                            onClick = viewModel::dismissBanner,
-                                            modifier = Modifier.testTag("dismiss_banner_button")
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Close,
-                                                contentDescription = "Dismiss message",
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                            Text(
+                                                text = msg,
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
+                                            IconButton(
+                                                onClick = viewModel::dismissBanner,
+                                                modifier = Modifier.testTag("dismiss_banner_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = "Dismiss message",
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -289,17 +354,32 @@ fun PortalApp(
                                     Modifier.fillMaxSize()
                                 }
 
-                                Box(modifier = contentModifier) {
-                                    if (state.isInstructorAiOpen) {
-                                        InstructorAiScreen(
+                                val activeDestinationKey = when {
+                                    state.isInstructorAiOpen -> "overlay_ai"
+                                    state.isStudentIntakeOpen -> "overlay_intake"
+                                    state.isTuitionOpen -> "overlay_tuition"
+                                    state.isProgressOpen && state.currentUser != null -> "overlay_progress"
+                                    else -> "tab_${state.selectedTab.name}"
+                                }
+
+                                AnimatedContent(
+                                    targetState = activeDestinationKey,
+                                    transitionSpec = {
+                                        fadeIn(animationSpec = tween(180)) togetherWith
+                                            fadeOut(animationSpec = tween(130))
+                                    },
+                                    label = "portal_screen_transition",
+                                    modifier = contentModifier
+                                ) { destinationKey ->
+                                    when (destinationKey) {
+                                        "overlay_ai" -> InstructorAiScreen(
                                             state = state,
                                             onClose = { viewModel.setInstructorAiOpen(false) },
                                             onGenerateWarmup = viewModel::generateClassWarmup,
                                             onSummarizeAttendance = viewModel::summarizeAttendanceWithAi,
                                             onAskQuestion = viewModel::askInstructorAiQuestion
                                         )
-                                    } else if (state.isStudentIntakeOpen) {
-                                        StudentIntakeScreen(
+                                        "overlay_intake" -> StudentIntakeScreen(
                                             state = state,
                                             onClose = { viewModel.setStudentIntakeOpen(false) },
                                             onSubmitApplication = viewModel::submitStudentApplication,
@@ -307,82 +387,82 @@ fun PortalApp(
                                             onArchiveApplication = viewModel::archiveStudentApplication,
                                             onRestoreApplication = viewModel::restoreStudentApplication
                                         )
-                                    } else if (state.isTuitionOpen) {
-                                        TuitionScreen(
+                                        "overlay_tuition" -> TuitionScreen(
                                             state = state,
                                             onClose = { viewModel.setTuitionOpen(false) },
                                             onRecordPayment = viewModel::recordTuitionPayment
                                         )
-                                    } else if (state.isProgressOpen && state.currentUser != null) {
-                                        StudentProgressScreen(
-                                            currentUser = state.currentUser!!,
-                                            allUsers = state.demoUsers,
-                                            attendanceRecords = state.studentAttendance,
-                                            progressReports = state.progressReports,
-                                            onRecordReport = viewModel::recordProgressReport,
-                                            onBack = { viewModel.setProgressOpen(false) }
-                                        )
-                                    } else {
-                                        when (state.selectedTab) {
-                                            PortalTab.HOME -> HomeScreen(
-                                                state = state,
-                                                onNavigateTab = viewModel::selectTab,
-                                                onLaunchKiosk = {
-                                                    viewModel.selectTab(PortalTab.ID_KIOSK)
-                                                    viewModel.setKioskMode(true)
-                                                },
-                                                onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
-                                                onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
-                                                onOpenTuition = { viewModel.setTuitionOpen(true) },
-                                                onOpenProgress = { viewModel.setProgressOpen(true) },
-                                                onPostAnnouncement = viewModel::postAnnouncement,
-                                                onDeleteAnnouncement = viewModel::deleteAnnouncement
-                                            )
-                                            PortalTab.TIMETABLE -> TimetableScreen(
-                                                state = state,
-                                                onSelectDay = viewModel::selectDay,
-                                                onMarkClassRollCall = viewModel::markClassRollCall
-                                            )
-                                            PortalTab.ID_KIOSK -> IdAndKioskScreen(
-                                                state = state,
-                                                onToggleKioskMode = viewModel::setKioskMode,
-                                                onSetKioskBranch = viewModel::setKioskBranch,
-                                                onUpdateKioskPin = viewModel::updateKioskExitPin,
-                                                onSetKioskSoundEnabled = viewModel::setKioskSoundEnabled,
-                                                onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,
-                                                onClearKioskConfirmation = viewModel::clearKioskConfirmation,
-                                                onSetPunchMode = viewModel::setKioskPunchMode,
-                                                onSetStudentScope = viewModel::setKioskStudentScope,
-                                                onScanBadge = viewModel::scanBadgeAtKiosk,
-                                                onReissueBadge = viewModel::reissueCurrentUserBadge
-                                            )
-                                            PortalTab.ATTENDANCE -> AttendanceScreen(
-                                                state = state,
-                                                onCycleStudentStatus = viewModel::cycleStudentAttendance,
-                                                onResolveMissingClockOut = viewModel::resolveMissingClockOut,
-                                                onSubmitExcuseNote = viewModel::submitExcuseNote,
-                                                onReviewExcuseNote = viewModel::reviewExcuseNote
-                                            )
-                                            PortalTab.MANAGE -> AdminManageScreen(
-                                                state = state,
-                                                onAddPerson = viewModel::addPerson,
-                                                onImportRoster = viewModel::importRosterRows,
-                                                onUpdatePerson = viewModel::updatePerson,
-                                                onSetPersonActive = viewModel::setPersonActiveStatus,
-                                                onLinkGuardian = viewModel::linkGuardian,
-                                                onUnlinkGuardian = viewModel::unlinkGuardian,
-                                                onAddTimetable = viewModel::addTimetableEntry,
-                                                onUpdateTimetable = viewModel::updateTimetableEntry,
-                                                onDeleteTimetable = viewModel::deleteTimetableEntry,
-                                                onSubmitApplication = viewModel::submitStudentApplication,
-                                                onApproveApplication = viewModel::approveStudentApplication,
-                                                onArchiveApplication = viewModel::archiveStudentApplication,
-                                                onRestoreApplication = viewModel::restoreStudentApplication,
-                                                onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
-                                                onPromoteStudent = viewModel::promoteStudentLevel,
-                                                onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
-                                            )
+                                        "overlay_progress" -> {
+                                            val current = state.currentUser
+                                            if (current != null) {
+                                                StudentProgressScreen(
+                                                    currentUser = current,
+                                                    allUsers = state.demoUsers,
+                                                    attendanceRecords = state.studentAttendance,
+                                                    progressReports = state.progressReports,
+                                                    onRecordReport = viewModel::recordProgressReport,
+                                                    onBack = { viewModel.setProgressOpen(false) }
+                                                )
+                                            }
                                         }
+                                        "tab_${PortalTab.HOME.name}" -> HomeScreen(
+                                            state = state,
+                                            onNavigateTab = viewModel::selectTab,
+                                            onLaunchKiosk = {
+                                                viewModel.selectTab(PortalTab.ID_KIOSK)
+                                                viewModel.setKioskMode(true)
+                                            },
+                                            onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
+                                            onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
+                                            onOpenTuition = { viewModel.setTuitionOpen(true) },
+                                            onOpenProgress = { viewModel.setProgressOpen(true) },
+                                            onPostAnnouncement = viewModel::postAnnouncement,
+                                            onDeleteAnnouncement = viewModel::deleteAnnouncement
+                                        )
+                                        "tab_${PortalTab.TIMETABLE.name}" -> TimetableScreen(
+                                            state = state,
+                                            onSelectDay = viewModel::selectDay,
+                                            onMarkClassRollCall = viewModel::markClassRollCall
+                                        )
+                                        "tab_${PortalTab.ID_KIOSK.name}" -> IdAndKioskScreen(
+                                            state = state,
+                                            onToggleKioskMode = viewModel::setKioskMode,
+                                            onSetKioskBranch = viewModel::setKioskBranch,
+                                            onUpdateKioskPin = viewModel::updateKioskExitPin,
+                                            onSetKioskSoundEnabled = viewModel::setKioskSoundEnabled,
+                                            onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,
+                                            onClearKioskConfirmation = viewModel::clearKioskConfirmation,
+                                            onSetPunchMode = viewModel::setKioskPunchMode,
+                                            onSetStudentScope = viewModel::setKioskStudentScope,
+                                            onScanBadge = viewModel::scanBadgeAtKiosk,
+                                            onReissueBadge = viewModel::reissueCurrentUserBadge
+                                        )
+                                        "tab_${PortalTab.ATTENDANCE.name}" -> AttendanceScreen(
+                                            state = state,
+                                            onCycleStudentStatus = viewModel::cycleStudentAttendance,
+                                            onResolveMissingClockOut = viewModel::resolveMissingClockOut,
+                                            onSubmitExcuseNote = viewModel::submitExcuseNote,
+                                            onReviewExcuseNote = viewModel::reviewExcuseNote
+                                        )
+                                        else -> AdminManageScreen(
+                                            state = state,
+                                            onAddPerson = viewModel::addPerson,
+                                            onImportRoster = viewModel::importRosterRows,
+                                            onUpdatePerson = viewModel::updatePerson,
+                                            onSetPersonActive = viewModel::setPersonActiveStatus,
+                                            onLinkGuardian = viewModel::linkGuardian,
+                                            onUnlinkGuardian = viewModel::unlinkGuardian,
+                                            onAddTimetable = viewModel::addTimetableEntry,
+                                            onUpdateTimetable = viewModel::updateTimetableEntry,
+                                            onDeleteTimetable = viewModel::deleteTimetableEntry,
+                                            onSubmitApplication = viewModel::submitStudentApplication,
+                                            onApproveApplication = viewModel::approveStudentApplication,
+                                            onArchiveApplication = viewModel::archiveStudentApplication,
+                                            onRestoreApplication = viewModel::restoreStudentApplication,
+                                            onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
+                                            onPromoteStudent = viewModel::promoteStudentLevel,
+                                            onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
+                                        )
                                     }
                                 }
                             }

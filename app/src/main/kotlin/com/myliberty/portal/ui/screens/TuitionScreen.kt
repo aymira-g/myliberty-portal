@@ -52,7 +52,9 @@ import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
+import com.myliberty.portal.ui.components.LibertySubScreenTopBar
 import com.myliberty.portal.ui.theme.StatusSuccess
 import com.myliberty.portal.ui.theme.StatusSuccessContainer
 
@@ -144,30 +146,26 @@ fun TuitionScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Tuition & Digital Receipts",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (user.canManageTuition) {
-                        "Owner & Front Office · Record payments & send WhatsApp receipts"
-                    } else {
-                        "Official electronic payment receipts"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            OutlinedButton(onClick = onClose) {
-                Text("← Back")
-            }
+        LibertySubScreenTopBar(
+            onBack = onClose,
+            backButtonTestTag = "tuition_back_button"
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Tuition & Digital Receipts",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (user.canManageTuition) {
+                    "Owner & Front Office · Record payments & send WhatsApp receipts"
+                } else {
+                    "Official electronic payment receipts"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (user.canViewTuitionDashboard) {
@@ -236,12 +234,10 @@ fun TuitionScreen(
             }
         }
 
-        OutlinedTextField(
+        LibertySearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            label = { Text("Search student, receipt no., or billing period...") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            placeholder = "Search student, receipt no., or period..."
         )
 
         if (filteredPayments.isEmpty()) {

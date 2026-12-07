@@ -1,4 +1,4 @@
-﻿package com.myliberty.portal.ui.screens
+package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +67,7 @@ import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 
 
@@ -154,10 +155,10 @@ internal fun ManagePeopleSection(
             // Role Dropdown (supports multi-role: selecting a role adds/toggles it; tap pill below to remove)
             LibertyDropdown(
                 label = "Add / Toggle Role (Multi-role supported)",
-                selectedText = selectedRoles.joinToString(" Â· ") { it.displayName },
+                selectedText = selectedRoles.joinToString(" · ") { it.displayName },
                 options = allowedRoles,
                 optionLabel = { role ->
-                    val prefix = if (role in selectedRoles) "âœ“ " else ""
+                    val prefix = if (role in selectedRoles) "✓ " else ""
                     "$prefix${role.displayName} (${role.orgGroup})"
                 },
                 onSelect = { role ->
@@ -178,7 +179,7 @@ internal fun ManagePeopleSection(
                         onClick = {
                             if (selectedRoles.size > 1) selectedRoles = selectedRoles - role
                         },
-                        label = { Text(if (selectedRoles.size > 1) "${role.displayName} Ã—" else role.displayName) }
+                        label = { Text(if (selectedRoles.size > 1) "${role.displayName} ×" else role.displayName) }
                     )
                 }
             }
@@ -259,7 +260,7 @@ internal fun ManagePeopleSection(
                                 if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
                             )
                             formIsError = false
-                            formFeedback = "Created profile for $cleanName (${selectedBranchOption.label}) â€” see Directory below!"
+                            formFeedback = "Created profile for $cleanName (${selectedBranchOption.label}) — see Directory below!"
                             name = ""
                             email = ""
                         }
@@ -295,12 +296,10 @@ internal fun ManagePeopleSection(
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold
     )
-    OutlinedTextField(
+    LibertySearchField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search name, email, role, level, or badge code...") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        placeholder = "Search name, email, role, level, or badge..."
     )
 
     val context = LocalContext.current
@@ -362,7 +361,7 @@ internal fun ManagePeopleSection(
                                 row.branches.joinToString(", ") { it.displayName }
                             }
                             Text(
-                                text = "â€¢ ${row.displayName} ($roleNames Â· $branchName)",
+                                text = "• ${row.displayName} ($roleNames · $branchName)",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -384,7 +383,7 @@ internal fun ManagePeopleSection(
                         )
                         result.skippedReasons.take(6).forEach { reason ->
                             Text(
-                                text = "â€¢ $reason",
+                                text = "• $reason",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -431,7 +430,7 @@ internal fun ManagePeopleSection(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Upload 50â€“100 students or staff at once. Every person automatically gets a unique QR badge code, and duplicate emails are safely skipped.",
+                text = "Upload 50–100 students or staff at once. Every person automatically gets a unique QR badge code, and duplicate emails are safely skipped.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -576,8 +575,8 @@ internal fun ManagePeopleSection(
                 if (u.studentDivision != null) {
                     val studentMeta = buildString {
                         append(u.studentDivision.displayName)
-                        u.ageGroup?.let { append(" Â· ${it.displayName}") }
-                        u.academicLevel?.let { append(" Â· Level: ${it.displayName}") }
+                        u.ageGroup?.let { append(" · ${it.displayName}") }
+                        u.academicLevel?.let { append(" · Level: ${it.displayName}") }
                     }
                     Text(
                         text = studentMeta,
@@ -587,7 +586,7 @@ internal fun ManagePeopleSection(
                     )
                 }
                 Text(
-                    text = "$branchDisplay Â· Badge: ${u.badgeToken}",
+                    text = "$branchDisplay · Badge: ${u.badgeToken}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -596,7 +595,7 @@ internal fun ManagePeopleSection(
                         onClick = { onPromoteStudent(u.uid) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Promote Level: ${u.academicLevel?.displayName} â†’ ${nextLevel.displayName}")
+                        Text("Promote Level: ${u.academicLevel?.displayName} → ${nextLevel.displayName}")
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -739,7 +738,7 @@ private fun EditPersonDialog(
                     selectedText = selectedRoles.joinToString(", ") { it.displayName },
                     options = allowedRoles,
                     optionLabel = { role ->
-                        val check = if (role in selectedRoles) "âœ“ " else ""
+                        val check = if (role in selectedRoles) "✓ " else ""
                         "$check${role.displayName}"
                     },
                     onSelect = { role ->
@@ -764,7 +763,7 @@ private fun EditPersonDialog(
                                     selectedRoles = selectedRoles - role
                                 }
                             },
-                            label = { Text(if (selectedRoles.size > 1) "${role.displayName} Ã—" else role.displayName) }
+                            label = { Text(if (selectedRoles.size > 1) "${role.displayName} ×" else role.displayName) }
                         )
                     }
                 }
