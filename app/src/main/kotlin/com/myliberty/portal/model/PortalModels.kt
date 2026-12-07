@@ -112,6 +112,10 @@ enum class UserRole(
             INSTRUCTOR_LEADER, INSTRUCTOR,
             OPERATIONAL_LEADER, DIVISION_MANAGER, OPERATIONAL_ADMIN
         )
+
+    /** Class Batch Management (create/edit/enroll/transfer): STRICTLY Owner, Front Office, Operational Leader. */
+    val canManageClasses: Boolean
+        get() = this in setOf(OWNER, FRONT_OFFICE, OPERATIONAL_LEADER)
 }
 
 data class RoleAssignment(
@@ -154,6 +158,7 @@ data class PortalUser(
     val canRecordProgressReport: Boolean get() = allRoles.any { it.canRecordProgressReport }
     val canViewAtRiskAlerts: Boolean get() = allRoles.any { it.canViewAtRiskAlerts }
     val canOpenProgressReports: Boolean get() = canViewAtRiskAlerts || UserRole.STUDENT in allRoles || isParent
+    val canManageClasses: Boolean get() = allRoles.any { it.canManageClasses }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -176,6 +181,17 @@ data class PortalUser(
     }
 }
 
+enum class ClassBatchStatus(val label: String) {
+    OPEN("Open"),
+    IN_PROGRESS("In Progress"),
+    FULL("Full"),
+    COMPLETED("Completed"),
+    CANCELLED("Cancelled");
+
+    val isActiveBatch: Boolean
+        get() = this == OPEN || this == IN_PROGRESS || this == FULL
+}
+
 data class TimetableEntry(
     val id: String,
     val branch: Branch,
@@ -187,8 +203,18 @@ data class TimetableEntry(
     val startTime: String,
     val endTime: String,
     val ageGroup: AgeGroup? = null,
-    val academicLevel: AcademicLevel? = null
-)
+    val academicLevel: AcademicLevel? = null,
+    val enrolledStudentIds: List<String> = emptyList(),
+    val maxCapacity: Int = 15,
+    val minQuorum: Int = 4,
+    val status: ClassBatchStatus = ClassBatchStatus.OPEN
+) {
+    val enrolledCount: Int get() = enrolledStudentIds.size
+    val openSeats: Int get() = (maxCapacity - enrolledCount).coerceAtLeast(0)
+    val isFull: Boolean get() = enrolledCount >= maxCapacity || status == ClassBatchStatus.FULL
+    val isUnderQuorum: Boolean get() = status.isActiveBatch && enrolledCount < minQuorum
+    val canEnrollMore: Boolean get() = status.isActiveBatch && enrolledCount < maxCapacity
+}
 
 enum class AttendanceStatus(val label: String) {
     PRESENT("Present"),

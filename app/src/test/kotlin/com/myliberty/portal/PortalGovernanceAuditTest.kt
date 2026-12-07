@@ -5,6 +5,7 @@ import com.myliberty.portal.data.CloudSnapshot
 import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.ClassScheduleAnalyzer
 import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
 import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.ReportPeriod
@@ -18,6 +19,7 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.PaymentMethod
@@ -414,7 +416,7 @@ class PortalGovernanceAuditTest {
         val repo = PortalRepository()
         val auditBefore = repo.auditLogs.size
         val updated = repo.updateTimetableEntry(
-            entryId = "tt_2",
+            entryId = "tt_3",
             branch = Branch.KOTA_GORONTALO,
             division = Division.ENGLISH_COURSE,
             className = "English Course — Master Evening",
@@ -432,9 +434,9 @@ class PortalGovernanceAuditTest {
         assertEquals("Wed", updated.dayOfWeek)
         assertEquals("16:30", updated.startTime)
 
-        val removed = repo.deleteTimetableEntry("tt_2", "Kifry Hulalata (Owner)")
+        val removed = repo.deleteTimetableEntry("tt_3", "Kifry Hulalata (Owner)")
         assertTrue(removed != null)
-        assertFalse(repo.timetableEntries.any { it.id == "tt_2" })
+        assertFalse(repo.timetableEntries.any { it.id == "tt_3" })
         assertEquals(auditBefore + 2, repo.auditLogs.size)
     }
 
@@ -1049,5 +1051,78 @@ class PortalGovernanceAuditTest {
             todayYmd = WitaClock.todayYmd()
         )
         assertTrue("Student improved to 85% in newer report and should not be flagged At-Risk", alerts.isEmpty())
+    }
+
+    @Test
+    fun classBatchManagement_enforcesOwnerFrontOfficeOpsLeaderAuthorityCapacityTransferAndConflictDetection() {
+        // Strictly Owner, Front Office, Operational Leader — Operational Admin excluded from Class Batch writes
+        assertTrue(UserRole.OWNER.canManageClasses)
+        assertTrue(UserRole.FRONT_OFFICE.canManageClasses)
+        assertTrue(UserRole.OPERATIONAL_LEADER.canManageClasses)
+        assertFalse("Operational Admin must NOT manage Class Batches", UserRole.OPERATIONAL_ADMIN.canManageClasses)
+        assertFalse(UserRole.INSTRUCTOR.canManageClasses)
+        assertFalse(UserRole.STUDENT.canManageClasses)
+
+        val repo = PortalRepository()
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val nadia = repo.demoUsers.first { it.uid == "stu_nadia" }
+
+        val batchA = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Warrior Morning Batch",
+            room = "Room 301",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Fri",
+            startTime = "09:00",
+            endTime = "10:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = frontOffice.displayName,
+            maxCapacity = 1,
+            minQuorum = 4,
+            status = ClassBatchStatus.OPEN
+        )
+        val batchB = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Warrior Overlap Batch",
+            room = "Room 301",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Fri",
+            startTime = "10:00",
+            endTime = "11:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = frontOffice.displayName,
+            maxCapacity = 10,
+            minQuorum = 4,
+            status = ClassBatchStatus.OPEN
+        )
+
+        // Conflict detector catches BOTH overlapping Room 301 and Instructor Rina Suleman
+        val conflicts = ClassScheduleAnalyzer.findScheduleConflicts(listOf(batchA, batchB))
+        assertTrue("Must detect Room conflict", conflicts.any { it.type == "Room" && it.resourceName == "Room 301" })
+        assertTrue("Must detect Instructor conflict", conflicts.any { it.type == "Instructor" && it.resourceName == "Rina Suleman" })
+
+        // Operational Admin is BLOCKED from enrolling
+        assertTrue(repo.enrollStudentInClass(batchA.id, nadia.uid, opAdmin) == null)
+
+        // Front Office CAN enroll -> fills 1/1 seat -> auto-marks FULL, and does NOT overwrite Nadia's Master level
+        val enrolledA = repo.enrollStudentInClass(batchA.id, nadia.uid, frontOffice)
+        assertTrue(enrolledA != null && enrolledA.status == ClassBatchStatus.FULL)
+        assertEquals(AcademicLevel.MASTER, repo.demoUsers.first { it.uid == nadia.uid }.academicLevel)
+
+        // Non-empty batch CANNOT be deleted while student is enrolled
+        assertTrue("Must block deleting non-empty batch", repo.deleteTimetableEntry(batchA.id, frontOffice.displayName) == null)
+
+        // Transfer moves Nadia from batchA -> batchB, reopens batchA, and now empty batchA CAN be deleted
+        val transferred = repo.transferStudentBetweenClasses(batchA.id, batchB.id, nadia.uid, frontOffice)
+        assertTrue(transferred != null)
+        assertEquals(0, transferred!!.first.enrolledCount)
+        assertEquals(ClassBatchStatus.OPEN, transferred.first.status)
+        assertEquals(1, transferred.second.enrolledCount)
+        assertTrue(repo.deleteTimetableEntry(batchA.id, frontOffice.displayName) != null)
     }
 }

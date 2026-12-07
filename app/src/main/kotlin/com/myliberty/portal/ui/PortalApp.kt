@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myliberty.portal.ui.components.ConnectivityBanner
 import com.myliberty.portal.ui.screens.AdminManageScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
+import com.myliberty.portal.ui.screens.ClassManagementScreen
 import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
@@ -149,11 +150,16 @@ fun PortalApp(
                 viewModel.setProgressOpen(false)
             }
 
+            BackHandler(enabled = state.isClassManagementOpen) {
+                viewModel.setClassManagementOpen(false)
+            }
+
             BackHandler(
                 enabled = !state.isInstructorAiOpen &&
                     !state.isStudentIntakeOpen &&
                     !state.isTuitionOpen &&
                     !state.isProgressOpen &&
+                    !state.isClassManagementOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -449,6 +455,7 @@ fun PortalApp(
                                         state.isStudentIntakeOpen -> "overlay_intake"
                                         state.isTuitionOpen -> "overlay_tuition"
                                         state.isProgressOpen && state.currentUser != null -> "overlay_progress"
+                                        state.isClassManagementOpen -> "overlay_classes"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -495,6 +502,16 @@ fun PortalApp(
                                                 )
                                             }
                                         }
+                                        "overlay_classes" -> ClassManagementScreen(
+                                            state = state,
+                                            onClose = { viewModel.setClassManagementOpen(false) },
+                                            onCreateBatch = viewModel::createClassBatch,
+                                            onUpdateBatch = viewModel::updateClassBatch,
+                                            onDeleteBatch = viewModel::deleteClassBatch,
+                                            onEnrollStudent = viewModel::enrollStudentInClass,
+                                            onRemoveStudent = viewModel::removeStudentFromClass,
+                                            onTransferStudent = viewModel::transferStudentBetweenClasses
+                                        )
                                         "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                             state = state,
                                             onNavigateTab = viewModel::selectTab,
@@ -506,6 +523,7 @@ fun PortalApp(
                                             onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
                                             onOpenTuition = { viewModel.setTuitionOpen(true) },
                                             onOpenProgress = { viewModel.setProgressOpen(true) },
+                                            onOpenClassManagement = { viewModel.setClassManagementOpen(true) },
                                             onPostAnnouncement = viewModel::postAnnouncement,
                                             onDeleteAnnouncement = viewModel::deleteAnnouncement
                                         )

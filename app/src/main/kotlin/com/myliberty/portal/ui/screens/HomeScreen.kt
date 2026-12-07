@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
@@ -92,6 +93,7 @@ fun HomeScreen(
     onOpenStudentIntake: () -> Unit,
     onOpenTuition: () -> Unit,
     onOpenProgress: () -> Unit,
+    onOpenClassManagement: () -> Unit,
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -259,6 +261,22 @@ fun HomeScreen(
             }
         }
         val workspaceTools = buildList {
+            if (user.canManageClasses || user.canViewAllBranches) {
+                val activeBatchCount = state.timetable.count { b ->
+                    b.status.isActiveBatch && (user.canViewAllBranches || b.branch in user.allBranches)
+                }
+                add(
+                    HomeWorkspaceTool(
+                        title = "Class Batches",
+                        subtitle = if (user.canManageClasses) "Rosters, seats & transfers" else "View live branch batches",
+                        icon = Icons.Filled.Class,
+                        badgeText = "$activeBatchCount Active",
+                        badgeIsAlert = false,
+                        testTag = "home_class_batches_tile",
+                        onClick = onOpenClassManagement
+                    )
+                )
+            }
             if (user.canAccessStudentIntake) {
                 val pendingIntakeCount = state.studentApplications.count { app ->
                     app.status == ApplicationStatus.PENDING && (user.canViewAllBranches || app.branch in user.allBranches)

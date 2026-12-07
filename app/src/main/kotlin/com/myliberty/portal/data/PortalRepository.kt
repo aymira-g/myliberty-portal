@@ -10,6 +10,7 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -565,7 +566,10 @@ class PortalRepository {
         endTime: String,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
-        actorName: String
+        actorName: String,
+        maxCapacity: Int = 15,
+        minQuorum: Int = 4,
+        status: ClassBatchStatus = ClassBatchStatus.OPEN
     ): TimetableEntry {
         val entry = TimetableEntry(
             id = "tt_${UUID.randomUUID().toString().take(8)}",
@@ -578,14 +582,18 @@ class PortalRepository {
             startTime = startTime.trim(),
             endTime = endTime.trim(),
             ageGroup = ageGroup,
-            academicLevel = if (division.hasAcademicLevels) academicLevel else null
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            enrolledStudentIds = emptyList(),
+            maxCapacity = maxCapacity.coerceIn(1, 100),
+            minQuorum = minQuorum.coerceIn(1, 50),
+            status = status
         )
         timetableEntries.add(0, entry)
         appendAudit(
             actorName = actorName,
-            action = "Timetable Class Added",
-            detail = "${entry.className} (${entry.dayOfWeek} ${entry.startTime}-${entry.endTime}, ${entry.room}) · ${branch.displayName}",
-            reason = "Scheduled via In-App Admin Management"
+            action = "Class Batch Created",
+            detail = "${entry.className} (${entry.dayOfWeek} ${entry.startTime}-${entry.endTime}, ${entry.room}, cap ${entry.maxCapacity}) · ${branch.displayName}",
+            reason = "Scheduled via Class Management"
         )
         return entry
     }
@@ -602,11 +610,16 @@ class PortalRepository {
         endTime: String,
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
-        actorName: String
+        actorName: String,
+        maxCapacity: Int? = null,
+        minQuorum: Int? = null,
+        status: ClassBatchStatus? = null
     ): TimetableEntry? {
         val idx = timetableEntries.indexOfFirst { it.id == entryId }
         if (idx < 0) return null
         val old = timetableEntries[idx]
+        val nextCap = (maxCapacity ?: old.maxCapacity).coerceIn(1, 100)
+        val nextStatus = status ?: old.status
         val updated = old.copy(
             branch = branch,
             division = division,
@@ -617,14 +630,17 @@ class PortalRepository {
             startTime = startTime.trim().ifBlank { old.startTime },
             endTime = endTime.trim().ifBlank { old.endTime },
             ageGroup = ageGroup,
-            academicLevel = if (division.hasAcademicLevels) academicLevel else null
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            maxCapacity = nextCap,
+            minQuorum = (minQuorum ?: old.minQuorum).coerceIn(1, 50),
+            status = nextStatus
         )
         timetableEntries[idx] = updated
         appendAudit(
             actorName = actorName,
-            action = "Timetable Class Updated",
-            detail = "${updated.className} (${updated.dayOfWeek} ${updated.startTime}-${updated.endTime}, ${updated.room}) · ${branch.displayName}",
-            reason = "Edited via In-App Admin Management"
+            action = "Class Batch Updated",
+            detail = "${updated.className} (${updated.dayOfWeek} ${updated.startTime}-${updated.endTime}, ${updated.room}, ${updated.status.label}) · ${branch.displayName}",
+            reason = "Edited via Class Management"
         )
         return updated
     }
@@ -632,14 +648,127 @@ class PortalRepository {
     fun deleteTimetableEntry(entryId: String, actorName: String): TimetableEntry? {
         val idx = timetableEntries.indexOfFirst { it.id == entryId }
         if (idx < 0) return null
+        val existing = timetableEntries[idx]
+        // SPA Safety Guard: never delete a class batch that still has active enrolled students
+        if (existing.enrolledStudentIds.isNotEmpty()) return null
         val removed = timetableEntries.removeAt(idx)
         appendAudit(
             actorName = actorName,
-            action = "Timetable Class Removed",
+            action = "Class Batch Removed",
             detail = "${removed.className} (${removed.dayOfWeek} ${removed.startTime}-${removed.endTime}) · ${removed.branch.displayName}",
-            reason = "Removed via In-App Admin Management"
+            reason = "Removed via Class Management"
         )
         return removed
+    }
+
+    /**
+     * Enrolls an active student into a class batch.
+     * STRICTLY limited to Owner (all 6 branches), branch-scoped Front Office, and branch-scoped Operational Leader.
+     * Never overwrites the student's official Warrior -> Epic academic level.
+     */
+    fun enrollStudentInClass(
+        classId: String,
+        studentUid: String,
+        actor: PortalUser
+    ): TimetableEntry? {
+        if (!actor.canManageClasses) return null
+        val idx = timetableEntries.indexOfFirst { it.id == classId }
+        if (idx < 0) return null
+        val batch = timetableEntries[idx]
+        if (!actor.isOwner && batch.branch !in actor.allBranches) return null
+        if (!batch.canEnrollMore) return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
+        if (batch.enrolledStudentIds.any { student.matchesUid(it) }) return batch
+
+        val updatedIds = batch.enrolledStudentIds + student.uid
+        val updatedStatus = if (updatedIds.size >= batch.maxCapacity) ClassBatchStatus.FULL else batch.status
+        val updated = batch.copy(enrolledStudentIds = updatedIds, status = updatedStatus)
+        timetableEntries[idx] = updated
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Student Enrolled in Class",
+            detail = "${student.displayName} -> ${batch.className} (${updated.enrolledCount}/${updated.maxCapacity})",
+            reason = "Class roster placement"
+        )
+        return updated
+    }
+
+    fun removeStudentFromClass(
+        classId: String,
+        studentUid: String,
+        actor: PortalUser
+    ): TimetableEntry? {
+        if (!actor.canManageClasses) return null
+        val idx = timetableEntries.indexOfFirst { it.id == classId }
+        if (idx < 0) return null
+        val batch = timetableEntries[idx]
+        if (!actor.isOwner && batch.branch !in actor.allBranches) return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) }
+        val updatedIds = batch.enrolledStudentIds.filterNot { id ->
+            id == studentUid || (student != null && student.matchesUid(id))
+        }
+        if (updatedIds.size == batch.enrolledStudentIds.size) return null
+        val updatedStatus = if (batch.status == ClassBatchStatus.FULL && updatedIds.size < batch.maxCapacity) {
+            ClassBatchStatus.OPEN
+        } else {
+            batch.status
+        }
+        val updated = batch.copy(enrolledStudentIds = updatedIds, status = updatedStatus)
+        timetableEntries[idx] = updated
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Student Removed from Class",
+            detail = "${student?.displayName ?: studentUid} removed from ${batch.className}",
+            reason = "Class roster adjustment"
+        )
+        return updated
+    }
+
+    fun transferStudentBetweenClasses(
+        fromClassId: String,
+        toClassId: String,
+        studentUid: String,
+        actor: PortalUser
+    ): Pair<TimetableEntry, TimetableEntry>? {
+        if (fromClassId == toClassId || !actor.canManageClasses) return null
+        val fromIdx = timetableEntries.indexOfFirst { it.id == fromClassId }
+        val toIdx = timetableEntries.indexOfFirst { it.id == toClassId }
+        if (fromIdx < 0 || toIdx < 0) return null
+        val fromBatch = timetableEntries[fromIdx]
+        val toBatch = timetableEntries[toIdx]
+        if (!actor.isOwner && (fromBatch.branch !in actor.allBranches || toBatch.branch !in actor.allBranches)) {
+            return null
+        }
+        if (!toBatch.canEnrollMore) return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!student.badgeActive) return null
+
+        val nextFromIds = fromBatch.enrolledStudentIds.filterNot { student.matchesUid(it) }
+        val nextFromStatus = if (fromBatch.status == ClassBatchStatus.FULL && nextFromIds.size < fromBatch.maxCapacity) {
+            ClassBatchStatus.OPEN
+        } else {
+            fromBatch.status
+        }
+        val updatedFrom = fromBatch.copy(enrolledStudentIds = nextFromIds, status = nextFromStatus)
+
+        val nextToIds = if (toBatch.enrolledStudentIds.any { student.matchesUid(it) }) {
+            toBatch.enrolledStudentIds
+        } else {
+            toBatch.enrolledStudentIds + student.uid
+        }
+        val nextToStatus = if (nextToIds.size >= toBatch.maxCapacity) ClassBatchStatus.FULL else toBatch.status
+        val updatedTo = toBatch.copy(enrolledStudentIds = nextToIds, status = nextToStatus)
+
+        timetableEntries[fromIdx] = updatedFrom
+        timetableEntries[toIdx] = updatedTo
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Student Transferred Class",
+            detail = "${student.displayName}: ${fromBatch.className} -> ${toBatch.className}",
+            reason = "Class batch transfer"
+        )
+        return updatedFrom to updatedTo
     }
 
     /**
@@ -1101,12 +1230,20 @@ class PortalRepository {
     }
 
     /**
-     * Returns all students matching a timetable class's branch, division, age group, and academic level.
+     * Returns enrolled students for a class batch: uses explicit `enrolledStudentIds`
+     * when populated (supporting claimed UIDs), or falls back to matching branch + division + ageGroup + level.
      */
     fun getStudentsForClass(entry: TimetableEntry): List<PortalUser> {
+        if (entry.enrolledStudentIds.isNotEmpty()) {
+            return demoUsers.filter { u ->
+                u.badgeActive &&
+                    UserRole.STUDENT in u.allRoles &&
+                    entry.enrolledStudentIds.any { enrolledId -> u.matchesUid(enrolledId) }
+            }
+        }
         return demoUsers.filter { u ->
             u.badgeActive &&
-                com.myliberty.portal.model.UserRole.STUDENT in u.allRoles &&
+                UserRole.STUDENT in u.allRoles &&
                 entry.branch in u.allBranches &&
                 u.studentDivision == entry.division &&
                 (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&

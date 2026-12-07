@@ -18,6 +18,7 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -642,7 +643,11 @@ class FirebasePortalSync(
             "startTime" to entry.startTime,
             "endTime" to entry.endTime,
             "ageGroup" to entry.ageGroup?.id,
-            "academicLevel" to entry.academicLevel?.id
+            "academicLevel" to entry.academicLevel?.id,
+            "enrolledStudentIds" to entry.enrolledStudentIds,
+            "maxCapacity" to entry.maxCapacity,
+            "minQuorum" to entry.minQuorum,
+            "status" to entry.status.name
         )
         db.collection("timetables").document(entry.id).set(payload).await()
     }
@@ -834,7 +839,11 @@ class FirebasePortalSync(
             startTime = doc.getString("startTime") ?: "08:00",
             endTime = doc.getString("endTime") ?: "09:30",
             ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") },
-            academicLevel = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+            academicLevel = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") },
+            enrolledStudentIds = (doc.get("enrolledStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+            maxCapacity = (doc.getLong("maxCapacity") ?: 15L).toInt().coerceIn(1, 100),
+            minQuorum = (doc.getLong("minQuorum") ?: 4L).toInt().coerceIn(1, 50),
+            status = ClassBatchStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ClassBatchStatus.OPEN
         )
     }
 

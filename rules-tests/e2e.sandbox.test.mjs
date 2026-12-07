@@ -287,6 +287,30 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
     updateDoc(payRef, { amountPaidIdr: 100000 }),
     'Front Office modifying immutable tuition receipt',
   );
+
+  // 2F. Class Batch Management: Front Office CAN create/enroll in own-branch batch,
+  // CANNOT delete while enrolledStudentIds is non-empty, CAN delete once empty
+  const batchRef = doc(db, 'timetables', 'tt_e2e_fo_batch');
+  await setDoc(batchRef, {
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    className: 'Front Office Managed Batch',
+    room: 'Room 109',
+    instructorName: 'Sandbox Instructor & Parent',
+    dayOfWeek: 'Fri',
+    startTime: '14:00',
+    endTime: '15:30',
+    enrolledStudentIds: [studentUid],
+    maxCapacity: 15,
+    minQuorum: 4,
+    status: 'OPEN',
+  });
+  await expectDenied(
+    deleteDoc(batchRef),
+    'Deleting class batch with active enrolled students',
+  );
+  await updateDoc(batchRef, { enrolledStudentIds: [] });
+  await deleteDoc(batchRef);
 });
 
 test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + No Self-Approval', async () => {
@@ -401,6 +425,24 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
       createdAt: serverTimestamp(),
     }),
     'Operational Admin recording tuition payment',
+  );
+
+  // 4A-3. Operational Admin CANNOT create/manage Class Batches (strictly Owner, Front Office, Operational Leader)
+  await expectDenied(
+    setDoc(doc(db, 'timetables', 'tt_e2e_ops_bad'), {
+      branchId: 'kota_gorontalo',
+      divisionId: 'english_course',
+      className: 'Blocked Ops Admin Batch',
+      room: 'Room 101',
+      instructorName: 'Sandbox Instructor & Parent',
+      dayOfWeek: 'Fri',
+      startTime: '16:00',
+      endTime: '17:30',
+      maxCapacity: 15,
+      minQuorum: 4,
+      status: 'OPEN',
+    }),
+    'Operational Admin creating class batch',
   );
 
   // 4B. Operational Admin CANNOT edit or deactivate Owner (Executive protection)

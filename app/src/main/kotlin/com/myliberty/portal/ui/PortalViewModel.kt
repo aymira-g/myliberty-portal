@@ -17,6 +17,7 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -63,6 +64,7 @@ data class PortalUiState(
     val isStudentIntakeOpen: Boolean = false,
     val isTuitionOpen: Boolean = false,
     val isProgressOpen: Boolean = false,
+    val isClassManagementOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -1895,6 +1897,235 @@ class PortalViewModel(
                     _uiState.update {
                         it.copy(bannerMessage = "Saved progress report for ${created.studentName} to Firebase!")
                     }
+                }
+            }
+        }
+    }
+
+    fun setClassManagementOpen(open: Boolean) {
+        _uiState.update { it.copy(isClassManagementOpen = open) }
+    }
+
+    fun createClassBatch(
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        maxCapacity: Int,
+        minQuorum: Int,
+        status: ClassBatchStatus
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageClasses) return
+        if (!user.isOwner && branch !in user.allBranches) return
+        val entry = repository.addTimetableEntry(
+            branch = branch,
+            division = division,
+            className = className,
+            room = room,
+            instructorName = instructorName,
+            dayOfWeek = dayOfWeek,
+            startTime = startTime,
+            endTime = endTime,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorName = "${user.displayName} (${user.rolesSummary})",
+            maxCapacity = maxCapacity,
+            minQuorum = minQuorum,
+            status = status
+        )
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Created class batch ${entry.className} (${entry.maxCapacity} seats)"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.syncTimetableEntry(entry)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, entry.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud save failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                }
+            }
+        }
+    }
+
+    fun updateClassBatch(
+        entryId: String,
+        branch: Branch,
+        division: Division,
+        className: String,
+        room: String,
+        instructorName: String,
+        dayOfWeek: String,
+        startTime: String,
+        endTime: String,
+        ageGroup: AgeGroup?,
+        academicLevel: AcademicLevel?,
+        maxCapacity: Int,
+        minQuorum: Int,
+        status: ClassBatchStatus
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageClasses) return
+        if (!user.isOwner && branch !in user.allBranches) return
+        val updated = repository.updateTimetableEntry(
+            entryId = entryId,
+            branch = branch,
+            division = division,
+            className = className,
+            room = room,
+            instructorName = instructorName,
+            dayOfWeek = dayOfWeek,
+            startTime = startTime,
+            endTime = endTime,
+            ageGroup = ageGroup,
+            academicLevel = academicLevel,
+            actorName = "${user.displayName} (${user.rolesSummary})",
+            maxCapacity = maxCapacity,
+            minQuorum = minQuorum,
+            status = status
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Updated class batch ${updated.className}"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.syncTimetableEntry(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud update failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                }
+            }
+        }
+    }
+
+    fun deleteClassBatch(entryId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canManageClasses) return
+        val existing = repository.timetableEntries.firstOrNull { it.id == entryId } ?: return
+        if (!user.isOwner && existing.branch !in user.allBranches) return
+        if (existing.enrolledStudentIds.isNotEmpty()) {
+            _uiState.update {
+                it.copy(bannerMessage = "Cannot delete ${existing.className}: ${existing.enrolledCount} student(s) are still enrolled. Transfer or remove them first.")
+            }
+            return
+        }
+        val removed = repository.deleteTimetableEntry(entryId, "${user.displayName} (${user.rolesSummary})") ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Removed empty class batch ${removed.className}"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteTimetableEntry(removed.id)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud delete failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                }
+            }
+        }
+    }
+
+    fun enrollStudentInClass(classId: String, studentUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val updated = repository.enrollStudentInClass(classId, studentUid, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Enrolled student in ${updated.className} (${updated.enrolledCount}/${updated.maxCapacity} seats)"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.syncTimetableEntry(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud enroll failed: ${err?.localizedMessage ?: "rejected"}") }
+                }
+            }
+        }
+    }
+
+    fun removeStudentFromClass(classId: String, studentUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val updated = repository.removeStudentFromClass(classId, studentUid, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Removed student from ${updated.className}"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.syncTimetableEntry(updated)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+                if (res.isFailure || auditRes.isFailure) {
+                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud update failed: ${err?.localizedMessage ?: "rejected"}") }
+                }
+            }
+        }
+    }
+
+    fun transferStudentBetweenClasses(fromClassId: String, toClassId: String, studentUid: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val pair = repository.transferStudentBetweenClasses(fromClassId, toClassId, studentUid, user) ?: return
+        val (updatedFrom, updatedTo) = pair
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Transferred student: ${updatedFrom.className} → ${updatedTo.className}"
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val r1 = firebaseSync.syncTimetableEntry(updatedFrom)
+                val r2 = firebaseSync.syncTimetableEntry(updatedTo)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updatedTo.branch.id) } ?: Result.success(Unit)
+                if (r1.isFailure || r2.isFailure || auditRes.isFailure) {
+                    val err = r1.exceptionOrNull() ?: r2.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                    _uiState.update { it.copy(bannerMessage = "Cloud transfer failed: ${err?.localizedMessage ?: "rejected"}") }
                 }
             }
         }

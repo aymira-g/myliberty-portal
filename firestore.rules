@@ -54,7 +54,10 @@ rules_version = '2';
 //   - endTime: string (required, HH:MM 24h)
 //   - ageGroup: string (optional/nullable, valid AgeGroup ID)
 //   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
-//   - claimedFromUid: string (optional/nullable, usr_* placeholder UID claimed on first login, immutable)
+//   - enrolledStudentIds: list<string> (optional/nullable, <= 50 items)
+//   - maxCapacity: int (optional/nullable, 1..100)
+//   - minQuorum: int (optional/nullable, 1..50)
+//   - status: string (optional/nullable, OPEN | IN_PROGRESS | FULL | COMPLETED | CANCELLED)
 //
 // Collection: kioskDevices
 // Document ID: deviceId
@@ -612,7 +615,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'branchId', 'divisionId', 'className', 'room',
                'instructorName', 'dayOfWeek', 'startTime', 'endTime',
-               'ageGroup', 'academicLevel'
+               'ageGroup', 'academicLevel',
+               'enrolledStudentIds', 'maxCapacity', 'minQuorum', 'status'
              ]) &&
              hasRequiredFields([
                'branchId', 'divisionId', 'className', 'room',
@@ -628,7 +632,28 @@ service cloud.firestore {
              isValidTimeHm(data.startTime) &&
              isValidTimeHm(data.endTime) &&
              (!('ageGroup' in data) || data.ageGroup == null || isValidAgeGroup(data.ageGroup)) &&
-             (!('academicLevel' in data) || data.academicLevel == null || isValidAcademicLevel(data.academicLevel));
+             (!('academicLevel' in data) || data.academicLevel == null || isValidAcademicLevel(data.academicLevel)) &&
+             (!('enrolledStudentIds' in data) || data.enrolledStudentIds == null ||
+              (data.enrolledStudentIds is list && data.enrolledStudentIds.size() <= 50)) &&
+             (!('maxCapacity' in data) || data.maxCapacity == null ||
+              (data.maxCapacity is int && data.maxCapacity >= 1 && data.maxCapacity <= 100)) &&
+             (!('minQuorum' in data) || data.minQuorum == null ||
+              (data.minQuorum is int && data.minQuorum >= 1 && data.minQuorum <= 50)) &&
+             (!('status' in data) || data.status == null ||
+              (data.status is string &&
+               data.status in ['OPEN', 'IN_PROGRESS', 'FULL', 'COMPLETED', 'CANCELLED']));
+    }
+
+    function canManageClassBatch(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      return userExists &&
+             ('owner' in roles ||
+              (roles.hasAny(['front_office', 'operational_leader']) &&
+               branchId in branches));
     }
 
     function isValidKioskDevice(data) {
@@ -1118,21 +1143,24 @@ service cloud.firestore {
                      isInstructorLeader() ||
                      isAssignedToBranch(resource.data.branchId);
 
-      allow create: if isValidTimetableEntry(request.resource.data) &&
-                       isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+      // STRICT: ONLY owner (all 6 equal Gorontalo branches) and branch-scoped
+      // front_office or operational_leader may create, update, or delete class batches.
+      // operational_admin, instructor, student, parent, and division_marketing are excluded.
+      allow create: if isAuthenticated() &&
+                       isValidTimetableEntry(request.resource.data) &&
+                       canManageClassBatch(request.resource.data.branchId);
 
-      allow update: if isValidTimetableEntry(request.resource.data) &&
-                       isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() &&
-                         isAssignedToBranch(resource.data.branchId) &&
-                         isAssignedToBranch(request.resource.data.branchId)));
+      allow update: if isAuthenticated() &&
+                       isValidTimetableEntry(request.resource.data) &&
+                       canManageClassBatch(resource.data.branchId) &&
+                       canManageClassBatch(request.resource.data.branchId);
 
-      allow delete: if isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+      // Protect against deleting a class batch that still has enrolled students.
+      allow delete: if isAuthenticated() &&
+                       canManageClassBatch(resource.data.branchId) &&
+                       (!('enrolledStudentIds' in resource.data) ||
+                        resource.data.enrolledStudentIds == null ||
+                        resource.data.enrolledStudentIds.size() == 0);
     }
 
     // ===============================================================

@@ -8,6 +8,7 @@ import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -115,7 +116,11 @@ internal object PilotSeedData {
             dayOfWeek = "Mon",
             startTime = "08:00",
             endTime = "10:30",
-            ageGroup = AgeGroup.KINDERGARTEN_A
+            ageGroup = AgeGroup.KINDERGARTEN_A,
+            enrolledStudentIds = listOf("stu_aisyah"),
+            maxCapacity = 12,
+            minQuorum = 4,
+            status = ClassBatchStatus.IN_PROGRESS
         ),
         TimetableEntry(
             id = "tt_2",
@@ -128,7 +133,11 @@ internal object PilotSeedData {
             startTime = "14:00",
             endTime = "15:30",
             ageGroup = AgeGroup.SOPHOMORE,
-            academicLevel = AcademicLevel.MASTER
+            academicLevel = AcademicLevel.MASTER,
+            enrolledStudentIds = listOf("stu_nadia"),
+            maxCapacity = 15,
+            minQuorum = 4,
+            status = ClassBatchStatus.IN_PROGRESS
         ),
         TimetableEntry(
             id = "tt_3",
