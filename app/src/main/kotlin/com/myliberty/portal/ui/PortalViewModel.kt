@@ -1685,7 +1685,8 @@ class PortalViewModel(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
         paymentPlan: PaymentPlan,
-        createParentProfile: Boolean
+        createParentProfile: Boolean,
+        classBatchId: String? = null
     ) {
         val state = _uiState.value
         val user = state.currentUser ?: return
@@ -1699,18 +1700,28 @@ class PortalViewModel(
             createParentProfile = createParentProfile,
             actor = user
         ) ?: return
+        val enrolledBatch = if (!classBatchId.isNullOrBlank() && user.canManageClasses) {
+            repository.enrollStudentInClass(classBatchId, outcome.enrolledStudent.uid, user)
+        } else {
+            null
+        }
         val latestAudit = repository.auditLogs.firstOrNull()
+        val batchSuffix = enrolledBatch?.let { " · Added to ${it.className}" }.orEmpty()
         _uiState.update {
             it.copy(
                 studentApplications = repository.studentApplications.toList(),
                 demoUsers = repository.demoUsers.toList(),
+                timetable = repository.timetableEntries.toList(),
                 auditLogs = repository.auditLogs.toList(),
                 bannerMessage = if (state.isLiveFirebaseSession) {
-                    "Enrolling ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})..."
+                    "Enrolling ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})$batchSuffix..."
                 } else {
-                    "Enrolled ${outcome.enrolledStudent.displayName} · Badge: ${outcome.enrolledStudent.badgeToken}"
+                    "Enrolled ${outcome.enrolledStudent.displayName} · Badge: ${outcome.enrolledStudent.badgeToken}$batchSuffix"
                 }
             )
+        }
+        if (enrolledBatch != null) {
+            persistOfflineCache()
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
@@ -1720,16 +1731,17 @@ class PortalViewModel(
                         firebaseSync.syncGuardianLink(parent.uid, outcome.enrolledStudent.uid, outcome.application.branch.id)
                     }
                 } ?: Result.success(Unit)
+                val batchRes = enrolledBatch?.let { firebaseSync.syncTimetableEntry(it) } ?: Result.success(Unit)
                 val appRes = firebaseSync.updateStudentApplication(outcome.application)
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, outcome.application.branch.id) } ?: Result.success(Unit)
-                if (stuRes.isFailure || parentRes.isFailure || appRes.isFailure || auditRes.isFailure) {
-                    val err = stuRes.exceptionOrNull() ?: parentRes.exceptionOrNull() ?: appRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (stuRes.isFailure || parentRes.isFailure || batchRes.isFailure || appRes.isFailure || auditRes.isFailure) {
+                    val err = stuRes.exceptionOrNull() ?: parentRes.exceptionOrNull() ?: batchRes.exceptionOrNull() ?: appRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud save failed (Enroll): ${err?.localizedMessage ?: "rejected by Firebase"}")
                     }
                 } else {
                     _uiState.update {
-                        it.copy(bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken}) in Firebase!")
+                        it.copy(bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})$batchSuffix in Firebase!")
                     }
                 }
             }

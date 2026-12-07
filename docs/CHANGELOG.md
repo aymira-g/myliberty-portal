@@ -220,4 +220,6 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Streamlined the landing `Home` tab into a focused **Overview** dashboard showing today's active classes, pending intake, attendance/score KPIs, Course Level Track, Executive 6-Branch Cockpit, Notice Board, and My Children without duplicating module cards; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 - **Pilot Distribution Release (`v1.0.0-pilot`) & Sidebar Version Footer:**
   - Set `versionName = "1.0.0"` in `app/build.gradle.kts`, added a subtle `MyLiberty Portal v1.0.0 · Gorontalo Pilot` (or `(Debug)`) footer at the bottom of the **`☰`** Pop-Out Sidebar (`PortalApp.kt`), published signed `MyLiberty-Portal-v1.0.0-pilot.apk` to GitHub Releases for 1-tap WhatsApp staff distribution, and synced `README.md` and `docs/CHANGELOG.md`.
+- **1-Tap Class Batch Enrollment Inside Student Intake Approve (`StudentIntakeSection.kt`, `PortalViewModel.kt`):**
+  - Added an optional **"Enroll into Class Batch (Optional)"** dropdown inside `ApprovePlacementDialog` (shown only to users with `canManageClasses` so Operational Admin never hits a `/timetables` permission block) listing open branch batches with live seat counts — enrolling the newly approved student into their Class Batch in the exact same tap.
 

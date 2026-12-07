@@ -47,6 +47,7 @@ import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.StudentApplication
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
@@ -80,7 +81,8 @@ fun StudentIntakeScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
         paymentPlan: PaymentPlan,
-        createParentProfile: Boolean
+        createParentProfile: Boolean,
+        classBatchId: String?
     ) -> Unit,
     onArchiveApplication: (applicationId: String, reason: String) -> Unit,
     onRestoreApplication: (applicationId: String) -> Unit
@@ -145,7 +147,8 @@ fun StudentIntakeCockpit(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
         paymentPlan: PaymentPlan,
-        createParentProfile: Boolean
+        createParentProfile: Boolean,
+        classBatchId: String?
     ) -> Unit,
     onArchiveApplication: (applicationId: String, reason: String) -> Unit,
     onRestoreApplication: (applicationId: String) -> Unit
@@ -210,12 +213,17 @@ fun StudentIntakeCockpit(
         val dupWarnings = remember(app, state.demoUsers, state.studentApplications) {
             computeDuplicateWarnings(app, state)
         }
+        val availableBatches = remember(state.timetable, app.branch, user) {
+            if (!user.canManageClasses) emptyList()
+            else state.timetable.filter { it.branch == app.branch && it.canEnrollMore }
+        }
         ApprovePlacementDialog(
             app = app,
             duplicateWarnings = dupWarnings,
+            availableBatches = availableBatches,
             onDismiss = { approvingApp = null },
-            onConfirm = { div, age, lvl, plan, createParent ->
-                onApproveApplication(app.id, div, age, lvl, plan, createParent)
+            onConfirm = { div, age, lvl, plan, createParent, batchId ->
+                onApproveApplication(app.id, div, age, lvl, plan, createParent, batchId)
                 approvingApp = null
             }
         )
@@ -591,8 +599,9 @@ private fun NewInquiryDialog(
 private fun ApprovePlacementDialog(
     app: StudentApplication,
     duplicateWarnings: List<String>,
+    availableBatches: List<TimetableEntry>,
     onDismiss: () -> Unit,
-    onConfirm: (Division, AgeGroup?, AcademicLevel?, PaymentPlan, Boolean) -> Unit
+    onConfirm: (Division, AgeGroup?, AcademicLevel?, PaymentPlan, Boolean, String?) -> Unit
 ) {
     var selectedDivision by remember(app.id) { mutableStateOf(app.division) }
     var selectedAgeGroup by remember(app.id) {
@@ -602,6 +611,7 @@ private fun ApprovePlacementDialog(
     }
     var selectedLevel by remember(app.id) { mutableStateOf(app.academicLevel ?: AcademicLevel.WARRIOR) }
     var selectedPlan by remember(app.id) { mutableStateOf(app.paymentPlan) }
+    var selectedBatch by remember(app.id) { mutableStateOf<TimetableEntry?>(null) }
     var createParentProfile by remember(app.id) { mutableStateOf(app.parentName.isNotBlank()) }
     var overrideDuplicate by remember(app.id) { mutableStateOf(false) }
 
@@ -656,6 +666,20 @@ private fun ApprovePlacementDialog(
                     optionLabel = { it.label },
                     onSelect = { selectedPlan = it }
                 )
+                if (availableBatches.isNotEmpty()) {
+                    val batchOptions: List<TimetableEntry?> = listOf(null) + availableBatches
+                    LibertyDropdown(
+                        label = "Enroll into Class Batch (Optional)",
+                        selectedText = selectedBatch?.let { "${it.className} (${it.enrolledCount}/${it.maxCapacity})" }
+                            ?: "Don't assign a class yet",
+                        options = batchOptions,
+                        optionLabel = { b ->
+                            b?.let { "${it.className} (${it.dayOfWeek} ${it.startTime} · ${it.enrolledCount}/${it.maxCapacity})" }
+                                ?: "Don't assign a class yet"
+                        },
+                        onSelect = { selectedBatch = it }
+                    )
+                }
                 if (app.parentName.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = createParentProfile, onCheckedChange = { createParentProfile = it })
@@ -686,7 +710,8 @@ private fun ApprovePlacementDialog(
                         selectedAgeGroup,
                         if (selectedDivision.hasAcademicLevels) selectedLevel else null,
                         selectedPlan,
-                        createParentProfile
+                        createParentProfile,
+                        selectedBatch?.id
                     )
                 },
                 enabled = canConfirm

@@ -140,7 +140,8 @@ fun AdminManageScreen(
         ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
         paymentPlan: PaymentPlan,
-        createParentProfile: Boolean
+        createParentProfile: Boolean,
+        classBatchId: String?
     ) -> Unit,
     onArchiveApplication: (applicationId: String, reason: String) -> Unit,
     onRestoreApplication: (applicationId: String) -> Unit,
