@@ -161,6 +161,19 @@ data class PortalUser(
 
     /** Matches either the user's live Firebase UID or the pre-created usr_* UID they claimed on first login. */
     fun matchesUid(targetUid: String): Boolean = uid == targetUid || (claimedFromUid != null && claimedFromUid == targetUid)
+
+    /** Matches a linked child even after the child claims their pre-created usr_* profile into a live Google UID. */
+    fun isLinkedToStudent(student: PortalUser): Boolean = linkedStudentIds.any { student.matchesUid(it) }
+
+    /** All UIDs (live + pre-login claimed placeholder) belonging to this parent's linked children. */
+    fun resolvedLinkedStudentUids(allUsers: List<PortalUser>): Set<String> {
+        val result = linkedStudentIds.toMutableSet()
+        allUsers.filter { isLinkedToStudent(it) }.forEach { child ->
+            result.add(child.uid)
+            child.claimedFromUid?.let { result.add(it) }
+        }
+        return result
+    }
 }
 
 data class TimetableEntry(
@@ -247,7 +260,8 @@ data class KioskScanOutcome(
     val confirmation: KioskScanConfirmation,
     val scannedStudentRecord: StudentAttendanceRecord? = null,
     val scannedStaffTimeLog: StaffTimeLog? = null,
-    val isStaffUpdate: Boolean = false
+    val isStaffUpdate: Boolean = false,
+    val staffPunchMode: KioskPunchMode? = null
 )
 
 data class AuditLogEntry(
@@ -379,7 +393,8 @@ data class StudentProgressReport(
     val teacherNote: String = "",
     val instructorUid: String,
     val instructorName: String,
-    val createdAtLabel: String
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L
 )
 
 data class AtRiskStudentAlert(

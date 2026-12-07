@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -84,11 +84,15 @@ fun TuitionScreen(
     var searchQuery by remember { mutableStateOf("") }
     var exportStatus by remember { mutableStateOf<String?>(null) }
 
-    val visiblePayments = remember(state.tuitionPayments, user) {
+    val linkedChildUids = remember(user, state.demoUsers) {
+        user.resolvedLinkedStudentUids(state.demoUsers)
+    }
+
+    val visiblePayments = remember(state.tuitionPayments, user, linkedChildUids) {
         when {
             user.canViewAllBranches -> state.tuitionPayments
             user.canManageTuition -> state.tuitionPayments.filter { it.branch in user.allBranches }
-            user.linkedStudentIds.isNotEmpty() -> state.tuitionPayments.filter { it.studentUid in user.linkedStudentIds }
+            linkedChildUids.isNotEmpty() -> state.tuitionPayments.filter { it.studentUid in linkedChildUids }
             else -> state.tuitionPayments.filter { user.matchesUid(it.studentUid) }
         }
     }
@@ -242,7 +246,7 @@ fun TuitionScreen(
 
         if (filteredPayments.isEmpty()) {
             LibertyEmptyStateCard(
-                icon = Icons.Rounded.ReceiptLong,
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                 title = "No Tuition Receipts Found",
                 subtitle = if (user.canManageTuition) {
                     "Tap '+ Record Payment' to log a student tuition payment and send a WhatsApp receipt."

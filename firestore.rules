@@ -89,7 +89,7 @@ rules_version = '2';
 //   - date: string (required, YYYY-MM-DD, immutable)
 //   - clockInTime: string (optional/nullable, 0..32 chars)
 //   - clockOutTime: string (optional/nullable, 0..32 chars)
-//   - clockInAt: timestamp (required == request.time on create; optional/nullable on update)
+//   - clockInAt: timestamp (required == request.time on create unless clockOutAt == request.time && clockInTime == 'Missing'; optional/nullable on update)
 //   - clockOutAt: timestamp (optional/nullable)
 //   - kioskDeviceId: string (required on create, 1..128 chars, active /kioskDevices doc for branchId)
 //   - note: string (optional/nullable, 0..500 chars)
@@ -338,6 +338,37 @@ service cloud.firestore {
              currentUser().linkedStudentIds is list &&
              studentUid is string &&
              studentUid in currentUser().linkedStudentIds;
+    }
+
+    function isLinkedParentOfStudent(studentUid) {
+      return isLinkedParentOf(studentUid) ||
+             (validStringLength(studentUid, 1, 128) &&
+              exists(/databases/$(database)/documents/users/$(studentUid)) &&
+              'claimedFromUid' in get(/databases/$(database)/documents/users/$(studentUid)).data &&
+              isLinkedParentOf(get(/databases/$(database)/documents/users/$(studentUid)).data.claimedFromUid));
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function todayWitaYmd() {
+      let wita = request.time + duration.value(8, 'h');
+      return string(wita.year()) + '-' + pad2(wita.month()) + '-' + pad2(wita.day());
+    }
+
+    function isLiveSelfKioskClockOut() {
+      return isOwnOrClaimedUid(resource.data.staffUid) &&
+             resource.data.date == todayWitaYmd() &&
+             (!('clockOutAt' in resource.data) || resource.data.clockOutAt == null) &&
+             'clockOutAt' in request.resource.data &&
+             request.resource.data.clockOutAt == request.time &&
+             'kioskDeviceId' in request.resource.data &&
+             request.resource.data.kioskDeviceId is string &&
+             isActiveKioskForBranch(request.resource.data.kioskDeviceId, resource.data.branchId) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'clockOutTime', 'clockOutAt', 'kioskDeviceId', 'updatedAt'
+             ]);
     }
 
     function isPreCreatedPlaceholderId(uid) {
@@ -988,6 +1019,7 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isOwner(uid) ||
                      isLinkedParentOf(uid) ||
+                     ('claimedFromUid' in resource.data && isLinkedParentOf(resource.data.claimedFromUid)) ||
                      isVerifiedEmailMatch(resource.data.email) ||
                      isExecutive() ||
                      (isBranchStaff() && sharesBranchWith(resource.data.branchIds));
@@ -1134,7 +1166,7 @@ service cloud.firestore {
       // across all Gorontalo branches; regular instructors remain branch-scoped.
       allow read: if isAuthenticated() &&
                      (isOwnOrClaimedUid(resource.data.studentUid) ||
-                      isLinkedParentOf(resource.data.studentUid) ||
+                      isLinkedParentOfStudent(resource.data.studentUid) ||
                       isExecutive() ||
                       isInstructorLeader() ||
                       (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
@@ -1167,11 +1199,17 @@ service cloud.firestore {
                       isExecutive() ||
                       (isOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
 
-      // Deterministic daily timecard ID ({staffUid}_{date}), server-authoritative clockInAt,
+      // Deterministic daily timecard ID ({staffUid}_{date}), server-authoritative clockInAt
+      // (or server-authoritative clockOutAt when clocking out without prior Clock-In),
       // and verified active kioskDeviceId belonging to the target branch.
       allow create: if isValidStaffTimeLog(request.resource.data) &&
                        logId == request.resource.data.staffUid + '_' + request.resource.data.date &&
-                       request.resource.data.clockInAt == request.time &&
+                       (('clockInAt' in request.resource.data &&
+                         request.resource.data.clockInAt == request.time) ||
+                        ('clockOutAt' in request.resource.data &&
+                         request.resource.data.clockOutAt == request.time &&
+                         'clockInTime' in request.resource.data &&
+                         request.resource.data.clockInTime == 'Missing')) &&
                        request.resource.data.kioskDeviceId is string &&
                        isActiveKioskForBranch(request.resource.data.kioskDeviceId, request.resource.data.branchId) &&
                        (!('updatedAt' in request.resource.data) ||
@@ -1184,9 +1222,10 @@ service cloud.firestore {
                         (isOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
 
       // Maker-Checker: no employee (not even operational admin or executive) may edit or
-      // approve their own timecard (including pre-login claimed timecards). Server-authoritative updatedAt when present.
+      // approve their own missed Clock-Out or past timecard (including pre-login claimed timecards).
+      // Only a live same-day Kiosk Clock-Out on an active branch Kiosk tablet is allowed for self.
       allow update: if isValidStaffTimeLog(request.resource.data) &&
-                       !isOwnOrClaimedUid(resource.data.staffUid) &&
+                       (!isOwnOrClaimedUid(resource.data.staffUid) || isLiveSelfKioskClockOut()) &&
                        areImmutableFieldsUnchanged(['staffUid', 'branchId', 'date']) &&
                        (!('updatedAt' in request.resource.data) ||
                         request.resource.data.updatedAt == null ||
@@ -1230,7 +1269,7 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
                        isValidExcuseRequest(request.resource.data) &&
                        request.resource.data.parentUid == request.auth.uid &&
-                       isLinkedParentOf(request.resource.data.studentUid) &&
+                       isLinkedParentOfStudent(request.resource.data.studentUid) &&
                        request.resource.data.status == 'PENDING' &&
                        request.resource.data.createdAt == request.time &&
                        (!('reviewedByUid' in request.resource.data) ||
@@ -1335,7 +1374,7 @@ service cloud.firestore {
       allow read: if isExecutive() ||
                      (isFrontOffice() && isAssignedToBranch(resource.data.branchId)) ||
                      isOwnOrClaimedUid(resource.data.studentUid) ||
-                     isLinkedParentOf(resource.data.studentUid);
+                     isLinkedParentOfStudent(resource.data.studentUid);
 
       // STRICT: ONLY owner and branch-scoped front_office may create tuition receipts;
       // operational_admin is explicitly excluded.
@@ -1365,7 +1404,7 @@ service cloud.firestore {
                      (hasAnyRole(['instructor', 'operational_leader', 'division_manager', 'operational_admin']) &&
                       isAssignedToBranch(resource.data.branchId)) ||
                      isOwnOrClaimedUid(resource.data.studentUid) ||
-                     isLinkedParentOf(resource.data.studentUid);
+                     isLinkedParentOfStudent(resource.data.studentUid);
 
       // STRICT: ONLY owner (all 6 branches), instructor_leader (all 6 branches), or
       // branch-scoped instructor may issue new academic progress reports.

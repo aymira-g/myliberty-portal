@@ -206,28 +206,61 @@ class PortalViewModel(
             val result = firebaseSync.restoreExistingSession()
             val restoredUser = result.getOrNull()
             if (restoredUser != null) {
-                val banner = if (restoredUser.profilePendingAdminSetup) {
-                    "Welcome back — waiting for Owner or Operational Admin to assign your MyLiberty role & branch."
-                } else {
-                    "Welcome back · ${restoredUser.displayName}"
-                }
-                _uiState.update {
-                    it.copy(
-                        currentUser = restoredUser,
-                        isLiveFirebaseSession = true,
-                        isRestoringSession = false,
-                        activeAssignmentIndex = 0,
-                        selectedTab = PortalTab.HOME,
-                        isKioskModeActive = false,
-                        loginError = null,
-                        loginNotice = null,
-                        bannerMessage = banner
-                    )
-                }
+                prepareLiveSessionState(
+                    user = restoredUser,
+                    banner = if (restoredUser.profilePendingAdminSetup) {
+                        "Welcome back — waiting for Owner or Operational Admin to assign your MyLiberty role & branch."
+                    } else {
+                        "Welcome back · ${restoredUser.displayName}"
+                    }
+                )
                 refreshFromFirebase()
             } else {
                 _uiState.update { it.copy(isRestoringSession = false) }
             }
+        }
+    }
+
+    /**
+     * Immediately clears fake pilot demo records before live Firestore data finishes loading
+     * (preserving only device-cached timetables & notices for offline viewing) and locks
+     * the Kiosk branch to the signed-in user's assigned branch.
+     */
+    private fun prepareLiveSessionState(user: PortalUser, banner: String) {
+        val cached = appContext?.let { OfflinePortalCache.load(it) }
+        repository.clearForLiveSession(
+            user = user,
+            cachedTimetables = cached?.timetables.orEmpty(),
+            cachedAnnouncements = cached?.announcements.orEmpty()
+        )
+        _uiState.update {
+            it.copy(
+                currentUser = user,
+                isLiveFirebaseSession = true,
+                isRestoringSession = false,
+                isSigningIn = false,
+                activeAssignmentIndex = 0,
+                kioskBranch = user.primaryBranch,
+                selectedTab = PortalTab.HOME,
+                isKioskModeActive = false,
+                isInstructorAiOpen = false,
+                isStudentIntakeOpen = false,
+                isTuitionOpen = false,
+                isProgressOpen = false,
+                loginError = null,
+                loginNotice = null,
+                bannerMessage = banner,
+                demoUsers = repository.demoUsers.toList(),
+                timetable = repository.timetableEntries.toList(),
+                studentAttendance = repository.studentAttendance.toList(),
+                staffTimeLogs = repository.staffTimeLogs.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                excuseRequests = repository.excuseRequests.toList(),
+                announcements = repository.announcements.toList(),
+                studentApplications = repository.studentApplications.toList(),
+                tuitionPayments = repository.tuitionPayments.toList(),
+                progressReports = repository.progressReports.toList()
+            )
         }
     }
 
@@ -304,18 +337,7 @@ class PortalViewModel(
                 } else {
                     "Live Firebase Sync Connected · ${user.displayName}"
                 }
-                _uiState.update {
-                    it.copy(
-                        currentUser = user,
-                        isLiveFirebaseSession = true,
-                        isSigningIn = false,
-                        activeAssignmentIndex = 0,
-                        selectedTab = PortalTab.HOME,
-                        isKioskModeActive = false,
-                        loginError = null,
-                        bannerMessage = banner
-                    )
-                }
+                prepareLiveSessionState(user = user, banner = banner)
                 refreshFromFirebase()
             } else {
                 val localUser = if (com.myliberty.portal.BuildConfig.DEBUG && _uiState.value.localSandboxHost == null) {
@@ -384,18 +406,7 @@ class PortalViewModel(
                         } else {
                             "Signed in with Google · ${user.displayName}"
                         }
-                        _uiState.update {
-                            it.copy(
-                                currentUser = user,
-                                isLiveFirebaseSession = true,
-                                isSigningIn = false,
-                                activeAssignmentIndex = 0,
-                                selectedTab = PortalTab.HOME,
-                                isKioskModeActive = false,
-                                loginError = null,
-                                bannerMessage = banner
-                            )
-                        }
+                        prepareLiveSessionState(user = user, banner = banner)
                         refreshFromFirebase()
                     } else {
                         _uiState.update {
@@ -418,8 +429,13 @@ class PortalViewModel(
                 isLiveFirebaseSession = false,
                 isSigningIn = false,
                 activeAssignmentIndex = 0,
+                kioskBranch = user.primaryBranch,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
+                isInstructorAiOpen = false,
+                isStudentIntakeOpen = false,
+                isTuitionOpen = false,
+                isProgressOpen = false,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -436,15 +452,35 @@ class PortalViewModel(
         } else {
             firebaseSync.signOut()
         }
+        // Wipe previous live user's records from memory so shared branch tablets never leak data
+        repository.resetToPilotSeedData()
         _uiState.update {
             it.copy(
                 currentUser = null,
                 isLiveFirebaseSession = false,
                 isSigningIn = false,
                 activeAssignmentIndex = 0,
+                kioskBranch = Branch.KOTA_GORONTALO,
+                selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
+                isInstructorAiOpen = false,
+                isStudentIntakeOpen = false,
+                isTuitionOpen = false,
+                isProgressOpen = false,
+                aiResponse = null,
+                aiError = null,
                 lastKioskConfirmation = null,
-                bannerMessage = null
+                bannerMessage = null,
+                demoUsers = repository.demoUsers.toList(),
+                timetable = repository.timetableEntries.toList(),
+                studentAttendance = repository.studentAttendance.toList(),
+                staffTimeLogs = repository.staffTimeLogs.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                excuseRequests = repository.excuseRequests.toList(),
+                announcements = repository.announcements.toList(),
+                studentApplications = repository.studentApplications.toList(),
+                tuitionPayments = repository.tuitionPayments.toList(),
+                progressReports = repository.progressReports.toList()
             )
         }
     }
@@ -462,7 +498,16 @@ class PortalViewModel(
     }
 
     fun selectTab(tab: PortalTab) {
-        _uiState.update { it.copy(selectedTab = tab, isInstructorAiOpen = false, bannerMessage = null) }
+        _uiState.update {
+            it.copy(
+                selectedTab = tab,
+                isInstructorAiOpen = false,
+                isStudentIntakeOpen = false,
+                isTuitionOpen = false,
+                isProgressOpen = false,
+                bannerMessage = null
+            )
+        }
     }
 
     fun setInstructorAiOpen(open: Boolean) {
@@ -493,10 +538,14 @@ class PortalViewModel(
 
     fun summarizeAttendanceWithAi() {
         val state = _uiState.value
-        val branch = state.activeAssignment?.branch ?: Branch.KOTA_GORONTALO
+        val branch = state.activeAssignment?.branch ?: state.currentUser?.primaryBranch ?: Branch.KOTA_GORONTALO
+        val todayYmd = WitaClock.todayYmd()
+        val todaysBranchRecords = state.studentAttendance.filter {
+            it.date == todayYmd && it.branch == branch
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isAiLoading = true, aiError = null) }
-            val result = instructorAi.summarizeAttendance(branch, state.studentAttendance)
+            val result = instructorAi.summarizeAttendance(branch, todaysBranchRecords)
             _uiState.update {
                 if (result.isSuccess) {
                     it.copy(isAiLoading = false, aiResponse = result.getOrNull(), aiError = null)
@@ -598,6 +647,12 @@ class PortalViewModel(
         _uiState.update { it.copy(lastKioskConfirmation = null) }
     }
 
+    fun setKioskBranch(branch: Branch) {
+        val user = _uiState.value.currentUser ?: return
+        if (!user.canViewAllBranches && branch !in user.allBranches) return
+        _uiState.update { it.copy(kioskBranch = branch) }
+    }
+
     fun setKioskPunchMode(mode: KioskPunchMode) {
         _uiState.update { it.copy(kioskPunchMode = mode) }
     }
@@ -631,7 +686,11 @@ class PortalViewModel(
                     outcome.scannedStudentRecord != null ->
                         firebaseSync.syncStudentAttendance(outcome.scannedStudentRecord)
                     outcome.scannedStaffTimeLog != null ->
-                        firebaseSync.syncStaffTimeLog(outcome.scannedStaffTimeLog, isUpdate = outcome.isStaffUpdate)
+                        firebaseSync.syncStaffTimeLog(
+                            log = outcome.scannedStaffTimeLog,
+                            isUpdate = outcome.isStaffUpdate,
+                            punchMode = outcome.staffPunchMode
+                        )
                     else -> Result.success(Unit)
                 }
                 syncResult.onFailure { err ->
@@ -663,10 +722,14 @@ class PortalViewModel(
             )
         }
 
+        val targetRecordBranchId = repository.studentAttendance.firstOrNull { it.id == recordId }?.branch?.id
+            ?: state.currentUser?.primaryBranch?.id
+            ?: state.kioskBranch.id
+
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val updateRes = firebaseSync.updateStudentAttendanceStatus(recordId, next)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, targetRecordBranchId) } ?: Result.success(Unit)
                 if (updateRes.isFailure || auditRes.isFailure) {
                     val err = updateRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {
@@ -686,7 +749,7 @@ class PortalViewModel(
         val currentUser = state.currentUser ?: return
         val actor = "${currentUser.displayName} (${currentUser.rolesSummary})"
         val target = repository.staffTimeLogs.firstOrNull { it.id == logId }
-        if (target != null && target.staffUid == currentUser.uid) {
+        if (target != null && currentUser.matchesUid(target.staffUid)) {
             _uiState.update {
                 it.copy(bannerMessage = "Self-approval blocked: another authorized admin must fix your own missed Clock-Out.")
             }
@@ -707,6 +770,7 @@ class PortalViewModel(
         }
         val updatedLog = repository.staffTimeLogs.firstOrNull { it.id == logId }
         val latestAudit = repository.auditLogs.firstOrNull()
+        val auditBranchId = updatedLog?.branch?.id ?: currentUser.primaryBranch.id
 
         _uiState.update {
             it.copy(
@@ -722,8 +786,8 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                val logRes = updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true) } ?: Result.success(Unit)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                val logRes = updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true, punchMode = null) } ?: Result.success(Unit)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranchId) } ?: Result.success(Unit)
                 if (logRes.isFailure || auditRes.isFailure) {
                     val err = logRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {
@@ -756,7 +820,7 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) }?.onFailure { err ->
+                latestAudit?.let { firebaseSync.syncAuditLog(it, user.primaryBranch.id) }?.onFailure { err ->
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud save failed (Badge audit): ${err.localizedMessage ?: "rejected by Firebase"}")
                     }
@@ -998,7 +1062,8 @@ class PortalViewModel(
             val result = firebaseSync.initializeKotaGorontaloCloud(
                 isOwner = user.isOwner,
                 actorName = actor,
-                starterTimetables = repository.timetableEntries.toList()
+                starterTimetables = repository.timetableEntries.toList(),
+                targetBranch = user.primaryBranch
             )
             _uiState.update {
                 it.copy(
@@ -1069,10 +1134,12 @@ class PortalViewModel(
                 }
             )
         }
+        val excuseBranchId = repository.excuseRequests.firstOrNull { it.id == requestId }?.branch?.id
+            ?: user.primaryBranch.id
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val revRes = firebaseSync.reviewExcuseRequest(requestId, newStatus, reviewerLabel)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, state.kioskBranch.id) } ?: Result.success(Unit)
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, excuseBranchId) } ?: Result.success(Unit)
                 if (revRes.isFailure || auditRes.isFailure) {
                     val err = revRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update {

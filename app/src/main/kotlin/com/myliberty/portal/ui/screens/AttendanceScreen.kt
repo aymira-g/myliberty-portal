@@ -432,9 +432,12 @@ fun AttendanceScreen(
             }
 
             AttendanceSection.STUDENTS -> {
+                val linkedChildUids = remember(user, state.demoUsers) {
+                    user.resolvedLinkedStudentUids(state.demoUsers)
+                }
                 val visibleStudents = when {
                     user.canTakeClassRollCall || user.canEditOrReviewAttendance -> periodSummary.filteredStudentRecords
-                    user.linkedStudentIds.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in user.linkedStudentIds }
+                    linkedChildUids.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in linkedChildUids }
                     else -> state.studentAttendance.filter { user.matchesUid(it.studentUid) }
                 }
 
@@ -607,7 +610,7 @@ fun AttendanceScreen(
             AttendanceSection.EXCUSES -> {
                 // Parent Digital Excuse Note Submission (for verified linked Parents)
                 if (user.linkedStudentIds.isNotEmpty()) {
-                    val linkedChildren = state.demoUsers.filter { it.uid in user.linkedStudentIds }
+                    val linkedChildren = state.demoUsers.filter { user.isLinkedToStudent(it) }
                     var selectedChildUid by remember(linkedChildren) {
                         mutableStateOf(linkedChildren.firstOrNull()?.uid ?: user.linkedStudentIds.first())
                     }

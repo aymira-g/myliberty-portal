@@ -1,4 +1,4 @@
-﻿package com.myliberty.portal.ui.screens
+package com.myliberty.portal.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -171,16 +171,20 @@ internal fun ManageGuardiansSection(
     }
 
     val existingLinks = remember(state.demoUsers, studentsByUid) {
+        val studentsByClaimedUid = state.demoUsers
+            .filter { it.claimedFromUid != null }
+            .associateBy { it.claimedFromUid!! }
         state.demoUsers.flatMap { parent ->
             parent.linkedStudentIds.mapNotNull { stuUid ->
-                studentsByUid[stuUid]?.let { child -> parent to child }
+                val child = studentsByUid[stuUid] ?: studentsByClaimedUid[stuUid]
+                child?.let { parent to it }
             }
         }
     }
 
     HorizontalDivider()
     Text(
-        text = "Verified Parentâ€“Child Links (${existingLinks.size})",
+        text = "Verified Parent–Child Links (${existingLinks.size})",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold
     )

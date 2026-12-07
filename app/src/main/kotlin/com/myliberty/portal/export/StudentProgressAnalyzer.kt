@@ -37,16 +37,23 @@ object StudentProgressAnalyzer {
         return activeStudents.mapNotNull { student ->
             val reasons = mutableListOf<String>()
 
-            // 1. Academic score risk (latest report < 65%)
-            val latestReport = progressReports.firstOrNull { it.studentUid == student.uid }
+            // 1. Academic score risk (newest report by timestamp < 65%; matches both live and claimed usr_* UIDs)
+            val studentReports = progressReports.filter { student.matchesUid(it.studentUid) }
+            val latestReport = if (studentReports.any { it.createdAtMillis > 0L }) {
+                studentReports.maxByOrNull { it.createdAtMillis }
+            } else {
+                studentReports.firstOrNull()
+            }
             val latestScore = latestReport?.overallScore
-            val hasAcademicRisk = latestScore != null && latestScore < AT_RISK_SCORE_THRESHOLD
-            if (hasAcademicRisk && latestScore != null) {
-                reasons.add("Low academic score ($latestScore% in ${latestReport.termLabel})")
+            val hasAcademicRisk = if (latestReport != null && latestReport.overallScore < AT_RISK_SCORE_THRESHOLD) {
+                reasons.add("Low academic score (${latestReport.overallScore}% in ${latestReport.termLabel})")
+                true
+            } else {
+                false
             }
 
             // 2. Attendance risk (< 75% rate with >= 2 records, OR 2+ unexcused absences, OR 14+ days since last check-in)
-            val studentAttendance = attendanceRecords.filter { it.studentUid == student.uid }
+            val studentAttendance = attendanceRecords.filter { student.matchesUid(it.studentUid) }
             var attendanceRate: Int? = null
             var hasAttendanceRisk = false
             if (studentAttendance.isNotEmpty()) {

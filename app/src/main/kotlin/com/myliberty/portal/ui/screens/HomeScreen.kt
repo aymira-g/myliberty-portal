@@ -90,7 +90,7 @@ fun HomeScreen(
     val user = state.currentUser ?: return
     val primaryBranch = user.primaryBranch
     val missingClockOuts = state.staffTimeLogs.count { it.isMissingClockOut }
-    val linkedChildren = state.demoUsers.filter { it.uid in user.linkedStudentIds }
+    val linkedChildren = state.demoUsers.filter { user.isLinkedToStudent(it) }
     val userBranchIds = remember(user) { user.allBranches.map { it.id } }
     val visibleAnnouncements = remember(state.announcements, user) {
         state.announcements

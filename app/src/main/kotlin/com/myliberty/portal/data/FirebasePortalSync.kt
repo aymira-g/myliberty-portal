@@ -6,6 +6,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.myliberty.portal.BuildConfig
 import com.myliberty.portal.core.WitaClock
@@ -20,6 +21,7 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -203,7 +205,7 @@ class FirebasePortalSync(
         val selfUids = listOfNotNull(uid, user.claimedFromUid).distinct()
         val branchIds = user.assignments.map { it.branch.id }.distinct().ifEmpty { listOf(Branch.KOTA_GORONTALO.id) }
 
-        // 1. Directory Users
+        // 1. Directory Users (resolving pre-login usr_* linked children even after they claim a Google UID)
         val users = runCatching {
             when {
                 user.canViewAllBranches ->
@@ -213,16 +215,27 @@ class FirebasePortalSync(
                         .documents.map { parsePortalUser(it) }
                 user.linkedStudentIds.isNotEmpty() -> {
                     val linkedChildren = user.linkedStudentIds.take(10).mapNotNull { childId ->
-                        runCatching { db.collection("users").document(childId).get().await() }
+                        val direct = runCatching { db.collection("users").document(childId).get().await() }
                             .getOrNull()
                             ?.takeIf { it.exists() }
-                            ?.let { parsePortalUser(it) }
+                        val resolvedDoc = direct ?: runCatching {
+                            db.collection("users")
+                                .whereEqualTo("claimedFromUid", childId)
+                                .limit(1)
+                                .get()
+                                .await()
+                                .documents
+                                .firstOrNull()
+                        }.getOrNull()
+                        resolvedDoc?.let { parsePortalUser(it) }
                     }
                     (listOf(user) + linkedChildren).distinctBy { it.uid }
                 }
                 else -> listOf(user)
             }
         }.getOrDefault(listOf(user))
+
+        val resolvedChildUids = user.resolvedLinkedStudentUids(users).take(10)
 
         // 2. Timetables (province-wide for Executives & Instructor Leader; branch-scoped otherwise)
         val timetables = runCatching {
@@ -234,29 +247,35 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseTimetable(it) }
         }.getOrDefault(emptyList())
 
-        // 3. Student Attendance
+        // 3. Student Attendance (newest first on unfiltered queries + sorted newest first in memory)
         val studentAttendance = runCatching {
             val snap = when {
                 user.hasProvinceWideAcademicScope ->
-                    db.collection("attendanceRecords").limit(200).get().await()
+                    db.collection("attendanceRecords")
+                        .orderBy("recordedAt", Query.Direction.DESCENDING)
+                        .limit(200).get().await()
                 user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("attendanceRecords").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
-                user.linkedStudentIds.isNotEmpty() ->
-                    db.collection("attendanceRecords").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(100).get().await()
+                resolvedChildUids.isNotEmpty() ->
+                    db.collection("attendanceRecords").whereIn("studentUid", resolvedChildUids).limit(100).get().await()
                 selfUids.size > 1 ->
                     db.collection("attendanceRecords").whereIn("studentUid", selfUids).limit(100).get().await()
                 else ->
                     db.collection("attendanceRecords").whereEqualTo("studentUid", uid).limit(100).get().await()
             }
-            snap.documents.mapNotNull { parseStudentAttendance(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("recordedAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseStudentAttendance(it) }
         }.getOrDefault(emptyList())
 
-        // 4. Staff Timecards
+        // 4. Staff Timecards (newest date first)
         val staffTimeLogs = runCatching {
             if (!user.isEmployee) return@runCatching emptyList()
             val snap = when {
                 user.canViewAllBranches ->
-                    db.collection("staffTimeLogs").limit(200).get().await()
+                    db.collection("staffTimeLogs")
+                        .orderBy("date", Query.Direction.DESCENDING)
+                        .limit(200).get().await()
                 user.canEditOrReviewAttendance ->
                     db.collection("staffTimeLogs").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
                 selfUids.size > 1 ->
@@ -264,89 +283,115 @@ class FirebasePortalSync(
                 else ->
                     db.collection("staffTimeLogs").whereEqualTo("staffUid", uid).limit(100).get().await()
             }
-            snap.documents.mapNotNull { parseStaffTimeLog(it) }
+            snap.documents
+                .sortedByDescending { it.getString("date").orEmpty() }
+                .mapNotNull { parseStaffTimeLog(it) }
         }.getOrDefault(emptyList())
 
-        // 5. Append-Only Audit Logs
+        // 5. Append-Only Audit Logs (newest first)
         val auditLogs = runCatching {
             if (!user.canEditOrReviewAttendance) return@runCatching emptyList()
             val snap = if (user.canViewAllBranches) {
-                db.collection("auditLogs").limit(100).get().await()
+                db.collection("auditLogs")
+                    .orderBy("timestamp", Query.Direction.DESCENDING)
+                    .limit(100).get().await()
             } else {
                 db.collection("auditLogs").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
             }
-            snap.documents.mapNotNull { parseAuditLog(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("timestamp")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseAuditLog(it) }
         }.getOrDefault(emptyList())
 
-        // 6. Parent Digital Excuse Notes
+        // 6. Parent Digital Excuse Notes (newest first)
         val excuseRequests = runCatching {
             val snap = when {
                 user.canViewAllBranches ->
-                    db.collection("excuseRequests").limit(100).get().await()
+                    db.collection("excuseRequests")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(100).get().await()
                 user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
                     db.collection("excuseRequests").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
                 else ->
                     db.collection("excuseRequests").whereEqualTo("parentUid", uid).limit(50).get().await()
             }
-            snap.documents.mapNotNull { parseExcuseRequest(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseExcuseRequest(it) }
         }.getOrDefault(emptyList())
 
-        // 7. Branch Announcements / Notice Board
+        // 7. Branch Announcements / Notice Board (newest first)
         val announcements = runCatching {
             val snap = if (user.canViewAllBranches) {
-                db.collection("announcements").limit(50).get().await()
+                db.collection("announcements")
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(50).get().await()
             } else {
                 val allowedTargets = (branchIds + "all").distinct().take(10)
                 db.collection("announcements").whereIn("branchId", allowedTargets).limit(50).get().await()
             }
-            snap.documents.mapNotNull { parseAnnouncement(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseAnnouncement(it) }
         }.getOrDefault(emptyList())
 
-        // 8. Student Intake Applications (Admissions Cockpit)
+        // 8. Student Intake Applications (newest first)
         val studentApplications = runCatching {
             if (!user.canAccessStudentIntake) return@runCatching emptyList()
             val snap = if (user.canViewAllBranches) {
-                db.collection("studentApplications").limit(100).get().await()
+                db.collection("studentApplications")
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(100).get().await()
             } else {
                 db.collection("studentApplications").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
             }
-            snap.documents.mapNotNull { parseStudentApplication(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseStudentApplication(it) }
         }.getOrDefault(emptyList())
 
-        // 9. Tuition Payments & Digital Receipts (Owner, Executives, Front Office, Student & Linked Parent only)
+        // 9. Tuition Payments & Digital Receipts (newest first)
         val tuitionPayments = runCatching {
             val snap = when {
                 user.canViewAllBranches ->
-                    db.collection("tuitionPayments").limit(150).get().await()
+                    db.collection("tuitionPayments")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(150).get().await()
                 user.canManageTuition ->
                     db.collection("tuitionPayments").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
-                user.linkedStudentIds.isNotEmpty() ->
-                    db.collection("tuitionPayments").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                resolvedChildUids.isNotEmpty() ->
+                    db.collection("tuitionPayments").whereIn("studentUid", resolvedChildUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
                     db.collection("tuitionPayments").whereIn("studentUid", selfUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles ->
                     db.collection("tuitionPayments").whereEqualTo("studentUid", uid).limit(50).get().await()
                 else -> return@runCatching emptyList()
             }
-            snap.documents.mapNotNull { parseTuitionPayment(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseTuitionPayment(it) }
         }.getOrDefault(emptyList())
 
-        // 10. Student Academic Progress Reports
+        // 10. Student Academic Progress Reports (newest first)
         val progressReports = runCatching {
             val snap = when {
                 user.hasProvinceWideAcademicScope ->
-                    db.collection("progressReports").limit(150).get().await()
+                    db.collection("progressReports")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(150).get().await()
                 user.canViewAtRiskAlerts ->
                     db.collection("progressReports").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
-                user.linkedStudentIds.isNotEmpty() ->
-                    db.collection("progressReports").whereIn("studentUid", user.linkedStudentIds.take(10)).limit(50).get().await()
+                resolvedChildUids.isNotEmpty() ->
+                    db.collection("progressReports").whereIn("studentUid", resolvedChildUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
                     db.collection("progressReports").whereIn("studentUid", selfUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles ->
                     db.collection("progressReports").whereEqualTo("studentUid", uid).limit(50).get().await()
                 else -> return@runCatching emptyList()
             }
-            snap.documents.mapNotNull { parseProgressReport(it) }
+            snap.documents
+                .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseProgressReport(it) }
         }.getOrDefault(emptyList())
 
         CloudSnapshot(
@@ -364,14 +409,15 @@ class FirebasePortalSync(
     }
 
     /**
-     * 1-Tap Kota Gorontalo Cloud Setup for Owner / Operational Admin:
-     * Registers the approved Kiosk tablet (`kiosk_kota_gorontalo_fo`) in `/kioskDevices`,
-     * seeds all 6 equal Gorontalo branches (when Owner), and adds starter Kota Gorontalo timetables.
+     * 1-Tap Cloud Setup for Owner / Operational Admin:
+     * - Owner: seeds all 6 equal Gorontalo branches and registers approved Kiosk devices (`kiosk_{branch}_fo`) for all 6 branches.
+     * - Operational Admin: registers the approved Kiosk device for their assigned branch (`targetBranch`).
      */
     suspend fun initializeKotaGorontaloCloud(
         isOwner: Boolean,
         actorName: String,
-        starterTimetables: List<TimetableEntry>
+        starterTimetables: List<TimetableEntry>,
+        targetBranch: Branch = Branch.KOTA_GORONTALO
     ): Result<String> = runCatching {
         val actorUid = auth.currentUser?.uid ?: error("Please sign in with a real Firebase account first.")
         var createdItems = 0
@@ -387,37 +433,58 @@ class FirebasePortalSync(
                 )
                 db.collection("branches").document(branch.id).set(branchPayload, SetOptions.merge()).await()
                 createdItems++
+
+                val branchKioskId = "kiosk_${branch.id}_fo"
+                val kioskPayload = hashMapOf(
+                    "branchId" to branch.id,
+                    "label" to "${branch.displayName} Front Office Kiosk",
+                    "active" to true,
+                    "registeredByUid" to actorUid
+                )
+                db.collection("kioskDevices").document(branchKioskId).set(kioskPayload, SetOptions.merge()).await()
+                createdItems++
             }
+        } else {
+            // Register the approved Kiosk device for the Operational Admin's assigned branch
+            val kioskId = "kiosk_${targetBranch.id}_fo"
+            val kioskPayload = hashMapOf(
+                "branchId" to targetBranch.id,
+                "label" to "${targetBranch.displayName} Front Office Kiosk",
+                "active" to true,
+                "registeredByUid" to actorUid
+            )
+            db.collection("kioskDevices").document(kioskId).set(kioskPayload, SetOptions.merge()).await()
+            createdItems++
         }
 
-        // Register the approved Kota Gorontalo Front Office Kiosk so Firestore rules allow Kiosk scans
-        val kioskId = "kiosk_${Branch.KOTA_GORONTALO.id}_fo"
-        val kioskPayload = hashMapOf(
-            "branchId" to Branch.KOTA_GORONTALO.id,
-            "label" to "Kota Gorontalo Front Office Kiosk",
-            "active" to true,
-            "registeredByUid" to actorUid
-        )
-        db.collection("kioskDevices").document(kioskId).set(kioskPayload, SetOptions.merge()).await()
-        createdItems++
-
-        starterTimetables.forEach { entry ->
+        val branchTimetables = if (isOwner) {
+            starterTimetables
+        } else {
+            starterTimetables.filter { it.branch == targetBranch }
+        }
+        branchTimetables.forEach { entry ->
             syncTimetableEntry(entry).getOrThrow()
             createdItems++
         }
 
+        val auditBranchId = if (isOwner) Branch.KOTA_GORONTALO.id else targetBranch.id
+        val summaryLabel = if (isOwner) {
+            "Registered Kiosk devices for all 6 equal Gorontalo branches"
+        } else {
+            "Registered Kiosk 'kiosk_${targetBranch.id}_fo'"
+        }
         val auditPayload = hashMapOf(
             "actorUid" to actorUid,
             "actorName" to actorName,
-            "branchId" to Branch.KOTA_GORONTALO.id,
-            "action" to "Kota Gorontalo Cloud Setup",
-            "detail" to "Registered Kiosk '$kioskId' and synced $createdItems starter cloud records",
-            "reason" to "Initial Kota Gorontalo V1 pilot cloud provisioning",
+            "branchId" to auditBranchId,
+            "action" to "Branch Cloud Setup",
+            "detail" to "$summaryLabel and synced $createdItems starter cloud records",
+            "reason" to "MyLiberty cloud provisioning",
             "timestamp" to FieldValue.serverTimestamp()
         )
         db.collection("auditLogs").add(auditPayload).await()
 
-        "Cloud setup complete! Registered Kiosk '$kioskId' and synced $createdItems records to Firestore."
+        "Cloud setup complete! $summaryLabel and synced $createdItems records to Firestore."
     }
 
     suspend fun syncStudentAttendance(record: StudentAttendanceRecord): Result<Unit> = runCatching {
@@ -453,19 +520,40 @@ class FirebasePortalSync(
         db.collection("attendanceRecords").document(recordId).update(updates).await()
     }
 
-    suspend fun syncStaffTimeLog(log: StaffTimeLog, isUpdate: Boolean = false): Result<Unit> = runCatching {
+    suspend fun syncStaffTimeLog(
+        log: StaffTimeLog,
+        isUpdate: Boolean = false,
+        punchMode: KioskPunchMode? = null
+    ): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
         val deterministicId = "${log.staffUid}_${log.date}"
         val docRef = db.collection("staffTimeLogs").document(deterministicId)
+        val kioskId = log.kioskDeviceId ?: "kiosk_${log.branch.id}_fo"
         if (isUpdate) {
-            val updates = hashMapOf<String, Any?>(
-                "clockOutTime" to log.clockOutTime,
-                "clockOutAt" to FieldValue.serverTimestamp(),
-                "note" to log.note,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val updates: HashMap<String, Any?> = when (punchMode) {
+                KioskPunchMode.CLOCK_IN -> hashMapOf(
+                    "clockInTime" to log.clockInTime,
+                    "clockInAt" to FieldValue.serverTimestamp(),
+                    "kioskDeviceId" to kioskId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                KioskPunchMode.CLOCK_OUT -> hashMapOf(
+                    "clockOutTime" to log.clockOutTime,
+                    "clockOutAt" to FieldValue.serverTimestamp(),
+                    "kioskDeviceId" to kioskId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                null -> hashMapOf(
+                    "clockOutTime" to log.clockOutTime,
+                    "clockOutAt" to FieldValue.serverTimestamp(),
+                    "note" to log.note,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
             docRef.update(updates).await()
         } else {
+            val isDirectClockOutOnly = punchMode == KioskPunchMode.CLOCK_OUT &&
+                log.clockInTime.equals("Missing", ignoreCase = true)
             val payload = hashMapOf<String, Any?>(
                 "staffUid" to log.staffUid,
                 "staffName" to log.staffName,
@@ -473,12 +561,16 @@ class FirebasePortalSync(
                 "date" to log.date,
                 "clockInTime" to log.clockInTime,
                 "clockOutTime" to log.clockOutTime,
-                "clockInAt" to FieldValue.serverTimestamp(),
-                "kioskDeviceId" to (log.kioskDeviceId ?: "kiosk_${log.branch.id}_fo"),
+                "kioskDeviceId" to kioskId,
                 "note" to log.note,
                 "recordedByUid" to actorUid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (isDirectClockOutOnly) {
+                payload["clockOutAt"] = FieldValue.serverTimestamp()
+            } else {
+                payload["clockInAt"] = FieldValue.serverTimestamp()
+            }
             docRef.set(payload).await()
         }
     }
@@ -920,7 +1012,8 @@ class FirebasePortalSync(
             teacherNote = doc.getString("teacherNote").orEmpty(),
             instructorUid = doc.getString("instructorUid").orEmpty(),
             instructorName = doc.getString("instructorName") ?: "Instructor",
-            createdAtLabel = WitaClock.formatDateTimeWita(ts)
+            createdAtLabel = WitaClock.formatDateTimeWita(ts),
+            createdAtMillis = ts.time
         )
     }
 }

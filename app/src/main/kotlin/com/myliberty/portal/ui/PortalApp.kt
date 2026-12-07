@@ -346,6 +346,7 @@ fun PortalApp(
                                             PortalTab.ID_KIOSK -> IdAndKioskScreen(
                                                 state = state,
                                                 onToggleKioskMode = viewModel::setKioskMode,
+                                                onSetKioskBranch = viewModel::setKioskBranch,
                                                 onUpdateKioskPin = viewModel::updateKioskExitPin,
                                                 onSetKioskSoundEnabled = viewModel::setKioskSoundEnabled,
                                                 onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,

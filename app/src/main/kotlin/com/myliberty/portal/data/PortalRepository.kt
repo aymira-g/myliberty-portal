@@ -58,50 +58,86 @@ class PortalRepository {
     }
 
     /**
-     * Replaces local in-memory lists with live Cloud Firestore data when signed into Firebase,
-     * so Kiosk scans and roll calls immediately operate on real cloud records.
+     * Clears pilot demo records immediately when a live Firebase user signs in so fake sample
+     * records never appear on production accounts (preserving only device-cached timetables/notices
+     * until the live cloud snapshot arrives).
+     */
+    fun clearForLiveSession(
+        user: PortalUser,
+        cachedTimetables: List<TimetableEntry> = emptyList(),
+        cachedAnnouncements: List<BranchAnnouncement> = emptyList()
+    ) {
+        lastScanMillisByToken.clear()
+        demoUsers.clear()
+        demoUsers.add(user)
+        timetableEntries.clear()
+        timetableEntries.addAll(cachedTimetables)
+        studentAttendance.clear()
+        staffTimeLogs.clear()
+        auditLogs.clear()
+        excuseRequests.clear()
+        announcements.clear()
+        announcements.addAll(cachedAnnouncements)
+        studentApplications.clear()
+        tuitionPayments.clear()
+        progressReports.clear()
+    }
+
+    /**
+     * Wipes the previous signed-in user's in-memory records on sign-out (shared tablet privacy)
+     * and restores clean PilotSeedData for Debug Quick Pilot Preview accounts.
+     */
+    fun resetToPilotSeedData() {
+        lastScanMillisByToken.clear()
+        demoUsers.clear()
+        demoUsers.addAll(PilotSeedData.users())
+        timetableEntries.clear()
+        timetableEntries.addAll(PilotSeedData.timetables())
+        studentAttendance.clear()
+        studentAttendance.addAll(PilotSeedData.studentAttendance(today))
+        staffTimeLogs.clear()
+        staffTimeLogs.addAll(PilotSeedData.staffTimeLogs(today, yesterday))
+        auditLogs.clear()
+        auditLogs.addAll(PilotSeedData.auditLogs(today))
+        excuseRequests.clear()
+        excuseRequests.addAll(PilotSeedData.excuseRequests(today))
+        announcements.clear()
+        announcements.addAll(PilotSeedData.announcements(today))
+        studentApplications.clear()
+        studentApplications.addAll(PilotSeedData.studentApplications(today))
+        tuitionPayments.clear()
+        tuitionPayments.addAll(PilotSeedData.tuitionPayments(today))
+        progressReports.clear()
+        progressReports.addAll(PilotSeedData.progressReports(today))
+    }
+
+    /**
+     * Replaces local in-memory lists unconditionally with live Cloud Firestore data when signed
+     * into Firebase, so empty cloud sections never leave fake pilot seed data behind.
      */
     fun applyCloudSnapshot(snapshot: CloudSnapshot) {
         if (snapshot.users.isNotEmpty()) {
             demoUsers.clear()
             demoUsers.addAll(snapshot.users)
         }
-        if (snapshot.timetables.isNotEmpty()) {
-            timetableEntries.clear()
-            timetableEntries.addAll(snapshot.timetables)
-        }
-        if (snapshot.studentAttendance.isNotEmpty()) {
-            studentAttendance.clear()
-            studentAttendance.addAll(snapshot.studentAttendance)
-        }
-        if (snapshot.staffTimeLogs.isNotEmpty()) {
-            staffTimeLogs.clear()
-            staffTimeLogs.addAll(snapshot.staffTimeLogs)
-        }
-        if (snapshot.auditLogs.isNotEmpty()) {
-            auditLogs.clear()
-            auditLogs.addAll(snapshot.auditLogs)
-        }
-        if (snapshot.excuseRequests.isNotEmpty()) {
-            excuseRequests.clear()
-            excuseRequests.addAll(snapshot.excuseRequests)
-        }
-        if (snapshot.announcements.isNotEmpty()) {
-            announcements.clear()
-            announcements.addAll(snapshot.announcements)
-        }
-        if (snapshot.studentApplications.isNotEmpty()) {
-            studentApplications.clear()
-            studentApplications.addAll(snapshot.studentApplications)
-        }
-        if (snapshot.tuitionPayments.isNotEmpty()) {
-            tuitionPayments.clear()
-            tuitionPayments.addAll(snapshot.tuitionPayments)
-        }
-        if (snapshot.progressReports.isNotEmpty()) {
-            progressReports.clear()
-            progressReports.addAll(snapshot.progressReports)
-        }
+        timetableEntries.clear()
+        timetableEntries.addAll(snapshot.timetables)
+        studentAttendance.clear()
+        studentAttendance.addAll(snapshot.studentAttendance)
+        staffTimeLogs.clear()
+        staffTimeLogs.addAll(snapshot.staffTimeLogs)
+        auditLogs.clear()
+        auditLogs.addAll(snapshot.auditLogs)
+        excuseRequests.clear()
+        excuseRequests.addAll(snapshot.excuseRequests)
+        announcements.clear()
+        announcements.addAll(snapshot.announcements)
+        studentApplications.clear()
+        studentApplications.addAll(snapshot.studentApplications)
+        tuitionPayments.clear()
+        tuitionPayments.addAll(snapshot.tuitionPayments)
+        progressReports.clear()
+        progressReports.addAll(snapshot.progressReports)
     }
 
     fun scanBadgeAtKiosk(
@@ -170,7 +206,12 @@ class PortalRepository {
             if (punchMode == KioskPunchMode.CLOCK_IN) {
                 if (existingToday >= 0) {
                     val cur = staffTimeLogs[existingToday]
-                    savedLog = cur.copy(clockInTime = nowTimeLabel, kioskDeviceId = kioskDeviceId)
+                    val resolvedClockIn = if (cur.clockInTime.equals("Missing", ignoreCase = true)) {
+                        nowTimeLabel
+                    } else {
+                        cur.clockInTime
+                    }
+                    savedLog = cur.copy(clockInTime = resolvedClockIn, kioskDeviceId = kioskDeviceId)
                     staffTimeLogs[existingToday] = savedLog
                     isUpdate = true
                 } else {
@@ -223,7 +264,8 @@ class PortalRepository {
                     timestampLabel = nowTimeLabel
                 ),
                 scannedStaffTimeLog = savedLog,
-                isStaffUpdate = isUpdate
+                isStaffUpdate = isUpdate,
+                staffPunchMode = punchMode
             )
         } else {
             val divisionLabel = buildString {
@@ -968,7 +1010,8 @@ class PortalRepository {
             teacherNote = teacherNote.trim(),
             instructorUid = actor.uid,
             instructorName = actorLabel,
-            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = System.currentTimeMillis()
         )
         progressReports.add(0, created)
         appendAudit(
@@ -982,6 +1025,7 @@ class PortalRepository {
 
     /**
      * Child safety rule: only a verified linked parent can submit an excuse note for a child.
+     * Supports children both before and after they claim a pre-created usr_* profile via Google Sign-In.
      */
     fun submitExcuseRequest(
         parent: PortalUser,
@@ -989,10 +1033,10 @@ class PortalRepository {
         date: String,
         reason: String
     ): ExcuseRequest? {
-        if (studentUid !in parent.linkedStudentIds) return null
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty()) return null
-        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!parent.isLinkedToStudent(student)) return null
         val req = ExcuseRequest(
             id = "exc_${UUID.randomUUID().toString().take(8)}",
             studentUid = student.uid,

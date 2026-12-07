@@ -1,6 +1,7 @@
 package com.myliberty.portal
 
 import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.data.CloudSnapshot
 import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
@@ -23,6 +24,7 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
+import com.myliberty.portal.model.StudentProgressReport
 import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
@@ -667,7 +669,8 @@ class PortalGovernanceAuditTest {
         assertTrue(outcome != null)
         assertEquals(ApplicationStatus.APPROVED, outcome!!.application.status)
         assertEquals(AcademicLevel.ELITE, outcome.enrolledStudent.academicLevel)
-        assertTrue(outcome.createdParent != null && outcome.enrolledStudent.uid in outcome.createdParent!!.linkedStudentIds)
+        val createdParent = outcome.createdParent
+        assertTrue(createdParent != null && outcome.enrolledStudent.uid in createdParent.linkedStudentIds)
     }
 
     @Test
@@ -882,5 +885,169 @@ class PortalGovernanceAuditTest {
         assertTrue(claimed.matchesUid("firebase_uid_fajar_999"))
         assertTrue(claimed.matchesUid(added.uid))
         assertFalse(claimed.matchesUid("usr_someone_else"))
+    }
+
+    @Test
+    fun liveSessionResetAndEmptyCloudSnapshot_neverLeavePilotDemoDataBehind() {
+        val repo = PortalRepository()
+        assertTrue("Seed repo starts with demo tuition receipts", repo.tuitionPayments.isNotEmpty())
+        val liveOwner = repo.demoUsers.first { it.isOwner }.copy(uid = "live_owner_uid")
+
+        // Clearing for live session immediately removes fake demo data
+        repo.clearForLiveSession(liveOwner)
+        assertEquals(1, repo.demoUsers.size)
+        assertTrue(repo.tuitionPayments.isEmpty())
+        assertTrue(repo.studentAttendance.isEmpty())
+        assertTrue(repo.studentApplications.isEmpty())
+
+        // Empty live cloud snapshot keeps empty lists clean (never restores demo records)
+        repo.applyCloudSnapshot(
+            CloudSnapshot(
+                users = listOf(liveOwner),
+                timetables = emptyList(),
+                studentAttendance = emptyList(),
+                staffTimeLogs = emptyList(),
+                auditLogs = emptyList()
+            )
+        )
+        assertTrue(repo.tuitionPayments.isEmpty())
+        assertTrue(repo.announcements.isEmpty())
+        assertTrue(repo.progressReports.isEmpty())
+
+        // Sign-out resets cleanly back to PilotSeedData without lingering live records
+        repo.resetToPilotSeedData()
+        assertTrue(repo.demoUsers.none { it.uid == "live_owner_uid" })
+        assertTrue(repo.tuitionPayments.isNotEmpty())
+    }
+
+    @Test
+    fun kioskStaffPunches_preserveMorningClockInAndTrackExactPunchMode() {
+        val repo = PortalRepository()
+        val janitor = repo.demoUsers.first { UserRole.JANITOR in it.allRoles }
+        val baseTime = 1_765_000_000_000L
+
+        val firstIn = repo.scanBadgeAtKiosk(
+            badgeToken = janitor.badgeToken,
+            kioskBranch = Branch.KAB_BONE_BOLANGO,
+            punchMode = KioskPunchMode.CLOCK_IN,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            nowMillis = baseTime
+        )
+        assertTrue(firstIn.confirmation.success)
+        assertEquals(KioskPunchMode.CLOCK_IN, firstIn.staffPunchMode)
+        assertEquals("kiosk_kab_bone_bolango_fo", firstIn.scannedStaffTimeLog?.kioskDeviceId)
+        val originalInTime = firstIn.scannedStaffTimeLog?.clockInTime
+
+        // Second Clock-In after 3 minutes does not corrupt original morning Clock-In and stays CLOCK_IN mode
+        val repeatIn = repo.scanBadgeAtKiosk(
+            badgeToken = janitor.badgeToken,
+            kioskBranch = Branch.KAB_BONE_BOLANGO,
+            punchMode = KioskPunchMode.CLOCK_IN,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            nowMillis = baseTime + 180_000L
+        )
+        assertEquals(KioskPunchMode.CLOCK_IN, repeatIn.staffPunchMode)
+        assertEquals(originalInTime, repeatIn.scannedStaffTimeLog?.clockInTime)
+        assertEquals(null, repeatIn.scannedStaffTimeLog?.clockOutTime)
+
+        // Evening Clock-Out updates only Clock-Out with CLOCK_OUT punch mode
+        val clockOut = repo.scanBadgeAtKiosk(
+            badgeToken = janitor.badgeToken,
+            kioskBranch = Branch.KAB_BONE_BOLANGO,
+            punchMode = KioskPunchMode.CLOCK_OUT,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            nowMillis = baseTime + 360_000L
+        )
+        assertEquals(KioskPunchMode.CLOCK_OUT, clockOut.staffPunchMode)
+        assertTrue(clockOut.isStaffUpdate)
+        assertTrue(clockOut.scannedStaffTimeLog?.clockOutTime != null)
+    }
+
+    @Test
+    fun claimedStudentProfile_preservesParentLinkingExcusesAndLatestProgressAtRiskOrder() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+
+        val placeholderStudent = repo.addPerson(
+            displayName = "Rafi Pratama",
+            email = "rafi.pratama@example.com",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KAB_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        val parent = repo.addPerson(
+            displayName = "Ibu Rafi",
+            email = "ibu.rafi@example.com",
+            roles = listOf(UserRole.PARENT),
+            branches = listOf(Branch.KAB_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val linkedParent = repo.linkGuardianToStudent(parent.uid, placeholderStudent.uid, owner.displayName)!!.first
+
+        // Simulate student claiming their pre-created usr_* profile on first Google Sign-In
+        val claimedStudent = placeholderStudent.copy(
+            uid = "fb_rafi_live_uid",
+            claimedFromUid = placeholderStudent.uid
+        )
+        val stuIdx = repo.demoUsers.indexOfFirst { it.uid == placeholderStudent.uid }
+        repo.demoUsers[stuIdx] = claimedStudent
+
+        assertTrue(linkedParent.isLinkedToStudent(claimedStudent))
+        val resolvedUids = linkedParent.resolvedLinkedStudentUids(repo.demoUsers)
+        assertTrue(placeholderStudent.uid in resolvedUids)
+        assertTrue(claimedStudent.uid in resolvedUids)
+
+        // Parent can still submit an excuse note using the student's new live UID
+        val excuse = repo.submitExcuseRequest(linkedParent, claimedStudent.uid, WitaClock.todayYmd(), "Family event")
+        assertTrue(excuse != null && excuse.studentUid == claimedStudent.uid)
+
+        // At-Risk analyzer matches claimed pre-login records AND selects the newest report by createdAtMillis
+        val olderLowReport = StudentProgressReport(
+            id = "prg_old",
+            studentUid = placeholderStudent.uid,
+            studentName = claimedStudent.displayName,
+            branch = Branch.KAB_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            termLabel = "Term 1",
+            speakingScore = 50,
+            listeningScore = 50,
+            readingScore = 50,
+            writingScore = 50,
+            overallScore = 50,
+            promotionReady = false,
+            instructorUid = "inst_1",
+            instructorName = "Instructor",
+            createdAtLabel = "2026-10-01",
+            createdAtMillis = 1_000L
+        )
+        val newerStrongReport = olderLowReport.copy(
+            id = "prg_new",
+            studentUid = claimedStudent.uid,
+            termLabel = "Term 2",
+            speakingScore = 88,
+            listeningScore = 86,
+            readingScore = 84,
+            writingScore = 82,
+            overallScore = 85,
+            promotionReady = true,
+            createdAtLabel = "2026-12-01",
+            createdAtMillis = 2_000L
+        )
+
+        // Even if the older low report appears first in the list, the newer 85% report wins (not flagged At-Risk)
+        val alerts = StudentProgressAnalyzer.evaluateAtRiskStudents(
+            users = listOf(claimedStudent),
+            attendanceRecords = emptyList(),
+            progressReports = listOf(olderLowReport, newerStrongReport),
+            todayYmd = WitaClock.todayYmd()
+        )
+        assertTrue("Student improved to 85% in newer report and should not be flagged At-Risk", alerts.isEmpty())
     }
 }

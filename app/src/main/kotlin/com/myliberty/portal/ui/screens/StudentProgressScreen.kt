@@ -99,25 +99,29 @@ fun StudentProgressScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showRecordDialog by remember { mutableStateOf(false) }
 
+    val linkedChildUids = remember(currentUser, allUsers) {
+        currentUser.resolvedLinkedStudentUids(allUsers)
+    }
+
     val visibleStudents = remember(allUsers, currentUser) {
         allUsers.filter { u ->
             u.badgeActive && UserRole.STUDENT in u.allRoles && when {
                 currentUser.hasProvinceWideAcademicScope -> true
                 currentUser.canViewAtRiskAlerts -> u.primaryBranch in currentUser.allBranches
-                currentUser.isParent -> u.uid in currentUser.linkedStudentIds
-                else -> u.uid == currentUser.uid
+                currentUser.isParent -> currentUser.isLinkedToStudent(u)
+                else -> currentUser.matchesUid(u.uid)
             }
         }
     }
 
-    val visibleReports = remember(progressReports, currentUser) {
+    val visibleReports = remember(progressReports, currentUser, linkedChildUids) {
         progressReports.filter { r ->
             when {
                 currentUser.hasProvinceWideAcademicScope -> true
                 currentUser.canViewAtRiskAlerts -> r.branch in currentUser.allBranches
                 currentUser.isParent && UserRole.STUDENT in currentUser.allRoles ->
-                    currentUser.matchesUid(r.studentUid) || r.studentUid in currentUser.linkedStudentIds
-                currentUser.isParent -> r.studentUid in currentUser.linkedStudentIds
+                    currentUser.matchesUid(r.studentUid) || r.studentUid in linkedChildUids
+                currentUser.isParent -> r.studentUid in linkedChildUids
                 else -> currentUser.matchesUid(r.studentUid)
             }
         }

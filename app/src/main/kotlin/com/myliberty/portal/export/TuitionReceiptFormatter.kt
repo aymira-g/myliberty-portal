@@ -11,7 +11,7 @@ import java.util.Locale
 object TuitionReceiptFormatter {
 
     fun formatIdr(amount: Long): String {
-        val formatter = NumberFormat.getIntegerInstance(Locale("id", "ID"))
+        val formatter = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
         return "Rp ${formatter.format(amount)}"
     }
 

@@ -57,12 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.delay
 import com.myliberty.portal.R
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.qr.KioskFeedbackTone
 import com.myliberty.portal.qr.KioskQrCameraView
 import com.myliberty.portal.qr.QrCodeGenerator
 import com.myliberty.portal.ui.PortalUiState
+import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.theme.LibertyDarkWhite
 import com.myliberty.portal.ui.theme.LibertyNavy
 import com.myliberty.portal.ui.theme.LibertyNavyDark
@@ -75,6 +77,7 @@ import com.myliberty.portal.ui.theme.StatusSuccessContainer
 fun IdAndKioskScreen(
     state: PortalUiState,
     onToggleKioskMode: (Boolean) -> Unit,
+    onSetKioskBranch: (Branch) -> Unit,
     onUpdateKioskPin: (String) -> Boolean,
     onSetKioskSoundEnabled: (Boolean) -> Unit,
     onTryExitKioskWithPin: (String) -> Boolean,
@@ -277,6 +280,7 @@ fun IdAndKioskScreen(
 
         if (user.canOperateKiosk) {
             var pinDraft by remember(state.kioskExitPin) { mutableStateOf(state.kioskExitPin) }
+            val allowedKioskBranches = if (user.canViewAllBranches) Branch.entries else user.allBranches
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -293,10 +297,19 @@ fun IdAndKioskScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Turn this tablet or phone into the Kota Gorontalo Front Office or Classroom Badge Kiosk. The 4-digit PIN acts as a screen-level exit guard (pair with Android Settings -> App Pinning to lock the tablet Home button).",
+                        text = "Turn this tablet or phone into the ${state.kioskBranch.displayName} Front Office or Classroom Badge Kiosk. The 4-digit PIN acts as a screen-level exit guard (pair with Android Settings -> App Pinning to lock the tablet Home button).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    if (allowedKioskBranches.size > 1) {
+                        LibertyDropdown(
+                            label = "Kiosk Branch",
+                            selectedText = state.kioskBranch.displayName,
+                            options = allowedKioskBranches,
+                            optionLabel = { it.displayName },
+                            onSelect = onSetKioskBranch
+                        )
+                    }
                     OutlinedTextField(
                         value = pinDraft,
                         onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinDraft = it },
@@ -317,7 +330,7 @@ fun IdAndKioskScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Lock & Launch Kota Gorontalo Kiosk")
+                        Text("Lock & Launch ${state.kioskBranch.displayName} Kiosk")
                     }
                 }
             }
