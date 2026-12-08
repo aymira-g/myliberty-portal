@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     MyLiberty Portal - Automated 8-Gate Regression, Security, E2E & Drift Audit
 .DESCRIPTION
@@ -30,7 +30,7 @@ Write-Host "  MyLiberty Portal - Automated Health & Drift Audit" -ForegroundColo
 Write-Host "=========================================================" -ForegroundColor Cyan
 Write-Host ""
 
-# Gate 1: Mandatory Documentation Sync Check
+# Gate 1: Mandatory Documentation Present & Live Test-Count Sync Check
 $requiredDocs = @(
     "AGENTS.md",
     "README.md",
@@ -45,7 +45,30 @@ $requiredDocs = @(
     "docs\CHANGELOG.md"
 )
 $missingDocs = $requiredDocs | Where-Object { -not (Test-Path (Join-Path $root $_)) -or ((Get-Item (Join-Path $root $_)).Length -lt 50) }
-Report-Gate "Gate 1: Mandatory Documentation Files Present" ($missingDocs.Count -eq 0) $(if ($missingDocs.Count -eq 0) { "All $($requiredDocs.Count) baseline docs found." } else { "Missing or empty: $($missingDocs -join ', ')" })
+$kotlinTestCount = (Select-String -Path (Join-Path $root "app\src\test\kotlin\com\myliberty\portal\PortalGovernanceAuditTest.kt") -Pattern '^\s*@Test\b').Count
+$rulesTestCount = (Select-String -Path (Join-Path $root "rules-tests\firestore.rules.test.mjs") -Pattern '^\s*test\(').Count
+$readmeText = Get-Content (Join-Path $root "README.md") -Raw
+$auditGuideText = Get-Content (Join-Path $root "docs\AUDIT_GUIDE.md") -Raw
+$docSyncErrors = @()
+if ($readmeText -notmatch "\b$kotlinTestCount\s+Kotlin unit tests\b") {
+    $docSyncErrors += "README.md does not match live Kotlin unit test count ($kotlinTestCount)."
+}
+if ($readmeText -notmatch "\b$rulesTestCount\s+live Firestore rules emulator tests\b") {
+    $docSyncErrors += "README.md does not match live Firestore rules test count ($rulesTestCount)."
+}
+if ($auditGuideText -notmatch "\*\*$kotlinTestCount\*\*") {
+    $docSyncErrors += "docs/AUDIT_GUIDE.md does not match live Kotlin unit test count ($kotlinTestCount)."
+}
+if ($auditGuideText -notmatch "\*\*$rulesTestCount\s+real allow/deny tests\*\*") {
+    $docSyncErrors += "docs/AUDIT_GUIDE.md does not match live Firestore rules test count ($rulesTestCount)."
+}
+$gate1Ok = ($missingDocs.Count -eq 0) -and ($docSyncErrors.Count -eq 0)
+$gate1Detail = if ($gate1Ok) {
+    "All $($requiredDocs.Count) baseline docs present; README.md & AUDIT_GUIDE.md synced ($kotlinTestCount Kotlin tests, $rulesTestCount Rules tests)."
+} else {
+    (@($missingDocs | ForEach-Object { "Missing: $_" }) + $docSyncErrors) -join " | "
+}
+Report-Gate "Gate 1: Baseline Docs Present & Test-Count Sync" $gate1Ok $gate1Detail
 
 # Gate 2: Governance Terminology & $0 Spark Plan Compliance
 $kotlinFiles = Get-ChildItem -Path (Join-Path $root "app\src\main\kotlin") -Recurse -Filter "*.kt" -ErrorAction SilentlyContinue
@@ -90,7 +113,7 @@ $testOk = ($LASTEXITCODE -eq 0)
 # Restore original Java (Java 21) so Firebase Firestore Emulator uses Java 21+
 $env:JAVA_HOME = $origJavaHome
 $env:PATH = $origPath
-Report-Gate "Gate 5: Kotlin Governance & Regression Unit Tests" $testOk $(if ($testOk) { "All PortalGovernanceAuditTest checks passed." } else { ($testOutput | Select-Object -Last 8) -join " " })
+Report-Gate "Gate 5: Kotlin Governance & Regression Unit Tests ($kotlinTestCount Cases)" $testOk $(if ($testOk) { "All $kotlinTestCount PortalGovernanceAuditTest checks passed." } else { ($testOutput | Select-Object -Last 8) -join " " })
 
 # Gate 6: Firestore Write-Contract, Error Reporting & Release Safety Alignment
 $syncFile = Get-Content (Join-Path $root "app\src\main\kotlin\com\myliberty\portal\data\FirebasePortalSync.kt") -Raw
@@ -135,7 +158,7 @@ if (-not (Test-Path (Join-Path $rulesTestDir "node_modules"))) {
 }
 $emuOutput = npx -y firebase-tools@latest emulators:exec --only firestore --project myliberty-portal-gtlo "node --test rules-tests/firestore.rules.test.mjs" 2>&1
 $emuOk = ($LASTEXITCODE -eq 0)
-Report-Gate "Gate 7: Real Firestore Rules Emulator Tests (20 Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All 20 live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
+Report-Gate "Gate 7: Real Firestore Rules Emulator Tests ($rulesTestCount Allow/Deny Cases)" $emuOk $(if ($emuOk) { "All $rulesTestCount live Firestore Security Rules emulator assertions passed." } else { ($emuOutput | Select-Object -Last 10) -join " " })
 
 # Gate 8: Automated 5-Flow End-to-End Sandbox Suite (Real Local Auth + Firestore Emulators)
 Write-Host "Running Gate 8: Executing automated 5-Flow End-to-End Sandbox Suite (Auth + Firestore)..." -ForegroundColor Cyan

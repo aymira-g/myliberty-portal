@@ -17,7 +17,7 @@ This guide explains how to check **MyLiberty Portal** for hidden bugs, broken ru
 
 | Gate | What It Verifies (Plain English) |
 | :--- | :--- |
-| **Gate 1 — Documentation Sync** | Confirms all 11 baseline docs (`AGENTS.md`, `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, `docs/AUDIT_GUIDE.md`, `docs/PILOT_LAUNCH_CHECKLIST.md`, `docs/E2E_TESTING_RUNDOWN.md`, `docs/GOOGLE_FORM_BRIDGE.md`, `docs/maker-checker-schema.json`, and `docs/CHANGELOG.md`) are present and non-empty. |
+| **Gate 1 — Baseline Docs & Live Test-Count Sync** | Confirms all 11 baseline docs (`AGENTS.md`, `README.md`, `docs/BLUEPRINT.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, `docs/AUDIT_GUIDE.md`, `docs/PILOT_LAUNCH_CHECKLIST.md`, `docs/E2E_TESTING_RUNDOWN.md`, `docs/GOOGLE_FORM_BRIDGE.md`, `docs/maker-checker-schema.json`, and `docs/CHANGELOG.md`) are present, AND automatically verifies that `README.md` and `docs/AUDIT_GUIDE.md` match the real live test counts in `PortalGovernanceAuditTest.kt` and `rules-tests/firestore.rules.test.mjs`. |
 | **Gate 2 — Equal Branches & \$0 Spark Guard** | Scans Kotlin code to confirm zero `"main branch"` / `"satellite branch"` wording and confirms no paid Blaze-only Firebase libraries (`firebase-storage`, `firebase-functions`) were accidentally added. |
 | **Gate 3 — Architectural Drift Check** | Ensures old unused starter template files aren't creeping back into the project. |
 | **Gate 4 — Firestore Security Rules Check** | Runs Firebase's official dry-run validator on `firestore.rules` to prove there are **0 compilation errors and 0 `[W]` warnings**. |
