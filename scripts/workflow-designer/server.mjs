@@ -84,6 +84,18 @@ const server = http.createServer((req, res) => {
             }
           }
         }
+        if (parsed.companyPolicies !== undefined) {
+          if (!Array.isArray(parsed.companyPolicies)) {
+            sendJson(res, 400, { ok: false, error: "'companyPolicies' must be an array when provided." });
+            return;
+          }
+          for (const pol of parsed.companyPolicies) {
+            if (!pol || typeof pol.id !== "string" || !pol.id.trim() || typeof pol.title !== "string" || !pol.title.trim()) {
+              sendJson(res, 400, { ok: false, error: "Every company policy must have a non-empty 'id' and 'title'." });
+              return;
+            }
+          }
+        }
         parsed.updatedAt = new Date().toISOString();
         fs.mkdirSync(path.dirname(SCHEMA_PATH), { recursive: true });
         if (fs.existsSync(SCHEMA_PATH)) {

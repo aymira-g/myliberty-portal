@@ -313,6 +313,40 @@
       display: none;
     }
     .matrix-view.active { display: block; }
+    .policies-view {
+      flex: 1; overflow: auto; padding: 20px 24px 48px; display: none;
+      background: #F8FAFC;
+    }
+    .policies-view.active { display: block; }
+    .policies-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
+    }
+    .policies-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 16px;
+    }
+    .policy-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .policy-card.disabled { opacity: 0.6; }
+    .policy-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .policy-cat {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px;
+      padding: 3px 9px; border-radius: 999px; background: #EFF6FF; color: #1D4ED8;
+    }
+    .policy-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .policy-field label {
+      display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 3px;
+    }
+    .policy-field input, .policy-field select, .policy-field textarea {
+      width: 100%; border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; font-size: 12.5px; font-family: inherit;
+    }
+    .policy-field textarea { min-height: 54px; resize: vertical; }
     table.matrix {
       width: 100%; border-collapse: collapse; background: var(--surface);
       border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(15,23,42,0.06);
@@ -425,6 +459,7 @@
     <div class="toolbar">
       <button class="btn active" id="btnViewCanvas">Visual Canvas</button>
       <button class="btn" id="btnViewMatrix">Matrix Table</button>
+      <button class="btn" id="btnViewPolicies">Company Policies</button>
       <button class="btn" id="btnAddRule">+ Add Rule</button>
       <button class="btn" id="btnAddNote">+ Sticky Note</button>
       <button class="btn" id="btnConnect">Connect Arrows</button>
@@ -492,6 +527,20 @@
         </thead>
         <tbody id="matrixBody"></tbody>
       </table>
+    </div>
+
+    <!-- Company Policies & Punctuality View -->
+    <div class="policies-view" id="policiesView">
+      <div class="policies-header">
+        <div>
+          <h2 style="margin:0;font-size:18px;color:#0F172A;">Company Policies, Punctuality &amp; Penalties</h2>
+          <p style="margin:4px 0 0;font-size:12.5px;color:#64748B;">
+            Set your exact operational rules (e.g. 0-min strict staff punctuality, 10-min Instructor prep arrival, Rupiah penalties &amp; strike limits). Click <strong>Save to Project</strong> when ready.
+          </p>
+        </div>
+        <button class="btn" id="btnAddPolicy" style="background:#1A3A8F;color:#fff;border:none;padding:8px 14px;border-radius:10px;font-weight:700;cursor:pointer;">+ Add Company Policy</button>
+      </div>
+      <div class="policies-grid" id="policiesGrid"></div>
     </div>
 
     <!-- Right Inspector -->
@@ -1120,6 +1169,111 @@
       renderStats();
       renderCanvas();
       renderMatrix();
+      renderPolicies();
+    }
+
+    function renderPolicies() {
+      const grid = document.getElementById("policiesGrid");
+      if (!grid) return;
+      schema.companyPolicies = schema.companyPolicies || [];
+      if (!schema.companyPolicies.length) {
+        grid.innerHTML = `<div style="color:#64748B;font-size:13px;">No company policies yet. Click "+ Add Company Policy" above to create one.</div>`;
+        return;
+      }
+      grid.innerHTML = "";
+      schema.companyPolicies.forEach((pol) => {
+        const card = document.createElement("div");
+        card.className = "policy-card" + (pol.enabled === false ? " disabled" : "");
+        card.innerHTML = `
+          <div class="policy-card-top">
+            <span class="policy-cat">${escapeHtml(pol.category || "general")}</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px;cursor:pointer;">
+                <input type="checkbox" data-p="enabled" ${pol.enabled !== false ? "checked" : ""} /> Active
+              </label>
+              <button type="button" data-act="del" style="background:none;border:none;color:#DC2626;font-size:12px;font-weight:700;cursor:pointer;">Delete</button>
+            </div>
+          </div>
+          <div class="policy-field">
+            <label>Policy Title</label>
+            <input type="text" data-p="title" value="${escapeHtml(pol.title || "")}" />
+          </div>
+          <div class="policy-grid-2">
+            <div class="policy-field">
+              <label>Category</label>
+              <select data-p="category">
+                <option value="punctuality" ${pol.category === "punctuality" ? "selected" : ""}>Punctuality</option>
+                <option value="attendance" ${pol.category === "attendance" ? "selected" : ""}>Attendance</option>
+                <option value="leave" ${pol.category === "leave" ? "selected" : ""}>Leave &amp; Shift</option>
+                <option value="finance" ${pol.category === "finance" ? "selected" : ""}>Finance</option>
+                <option value="conduct" ${pol.category === "conduct" ? "selected" : ""}>Conduct / SOP</option>
+              </select>
+            </div>
+            <div class="policy-field">
+              <label>Applies To</label>
+              <input type="text" data-p="appliesTo" value="${escapeHtml(pol.appliesTo || "")}" />
+            </div>
+          </div>
+          <div class="policy-grid-2">
+            <div class="policy-field">
+              <label>Threshold (Minutes)</label>
+              <input type="number" min="0" data-p="thresholdMinutes" value="${Number(pol.thresholdMinutes || 0)}" />
+            </div>
+            <div class="policy-field">
+              <label>Threshold Meaning</label>
+              <input type="text" data-p="thresholdUnit" value="${escapeHtml(pol.thresholdUnit || "")}" />
+            </div>
+          </div>
+          <div class="policy-grid-2">
+            <div class="policy-field">
+              <label>Penalty Amount (Rp IDR)</label>
+              <input type="number" min="0" step="5000" data-p="penaltyAmountIdr" value="${Number(pol.penaltyAmountIdr || 0)}" />
+            </div>
+            <div class="policy-field">
+              <label>Warning Strike Limit</label>
+              <input type="number" min="0" data-p="strikeLimit" value="${Number(pol.strikeLimit || 0)}" />
+            </div>
+          </div>
+          <div class="policy-field">
+            <label>Penalty Type</label>
+            <input type="text" data-p="penaltyType" value="${escapeHtml(pol.penaltyType || "")}" placeholder="e.g., IDR Deduction + Warning Strike" />
+          </div>
+          <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" data-p="waiverAllowed" ${pol.waiverAllowed !== false ? "checked" : ""} />
+            Allow Maker-Checker Penalty Waiver / Dispute
+          </label>
+          <div class="policy-field">
+            <label>Plain-English Rule Summary (Shown to Staff)</label>
+            <textarea data-p="ruleSummary">${escapeHtml(pol.ruleSummary || "")}</textarea>
+          </div>
+          <div class="policy-field">
+            <label>Owner Notes / Special Exceptions</label>
+            <textarea data-p="ownerNotes">${escapeHtml(pol.ownerNotes || "")}</textarea>
+          </div>
+        `;
+
+        card.querySelectorAll("[data-p]").forEach((el) => {
+          const prop = el.dataset.p;
+          const evName = (el.type === "checkbox" || el.tagName === "SELECT") ? "change" : "input";
+          el.addEventListener(evName, () => {
+            if (el.type === "checkbox") pol[prop] = el.checked;
+            else if (el.type === "number") pol[prop] = Number(el.value || 0);
+            else pol[prop] = el.value;
+            if (prop === "enabled") card.classList.toggle("disabled", !pol.enabled);
+            if (prop === "category") card.querySelector(".policy-cat").textContent = pol.category;
+            markDirty();
+          });
+        });
+
+        card.querySelector('[data-act="del"]').addEventListener("click", () => {
+          if (!confirm(`Delete company policy "${pol.title}"?`)) return;
+          schema.companyPolicies = schema.companyPolicies.filter(p => p.id !== pol.id);
+          markDirty();
+          renderPolicies();
+        });
+
+        grid.appendChild(card);
+      });
     }
 
     // Pan & Zoom
@@ -1153,19 +1307,43 @@
     document.getElementById("btnZoomReset").onclick = () => { panX = 24; panY = 20; zoom = 0.92; applyTransform(); };
 
     // Topbar actions
-    document.getElementById("btnViewCanvas").onclick = () => {
-      viewMode = "canvas";
-      document.getElementById("btnViewCanvas").classList.add("active");
-      document.getElementById("btnViewMatrix").classList.remove("active");
-      viewport.style.display = "block";
-      document.getElementById("matrixView").classList.remove("active");
-    };
-    document.getElementById("btnViewMatrix").onclick = () => {
-      viewMode = "matrix";
-      document.getElementById("btnViewMatrix").classList.add("active");
-      document.getElementById("btnViewCanvas").classList.remove("active");
-      viewport.style.display = "none";
-      document.getElementById("matrixView").classList.add("active");
+    function setActiveView(mode) {
+      viewMode = mode;
+      document.getElementById("btnViewCanvas").classList.toggle("active", mode === "canvas");
+      document.getElementById("btnViewMatrix").classList.toggle("active", mode === "matrix");
+      document.getElementById("btnViewPolicies").classList.toggle("active", mode === "policies");
+      viewport.style.display = mode === "canvas" ? "block" : "none";
+      document.getElementById("matrixView").classList.toggle("active", mode === "matrix");
+      document.getElementById("policiesView").classList.toggle("active", mode === "policies");
+      if (mode === "policies") {
+        inspector.classList.add("hidden");
+        renderPolicies();
+      }
+    }
+    document.getElementById("btnViewCanvas").onclick = () => setActiveView("canvas");
+    document.getElementById("btnViewMatrix").onclick = () => setActiveView("matrix");
+    document.getElementById("btnViewPolicies").onclick = () => setActiveView("policies");
+
+    document.getElementById("btnAddPolicy").onclick = () => {
+      schema.companyPolicies = schema.companyPolicies || [];
+      schema.companyPolicies.push({
+        id: "POLICY_" + Date.now(),
+        title: "New Company Policy",
+        category: "punctuality",
+        enabled: true,
+        appliesTo: "All Employees",
+        thresholdMinutes: 0,
+        thresholdUnit: "min",
+        penaltyType: "IDR Deduction / Warning Strike",
+        penaltyAmountIdr: 0,
+        strikeLimit: 3,
+        waiverAllowed: true,
+        ruleSummary: "Describe the exact company rule in plain English.",
+        ownerNotes: ""
+      });
+      markDirty();
+      renderPolicies();
+      showToast("Added new company policy — customize & click Save!");
     };
 
     document.getElementById("btnAddRule").onclick = () => {
@@ -1259,6 +1437,16 @@
         });
         lines.push("");
       });
+      if (Array.isArray(schema.companyPolicies) && schema.companyPolicies.length) {
+        lines.push("## Company Policies, Punctuality & Penalties");
+        schema.companyPolicies.filter(p => p.enabled !== false).forEach(pol => {
+          const amt = pol.penaltyAmountIdr > 0 ? `Rp ${Number(pol.penaltyAmountIdr).toLocaleString("id-ID")}` : "No IDR deduction";
+          lines.push(`- **${pol.title}** (${pol.appliesTo})`);
+          lines.push(`  - Threshold: ${pol.thresholdMinutes} ${pol.thresholdUnit} | Penalty: ${pol.penaltyType} (${amt}, Strike limit: ${pol.strikeLimit}) | Waiver: ${pol.waiverAllowed ? "Maker-Checker Allowed" : "Strict"}`);
+          if (pol.ruleSummary) lines.push(`  - Rule: ${pol.ruleSummary}`);
+        });
+        lines.push("");
+      }
       try {
         await navigator.clipboard.writeText(lines.join("\n"));
         showToast("Copied plain-English summary to clipboard!");
