@@ -2528,4 +2528,64 @@ class PortalGovernanceAuditTest {
         repo.rollbackCreatedStaffTask(foTask.id, null)
         assertFalse(repo.staffTasks.any { it.id == foTask.id })
     }
+
+    @Test
+    fun staffLeaveAuditUpgrades_enforceStrictDatesSingleDayHalfDayAndRollback() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val fo = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+
+        // 1. Reject impossible calendar dates (2026-02-31)
+        assertTrue(
+            "Impossible leave date 2026-02-31 must be rejected",
+            repo.submitStaffLeaveRequest(
+                actor = fo,
+                branch = Branch.KOTA_GORONTALO,
+                leaveType = StaffLeaveType.SAKIT,
+                startDateWita = "2026-02-31",
+                endDateWita = "2026-02-31",
+                dayPortion = StaffLeaveDayPortion.FULL_DAY,
+                reason = "Doctor visit"
+            ) == null
+        )
+
+        // 2. Half-day leave must be locked to a single calendar day (endDate == startDate)
+        assertTrue(
+            "Multi-day half-day leave must be rejected",
+            repo.submitStaffLeaveRequest(
+                actor = fo,
+                branch = Branch.KOTA_GORONTALO,
+                leaveType = StaffLeaveType.IZIN,
+                startDateWita = "2026-12-15",
+                endDateWita = "2026-12-16",
+                dayPortion = StaffLeaveDayPortion.HALF_DAY_PM,
+                reason = "Afternoon errand"
+            ) == null
+        )
+        val halfDayOk = repo.submitStaffLeaveRequest(
+            actor = fo,
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.IZIN,
+            startDateWita = "2026-12-15",
+            endDateWita = "2026-12-15",
+            dayPortion = StaffLeaveDayPortion.HALF_DAY_PM,
+            reason = "Afternoon shift covered by Budi"
+        )
+        assertTrue(halfDayOk != null && halfDayOk.status == StaffLeaveStatus.PENDING)
+
+        // 3. Review & cancel rollbacks restore previous state cleanly
+        val reviewed = repo.reviewStaffLeaveRequest(owner, halfDayOk!!.id, approve = true, reviewNote = "Covered by Budi")
+        assertEquals(StaffLeaveStatus.APPROVED, reviewed?.status)
+        repo.rollbackReviewedStaffLeave(halfDayOk, repo.auditLogs.firstOrNull()?.id)
+        assertEquals(StaffLeaveStatus.PENDING, repo.staffLeaveRequests.first { it.id == halfDayOk.id }.status)
+
+        val idxBeforeCancel = repo.staffLeaveRequests.indexOfFirst { it.id == halfDayOk.id }
+        val cancelled = repo.cancelStaffLeaveRequest(fo, halfDayOk.id)
+        assertTrue(cancelled != null && repo.staffLeaveRequests.none { it.id == halfDayOk.id })
+        repo.rollbackCancelledStaffLeave(cancelled!!, idxBeforeCancel, repo.auditLogs.firstOrNull()?.id)
+        assertTrue(repo.staffLeaveRequests.any { it.id == halfDayOk.id })
+
+        repo.rollbackCreatedStaffLeave(halfDayOk.id, null)
+        assertFalse(repo.staffLeaveRequests.any { it.id == halfDayOk.id })
+    }
 }

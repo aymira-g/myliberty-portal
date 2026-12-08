@@ -260,17 +260,36 @@ fun PortalViewModel.submitStaffLeaveRequest(
         it.copy(
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = "Submitted ${leaveType.label} request (${created.dateRangeLabel})"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Submitting ${leaveType.label} request to Firebase..."
+            } else {
+                "Submitted ${leaveType.label} request (${created.dateRangeLabel})"
+            }
         )
     }
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.pushStaffLeaveRequest(created)
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
             if (res.isFailure) {
+                repository.rollbackCreatedStaffLeave(created.id, latestAudit?.id)
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud save failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not submit leave request to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Submitted ${leaveType.label} request (${created.dateRangeLabel}), but audit log failed to sync."
+                    } else {
+                        "Submitted ${leaveType.label} request (${created.dateRangeLabel})"
+                    }
+                )
             }
         }
     }
@@ -279,23 +298,36 @@ fun PortalViewModel.submitStaffLeaveRequest(
 fun PortalViewModel.reviewStaffLeaveRequest(requestId: String, approve: Boolean, reviewNote: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val previous = repository.staffLeaveRequests.firstOrNull { it.id == requestId } ?: return
     val updated = repository.reviewStaffLeaveRequest(user, requestId, approve, reviewNote) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
+    val okLabel = if (approve) "Approved leave for ${updated.staffName}" else "Rejected leave for ${updated.staffName}"
     _uiState.update {
         it.copy(
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = if (approve) "Approved leave for ${updated.staffName}" else "Rejected leave for ${updated.staffName}"
+            bannerMessage = if (state.isLiveFirebaseSession) "Saving leave review to Firebase..." else okLabel
         )
     }
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.reviewStaffLeaveRequest(updated)
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
             if (res.isFailure) {
+                repository.rollbackReviewedStaffLeave(previous, latestAudit?.id)
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud review failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save leave review in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) "$okLabel, but audit log failed to sync." else okLabel
+                )
             }
         }
     }
@@ -304,23 +336,37 @@ fun PortalViewModel.reviewStaffLeaveRequest(requestId: String, approve: Boolean,
 fun PortalViewModel.cancelStaffLeaveRequest(requestId: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val originalIndex = repository.staffLeaveRequests.indexOfFirst { it.id == requestId }
+    if (originalIndex < 0) return
     val removed = repository.cancelStaffLeaveRequest(user, requestId) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
+    val okLabel = "Cancelled leave request (${removed.dateRangeLabel})"
     _uiState.update {
         it.copy(
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = "Cancelled leave request (${removed.dateRangeLabel})"
+            bannerMessage = if (state.isLiveFirebaseSession) "Cancelling leave request in Firebase..." else okLabel
         )
     }
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.deleteStaffLeaveRequest(removed.id)
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, removed.branch.id) } }
             if (res.isFailure) {
+                repository.rollbackCancelledStaffLeave(removed, originalIndex, latestAudit?.id)
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud cancel failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not cancel leave request in Firebase — restored: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) "$okLabel, but audit log failed to sync." else okLabel
+                )
             }
         }
     }

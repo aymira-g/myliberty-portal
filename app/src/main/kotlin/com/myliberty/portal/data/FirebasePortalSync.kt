@@ -439,27 +439,49 @@ class FirebasePortalSync(
         }.getOrDefault(emptyList())
 
         // 12. Staff Leave / Day-Off Requests (staff-only; students & parents excluded)
+        // Always merges a dedicated PENDING queue for reviewers so older unreviewed requests
+        // can never disappear behind the 120-record Spark history cap.
         val staffLeaveRequests = runCatching {
             if (!user.isEmployee) return@runCatching emptyList()
-            val snap = when {
+            val historyDocs = when {
                 user.canViewAllBranches ->
                     db.collection("staffLeaveRequests")
                         .orderBy("createdAt", Query.Direction.DESCENDING)
-                        .limit(120).get().await()
+                        .limit(120).get().await().documents
                 user.canReviewStaffLeave ->
                     db.collection("staffLeaveRequests")
                         .whereIn("branchId", branchIds.take(10))
-                        .limit(120).get().await()
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(120).get().await().documents
                 selfUids.size > 1 ->
                     db.collection("staffLeaveRequests")
                         .whereIn("staffUid", selfUids)
-                        .limit(60).get().await()
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(60).get().await().documents
                 else ->
                     db.collection("staffLeaveRequests")
                         .whereEqualTo("staffUid", uid)
-                        .limit(60).get().await()
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(60).get().await().documents
             }
-            snap.documents
+            val pendingDocs = runCatching {
+                when {
+                    user.canViewAllBranches ->
+                        db.collection("staffLeaveRequests")
+                            .whereEqualTo("status", StaffLeaveStatus.PENDING.id)
+                            .get().await().documents
+                    user.canReviewStaffLeave ->
+                        db.collection("staffLeaveRequests")
+                            .whereIn("branchId", branchIds.take(10))
+                            .whereEqualTo("status", StaffLeaveStatus.PENDING.id)
+                            .get().await().documents
+                    else -> emptyList()
+                }
+            }.getOrDefault(emptyList())
+
+            (pendingDocs + historyDocs)
+                .associateBy { it.id }
+                .values
                 .sortedByDescending { it.getLong("createdAtMillis") ?: it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
                 .mapNotNull { parseStaffLeaveRequest(it) }
         }.getOrDefault(emptyList())

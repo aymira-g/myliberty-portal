@@ -232,12 +232,12 @@ rules_version = '2';
 // Fields (exact 17-key schema):
 //   - id: string (required, == requestId, immutable)
 //   - staffUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
-//   - staffName: string (required, 1..100 chars, immutable)
+//   - staffName: string (required, 1..100 chars, == caller's /users/{uid}.displayName on create, immutable)
 //   - roleLabel: string (required, 1..100 chars, immutable)
 //   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
 //   - leaveType: string (required, SAKIT | IZIN | CUTI | DINAS_LUAR, immutable)
 //   - startDateWita: string (required, YYYY-MM-DD, immutable)
-//   - endDateWita: string (required, YYYY-MM-DD, >= startDateWita, immutable)
+//   - endDateWita: string (required, YYYY-MM-DD, >= startDateWita; == startDateWita when dayPortion != FULL_DAY, immutable)
 //   - dayPortion: string (required, FULL_DAY | HALF_DAY_AM | HALF_DAY_PM, immutable)
 //   - reason: string (required, 1..400 chars, immutable)
 //   - status: string (required, PENDING on create; APPROVED | REJECTED on update)
@@ -1445,6 +1445,7 @@ service cloud.firestore {
              data.endDateWita >= data.startDateWita &&
              data.dayPortion is string &&
              data.dayPortion in ['FULL_DAY', 'HALF_DAY_AM', 'HALF_DAY_PM'] &&
+             (data.dayPortion == 'FULL_DAY' || data.endDateWita == data.startDateWita) &&
              data.reason is string &&
              data.reason.size() >= 1 &&
              data.reason.size() <= 400 &&
@@ -1494,7 +1495,7 @@ service cloud.firestore {
               (isReviewer && data.branchId in branches));
     }
 
-    function canCreateStaffLeaveRequest(branchId) {
+    function canCreateStaffLeaveRequest(branchId, staffName) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
       let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
@@ -1507,6 +1508,9 @@ service cloud.firestore {
         'instructor', 'division_marketing', 'social_media_marketing'
       ]);
       return userExists &&
+             'displayName' in u &&
+             u.displayName is string &&
+             staffName == u.displayName &&
              (isExec || (isEmployee && branchId in branches));
     }
 
@@ -2294,7 +2298,10 @@ service cloud.firestore {
                        request.resource.data.reviewNote == '' &&
                        request.resource.data.createdAt == request.time &&
                        request.resource.data.updatedAt == request.time &&
-                       canCreateStaffLeaveRequest(request.resource.data.branchId);
+                       canCreateStaffLeaveRequest(
+                         request.resource.data.branchId,
+                         request.resource.data.staffName
+                       );
 
       // STRICT MAKER-CHECKER (NO SELF-APPROVAL): only Executives (any branch) or
       // Branch Leave Reviewers assigned to the request's branch may transition a

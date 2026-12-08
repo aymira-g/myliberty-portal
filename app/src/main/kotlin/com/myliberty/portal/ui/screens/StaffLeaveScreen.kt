@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,19 +52,12 @@ import com.myliberty.portal.model.StaffLeaveDayPortion
 import com.myliberty.portal.model.StaffLeaveRequest
 import com.myliberty.portal.model.StaffLeaveStatus
 import com.myliberty.portal.model.StaffLeaveType
+import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.components.LibertySubScreenTopBar
-import com.myliberty.portal.ui.theme.LibertyNavy
-import com.myliberty.portal.ui.theme.LibertyNavyLight
-import com.myliberty.portal.ui.theme.StatusError
-import com.myliberty.portal.ui.theme.StatusErrorContainer
-import com.myliberty.portal.ui.theme.StatusSuccess
-import com.myliberty.portal.ui.theme.StatusSuccessContainer
-import com.myliberty.portal.ui.theme.StatusWarning
-import com.myliberty.portal.ui.theme.StatusWarningContainer
 
 private enum class LeaveFilter(val label: String) {
     PENDING("Pending"),
@@ -90,46 +84,11 @@ fun StaffLeaveScreen(
 ) {
     val todayYmd = remember { WitaClock.todayYmd() }
     var filter by remember { mutableStateOf(if (user.canReviewStaffLeave) LeaveFilter.PENDING else LeaveFilter.MINE) }
+    var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showRequestDialog by remember { mutableStateOf(false) }
     var reviewTarget by remember { mutableStateOf<Pair<StaffLeaveRequest, Boolean>?>(null) }
-
-    val visibleRequests = remember(requests, user) {
-        requests.filter { it.isVisibleTo(user) }
-    }
-    val pendingCount = remember(visibleRequests) {
-        visibleRequests.count { it.status == StaffLeaveStatus.PENDING }
-    }
-    val approvedCount = remember(visibleRequests) {
-        visibleRequests.count { it.status == StaffLeaveStatus.APPROVED }
-    }
-    val myCount = remember(visibleRequests, user) {
-        visibleRequests.count { user.matchesUid(it.staffUid) }
-    }
-
-    val filtered = remember(visibleRequests, filter, searchQuery, user) {
-        val q = searchQuery.trim().lowercase()
-        visibleRequests
-            .filter { req ->
-                when (filter) {
-                    LeaveFilter.PENDING -> req.status == StaffLeaveStatus.PENDING
-                    LeaveFilter.MINE -> user.matchesUid(req.staffUid)
-                    LeaveFilter.APPROVED -> req.status == StaffLeaveStatus.APPROVED
-                    LeaveFilter.ALL -> true
-                }
-            }
-            .filter { req ->
-                if (q.isBlank()) true
-                else req.staffName.lowercase().contains(q) ||
-                    req.leaveType.label.lowercase().contains(q) ||
-                    req.reason.lowercase().contains(q) ||
-                    req.branch.displayName.lowercase().contains(q)
-            }
-            .sortedWith(
-                compareBy<StaffLeaveRequest> { it.status != StaffLeaveStatus.PENDING }
-                    .thenByDescending { it.createdAtMillis }
-            )
-    }
+    var cancelTarget by remember { mutableStateOf<StaffLeaveRequest?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LibertySubScreenTopBar(
@@ -137,23 +96,91 @@ fun StaffLeaveScreen(
             backLabel = "Back to Overview",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             trailingContent = {
-                Button(
-                    onClick = { showRequestDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(4.dp))
-                    Text("Request Leave", style = MaterialTheme.typography.labelLarge)
+                if (user.isEmployee) {
+                    Button(
+                        onClick = { showRequestDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Request Leave", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         )
+
+        if (!user.isEmployee) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                LibertyEmptyStateCard(
+                    icon = Icons.Rounded.Lock,
+                    title = "Staff Access Only",
+                    subtitle = "Staff Leave requests are available to active MyLiberty employees only."
+                )
+            }
+            return
+        }
+
+        val visibleRequests = remember(requests, user, selectedBranchFilter) {
+            val base = requests.filter { it.isVisibleTo(user) }
+            if (user.canViewAllBranches && selectedBranchFilter != null) {
+                base.filter { it.branch == selectedBranchFilter }
+            } else {
+                base
+            }
+        }
+        val pendingCount = remember(visibleRequests) {
+            visibleRequests.count { it.status == StaffLeaveStatus.PENDING }
+        }
+        val approvedCount = remember(visibleRequests) {
+            visibleRequests.count { it.status == StaffLeaveStatus.APPROVED }
+        }
+        val myCount = remember(visibleRequests, user) {
+            visibleRequests.count { user.matchesUid(it.staffUid) }
+        }
+
+        val filtered = remember(visibleRequests, filter, searchQuery, user) {
+            val q = searchQuery.trim().lowercase()
+            visibleRequests
+                .filter { req ->
+                    when (filter) {
+                        LeaveFilter.PENDING -> req.status == StaffLeaveStatus.PENDING
+                        LeaveFilter.MINE -> user.matchesUid(req.staffUid)
+                        LeaveFilter.APPROVED -> req.status == StaffLeaveStatus.APPROVED
+                        LeaveFilter.ALL -> true
+                    }
+                }
+                .filter { req ->
+                    if (q.isBlank()) true
+                    else req.staffName.lowercase().contains(q) ||
+                        req.leaveType.label.lowercase().contains(q) ||
+                        req.reason.lowercase().contains(q) ||
+                        req.branch.displayName.lowercase().contains(q)
+                }
+                .sortedWith(
+                    compareBy<StaffLeaveRequest> { it.status != StaffLeaveStatus.PENDING }
+                        .thenByDescending { it.createdAtMillis }
+                )
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (user.canViewAllBranches) {
+                item {
+                    val branchOptions: List<Branch?> = listOf(null) + Branch.entries
+                    LibertyDropdown(
+                        label = "Branch Scope",
+                        selectedText = selectedBranchFilter?.displayName ?: "All 6 Branches",
+                        options = branchOptions,
+                        optionLabel = { it?.displayName ?: "All 6 Branches" },
+                        onSelect = { selectedBranchFilter = it }
+                    )
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -162,20 +189,23 @@ fun StaffLeaveScreen(
                     LibertyMetricCard(
                         label = "Pending",
                         value = pendingCount.toString(),
-                        caption = if (pendingCount > 0) "Needs review" else "All caught up",
+                        caption = if (pendingCount > 0) "Tap to review" else "All caught up",
                         isAlert = pendingCount > 0 && user.canReviewStaffLeave,
+                        onClick = { filter = LeaveFilter.PENDING },
                         modifier = Modifier.weight(1f)
                     )
                     LibertyMetricCard(
                         label = "Approved",
                         value = approvedCount.toString(),
-                        caption = "Recorded",
+                        caption = "Tap to view",
+                        onClick = { filter = LeaveFilter.APPROVED },
                         modifier = Modifier.weight(1f)
                     )
                     LibertyMetricCard(
                         label = "My Leave",
                         value = myCount.toString(),
-                        caption = "Submitted",
+                        caption = "Tap to view",
+                        onClick = { filter = LeaveFilter.MINE },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -221,9 +251,23 @@ fun StaffLeaveScreen(
                         user = user,
                         onApprove = { reviewTarget = req to true },
                         onReject = { reviewTarget = req to false },
-                        onCancel = { onCancelLeave(req.id) }
+                        onCancel = { cancelTarget = req }
                     )
                 }
+            }
+
+            item {
+                val historyCap = if (user.canReviewStaffLeave || user.canViewAllBranches) 120 else 60
+                Text(
+                    text = if (user.canReviewStaffLeave || user.canViewAllBranches) {
+                        "Spark \$0 sync always loads ALL pending requests plus up to the latest $historyCap historical leave records."
+                    } else {
+                        "Spark \$0 sync loads up to your latest $historyCap leave requests (newest first)."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                )
             }
         }
     }
@@ -256,11 +300,19 @@ fun StaffLeaveScreen(
                         "${req.staffName} · ${req.leaveType.label}\n${req.dateRangeLabel} (${req.dayPortion.label})",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (approve) {
+                        Text(
+                            text = "Tip: Note shift coverage below (e.g. who covers the next shift), or assign a Substitute Instructor in Class Batches.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     OutlinedTextField(
                         value = note,
-                        onValueChange = { note = it },
+                        onValueChange = { note = it.take(300) },
                         label = { Text("Note for staff (Optional)") },
-                        placeholder = { Text(if (approve) "e.g., Approved — take care!" else "e.g., Please coordinate class cover first") },
+                        placeholder = { Text(if (approve) "e.g., Approved — shift covered by Budi" else "e.g., Please coordinate class cover first") },
+                        supportingText = { Text("${note.length}/300") },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -268,18 +320,56 @@ fun StaffLeaveScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onReviewLeave(req.id, approve, note)
+                        onReviewLeave(req.id, approve, note.trim())
                         reviewTarget = null
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (approve) StatusSuccess else StatusError
-                    )
+                    colors = if (approve) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    }
                 ) {
                     Text(if (approve) "Approve" else "Reject")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reviewTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    cancelTarget?.let { req ->
+        AlertDialog(
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("Cancel Leave Request?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Withdraw your ${req.leaveType.label} request for ${req.dateRangeLabel} (${req.dayPortion.label})? This will be recorded in the Audit Log.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCancelLeave(req.id)
+                        cancelTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Withdraw Request")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelTarget = null }) { Text("Keep Request") }
             }
         )
     }
@@ -294,9 +384,14 @@ private fun StaffLeaveCard(
     onCancel: () -> Unit
 ) {
     val (statusBg, statusFg) = when (req.status) {
-        StaffLeaveStatus.PENDING -> StatusWarningContainer to StatusWarning
-        StaffLeaveStatus.APPROVED -> StatusSuccessContainer to StatusSuccess
-        StaffLeaveStatus.REJECTED -> StatusErrorContainer to StatusError
+        StaffLeaveStatus.PENDING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        StaffLeaveStatus.APPROVED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        StaffLeaveStatus.REJECTED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    val reviewTextColor = when (req.status) {
+        StaffLeaveStatus.APPROVED -> MaterialTheme.colorScheme.primary
+        StaffLeaveStatus.REJECTED -> MaterialTheme.colorScheme.error
+        StaffLeaveStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Card(
@@ -315,7 +410,11 @@ private fun StaffLeaveCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LibertyStatusBadge(text = req.status.label, containerColor = statusBg, contentColor = statusFg)
-                LibertyStatusBadge(text = req.leaveType.label, containerColor = LibertyNavyLight, contentColor = LibertyNavy)
+                LibertyStatusBadge(
+                    text = req.leaveType.label,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
                 LibertyStatusBadge(
                     text = req.dayPortion.label,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -349,7 +448,7 @@ private fun StaffLeaveCard(
                         if (req.reviewNote.isNotBlank()) append(" — \"${req.reviewNote}\"")
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = statusFg,
+                    color = reviewTextColor,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -361,7 +460,6 @@ private fun StaffLeaveCard(
                 ) {
                     Button(
                         onClick = onApprove,
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -374,9 +472,9 @@ private fun StaffLeaveCard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, tint = StatusError, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text("Reject", color = StatusError)
+                        Text("Reject", color = MaterialTheme.colorScheme.error)
                     }
                 }
             } else if (req.status == StaffLeaveStatus.PENDING && user.matchesUid(req.staffUid)) {
@@ -388,10 +486,10 @@ private fun StaffLeaveCard(
                     Text(
                         text = "Maker-Checker: awaiting another leader",
                         style = MaterialTheme.typography.labelSmall,
-                        color = StatusWarning
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                     TextButton(onClick = onCancel) {
-                        Text("Cancel", color = StatusError)
+                        Text("Cancel", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -425,8 +523,11 @@ private fun RequestStaffLeaveDialog(
     var selectedBranch by remember { mutableStateOf(user.primaryBranch) }
     var branchMenuOpen by remember { mutableStateOf(false) }
 
-    val dateRegex = remember { Regex("^\\d{4}-\\d{2}-\\d{2}$") }
-    val datesValid = startDate.matches(dateRegex) && endDate.matches(dateRegex) && endDate >= startDate
+    val isHalfDay = dayPortion != StaffLeaveDayPortion.FULL_DAY
+    val effectiveEndDate = if (isHalfDay) startDate else endDate
+    val datesValid = WitaClock.isValidYmd(startDate) &&
+        WitaClock.isValidYmd(effectiveEndDate) &&
+        effectiveEndDate >= startDate
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -458,7 +559,12 @@ private fun RequestStaffLeaveDialog(
                     StaffLeaveDayPortion.entries.forEach { p ->
                         FilterChip(
                             selected = dayPortion == p,
-                            onClick = { dayPortion = p },
+                            onClick = {
+                                dayPortion = p
+                                if (p != StaffLeaveDayPortion.FULL_DAY) {
+                                    endDate = startDate
+                                }
+                            },
                             label = { Text(p.label) }
                         )
                     }
@@ -485,32 +591,45 @@ private fun RequestStaffLeaveDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = startDate,
-                        onValueChange = { startDate = it },
-                        label = { Text("Start Date") },
+                        onValueChange = {
+                            startDate = it.take(10)
+                            if (isHalfDay) endDate = startDate
+                        },
+                        label = { Text(if (isHalfDay) "Leave Date" else "Start Date") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = endDate,
-                        onValueChange = { endDate = it },
-                        label = { Text("End Date") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                    if (!isHalfDay) {
+                        OutlinedTextField(
+                            value = endDate,
+                            onValueChange = { endDate = it.take(10) },
+                            label = { Text("End Date") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (isHalfDay) {
+                    Text(
+                        text = "Half-day leave applies to 1 single shift date (submit separate requests if covering multiple shifts).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (!datesValid) {
                     Text(
-                        text = "Use YYYY-MM-DD format and ensure End Date is not before Start Date.",
+                        text = "Enter real calendar date(s) in YYYY-MM-DD format (e.g. $todayYmd), with End Date not before Start Date.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = StatusError
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
 
                 OutlinedTextField(
                     value = reason,
-                    onValueChange = { reason = it },
-                    label = { Text("Reason *") },
-                    placeholder = { Text("Explain your absence or leave dates briefly...") },
+                    onValueChange = { reason = it.take(400) },
+                    label = { Text("Reason & Shift Coverage *") },
+                    placeholder = { Text("Explain your absence and mention who can cover your shift if arranged...") },
+                    supportingText = { Text("${reason.length}/400") },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
@@ -521,7 +640,14 @@ private fun RequestStaffLeaveDialog(
             Button(
                 enabled = datesValid && reason.trim().isNotBlank(),
                 onClick = {
-                    onSubmit(selectedBranch, leaveType, startDate.trim(), endDate.trim(), dayPortion, reason.trim())
+                    onSubmit(
+                        selectedBranch,
+                        leaveType,
+                        startDate.trim(),
+                        effectiveEndDate.trim(),
+                        dayPortion,
+                        reason.trim()
+                    )
                 }
             ) {
                 Text("Submit Request")

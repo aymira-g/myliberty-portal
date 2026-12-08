@@ -1782,9 +1782,9 @@ class PortalRepository {
         val cleanStart = startDateWita.trim()
         val cleanEnd = endDateWita.trim()
         val cleanReason = reason.trim()
-        val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
-        if (!cleanStart.matches(dateRegex) || !cleanEnd.matches(dateRegex)) return null
+        if (!WitaClock.isValidYmd(cleanStart) || !WitaClock.isValidYmd(cleanEnd)) return null
         if (cleanEnd < cleanStart) return null
+        if (dayPortion != StaffLeaveDayPortion.FULL_DAY && cleanEnd != cleanStart) return null
         if (cleanReason.isBlank()) return null
         if (!actor.canViewAllBranches && branch !in actor.allBranches) return null
 
@@ -1792,8 +1792,8 @@ class PortalRepository {
         val created = StaffLeaveRequest(
             id = uniqueId("lv"),
             staffUid = actor.uid,
-            staffName = actor.displayName,
-            roleLabel = actor.rolesSummary,
+            staffName = actor.displayName.take(100),
+            roleLabel = actor.rolesSummary.take(100),
             branch = branch,
             leaveType = leaveType,
             startDateWita = cleanStart,
@@ -1830,7 +1830,7 @@ class PortalRepository {
         val updated = existing.copy(
             status = nextStatus,
             reviewedByUid = actor.uid,
-            reviewedByName = actor.displayName,
+            reviewedByName = actor.displayName.take(100),
             reviewNote = reviewNote.trim().take(300)
         )
         staffLeaveRequests[idx] = updated
@@ -1858,6 +1858,24 @@ class PortalRepository {
             reason = "Cancelled by ${actor.displayName}"
         )
         return existing
+    }
+
+    fun rollbackCreatedStaffLeave(requestId: String, auditId: String?) {
+        staffLeaveRequests.removeAll { it.id == requestId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackReviewedStaffLeave(previous: StaffLeaveRequest, auditId: String?) {
+        val idx = staffLeaveRequests.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) staffLeaveRequests[idx] = previous
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackCancelledStaffLeave(removed: StaffLeaveRequest, originalIndex: Int, auditId: String?) {
+        if (staffLeaveRequests.none { it.id == removed.id }) {
+            staffLeaveRequests.add(originalIndex.coerceIn(0, staffLeaveRequests.size), removed)
+        }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
     }
 
     /**
