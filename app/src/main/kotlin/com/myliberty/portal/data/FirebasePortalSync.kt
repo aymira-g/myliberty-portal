@@ -781,9 +781,25 @@ class FirebasePortalSync(
             "enrolledStudentIds" to entry.enrolledStudentIds,
             "maxCapacity" to entry.maxCapacity,
             "minQuorum" to entry.minQuorum,
-            "status" to entry.status.name
+            "status" to entry.status.name,
+            "substituteInstructorUid" to entry.substituteInstructorUid,
+            "substituteInstructorName" to entry.substituteInstructorName
         )
         db.collection("timetables").document(entry.id).set(payload).await()
+    }
+
+    /** Narrow substitute-only update so Instructor Leader can assign/clear substitutes without full batch write permissions. */
+    suspend fun updateTimetableSubstitute(
+        classId: String,
+        substituteUid: String?,
+        substituteName: String?
+    ): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        val updates = hashMapOf<String, Any?>(
+            "substituteInstructorUid" to substituteUid,
+            "substituteInstructorName" to substituteName
+        )
+        db.collection("timetables").document(classId).update(updates).await()
     }
 
     suspend fun deleteTimetableEntry(entryId: String): Result<Unit> = runCatching {
@@ -977,7 +993,9 @@ class FirebasePortalSync(
             enrolledStudentIds = (doc.get("enrolledStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
             maxCapacity = (doc.getLong("maxCapacity") ?: 15L).toInt().coerceIn(1, 100),
             minQuorum = (doc.getLong("minQuorum") ?: 4L).toInt().coerceIn(1, 50),
-            status = ClassBatchStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ClassBatchStatus.OPEN
+            status = ClassBatchStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ClassBatchStatus.OPEN,
+            substituteInstructorUid = doc.getString("substituteInstructorUid"),
+            substituteInstructorName = doc.getString("substituteInstructorName")
         )
     }
 

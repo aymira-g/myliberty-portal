@@ -522,7 +522,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
-                                if (user.canManageClasses || user.canViewAllBranches) {
+                                if (user.canManageClasses || user.canAssignSubstituteInstructor || user.canViewAllBranches) {
                                     NavigationDrawerItem(
                                         label = { Text("Class Batches") },
                                         icon = { Icon(Icons.Filled.Class, contentDescription = null) },
@@ -833,7 +833,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onDeleteBatch = viewModel::deleteClassBatch,
                                                 onEnrollStudent = viewModel::enrollStudentInClass,
                                                 onRemoveStudent = viewModel::removeStudentFromClass,
-                                                onTransferStudent = viewModel::transferStudentBetweenClasses
+                                                onTransferStudent = viewModel::transferStudentBetweenClasses,
+                                                onSetSubstitute = viewModel::setSubstituteInstructor
                                             )
                                             "overlay_tasks" -> StaffTasksScreen(
                                                 user = user,

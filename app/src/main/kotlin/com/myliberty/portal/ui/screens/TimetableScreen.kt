@@ -300,10 +300,15 @@ fun TimetableScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                val roomLine = if (selectedBranchFilter == null && branchOptions.size > 1) {
-                                    "${entry.branch.displayName} · ${entry.room} · ${entry.instructorName}"
+                                val instructorLabel = if (entry.hasSubstitute) {
+                                    "Sub: ${entry.substituteInstructorName} (for ${entry.instructorName})"
                                 } else {
-                                    "${entry.room} · ${entry.instructorName}"
+                                    entry.instructorName
+                                }
+                                val roomLine = if (selectedBranchFilter == null && branchOptions.size > 1) {
+                                    "${entry.branch.displayName} · ${entry.room} · $instructorLabel"
+                                } else {
+                                    "${entry.room} · $instructorLabel"
                                 }
                                 Text(
                                     text = roomLine,

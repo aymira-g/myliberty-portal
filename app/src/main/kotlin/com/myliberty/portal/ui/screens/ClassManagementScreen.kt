@@ -120,7 +120,8 @@ fun ClassManagementScreen(
     onDeleteBatch: (entryId: String) -> Unit,
     onEnrollStudent: (classId: String, studentUid: String) -> Unit,
     onRemoveStudent: (classId: String, studentUid: String) -> Unit,
-    onTransferStudent: (fromClassId: String, toClassId: String, studentUid: String) -> Unit
+    onTransferStudent: (fromClassId: String, toClassId: String, studentUid: String) -> Unit,
+    onSetSubstitute: (classId: String, substituteUid: String?, substituteName: String?) -> Unit = { _, _, _ -> }
 ) {
     val user = state.currentUser ?: return
     val canEdit = user.canManageClasses
@@ -129,6 +130,7 @@ fun ClassManagementScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingBatch by remember { mutableStateOf<TimetableEntry?>(null) }
     var enrollingBatch by remember { mutableStateOf<TimetableEntry?>(null) }
+    var substituteBatch by remember { mutableStateOf<TimetableEntry?>(null) }
     var transferTarget by remember { mutableStateOf<Pair<TimetableEntry, PortalUser>?>(null) }
 
     val scopedBatches = remember(state.timetable, user) {
@@ -299,9 +301,12 @@ fun ClassManagementScreen(
                     batch = batch,
                     enrolledStudents = enrolledStudents,
                     canEdit = canEdit && (user.isOwner || batch.branch in user.allBranches),
+                    canAssignSubstitute = user.canAssignSubstituteInstructor &&
+                        (user.isOwner || UserRole.INSTRUCTOR_LEADER in user.allRoles || batch.branch in user.allBranches),
                     onEnrollClick = { enrollingBatch = batch },
                     onEditClick = { editingBatch = batch },
                     onDeleteClick = { onDeleteBatch(batch.id) },
+                    onAssignSubstituteClick = { substituteBatch = batch },
                     onTransferStudent = { stu -> transferTarget = batch to stu },
                     onRemoveStudent = { stu -> onRemoveStudent(batch.id, stu.uid) }
                 )
@@ -331,6 +336,67 @@ fun ClassManagementScreen(
             onSave = { br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status ->
                 onUpdateBatch(target.id, br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status)
                 editingBatch = null
+            }
+        )
+    }
+
+    substituteBatch?.let { batch ->
+        val eligibleSubs = remember(state.demoUsers, batch) {
+            state.demoUsers.filter { u ->
+                u.badgeActive &&
+                    (UserRole.INSTRUCTOR in u.allRoles || UserRole.INSTRUCTOR_LEADER in u.allRoles) &&
+                    (batch.branch in u.allBranches || UserRole.INSTRUCTOR_LEADER in u.allRoles)
+            }.sortedBy { it.displayName }
+        }
+        var chosenSub by remember(eligibleSubs, batch) {
+            mutableStateOf(eligibleSubs.firstOrNull { it.uid == batch.substituteInstructorUid } ?: eligibleSubs.firstOrNull())
+        }
+        AlertDialog(
+            onDismissRequest = { substituteBatch = null },
+            title = { Text("Substitute Instructor") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${batch.className} (${batch.branch.displayName})\nPermanent instructor: ${batch.instructorName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (eligibleSubs.isEmpty()) {
+                        Text(
+                            text = "No active instructors found for ${batch.branch.displayName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusError
+                        )
+                    } else {
+                        LibertyDropdown(
+                            label = "Temporary Substitute Instructor",
+                            selectedText = chosenSub?.displayName ?: "Choose instructor",
+                            options = eligibleSubs,
+                            optionLabel = { "${it.displayName} (${it.rolesSummary})" },
+                            onSelect = { chosenSub = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = chosenSub != null,
+                    onClick = {
+                        chosenSub?.let { onSetSubstitute(batch.id, it.uid, it.displayName) }
+                        substituteBatch = null
+                    }
+                ) { Text("Assign Sub") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (batch.hasSubstitute) {
+                        TextButton(onClick = {
+                            onSetSubstitute(batch.id, null, null)
+                            substituteBatch = null
+                        }) { Text("Clear Sub", color = StatusError) }
+                    }
+                    TextButton(onClick = { substituteBatch = null }) { Text("Cancel") }
+                }
             }
         )
     }
@@ -448,9 +514,11 @@ private fun ClassBatchCard(
     batch: TimetableEntry,
     enrolledStudents: List<PortalUser>,
     canEdit: Boolean,
+    canAssignSubstitute: Boolean,
     onEnrollClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onAssignSubstituteClick: () -> Unit,
     onTransferStudent: (PortalUser) -> Unit,
     onRemoveStudent: (PortalUser) -> Unit
 ) {
@@ -602,6 +670,39 @@ private fun ClassBatchCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete empty batch", modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+
+            if (batch.hasSubstitute || canAssignSubstitute) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (batch.hasSubstitute) {
+                        LibertyStatusBadge(
+                            text = "Sub: ${batch.substituteInstructorName}",
+                            containerColor = StatusWarningContainer,
+                            contentColor = StatusWarning
+                        )
+                    } else {
+                        Text(
+                            text = "Permanent: ${batch.instructorName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (canAssignSubstitute) {
+                        TextButton(
+                            onClick = onAssignSubstituteClick,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (batch.hasSubstitute) "Change / Clear Sub" else "Assign Sub",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
             }

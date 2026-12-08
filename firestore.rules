@@ -58,6 +58,8 @@ rules_version = '2';
 //   - maxCapacity: int (optional/nullable, 1..100)
 //   - minQuorum: int (optional/nullable, 1..50)
 //   - status: string (optional/nullable, OPEN | IN_PROGRESS | FULL | COMPLETED | CANCELLED)
+//   - substituteInstructorUid: string (optional/nullable, 1..128 chars; paired with substituteInstructorName)
+//   - substituteInstructorName: string (optional/nullable, 1..100 chars; paired with substituteInstructorUid)
 //
 // Collection: kioskDevices
 // Document ID: deviceId
@@ -702,11 +704,14 @@ service cloud.firestore {
     }
 
     function isValidTimetableEntry(data) {
+      let hasSubUid = 'substituteInstructorUid' in data && data.substituteInstructorUid != null;
+      let hasSubName = 'substituteInstructorName' in data && data.substituteInstructorName != null;
       return hasOnlyAllowedFields([
                'branchId', 'divisionId', 'className', 'room',
                'instructorName', 'dayOfWeek', 'startTime', 'endTime',
                'ageGroup', 'academicLevel',
-               'enrolledStudentIds', 'maxCapacity', 'minQuorum', 'status'
+               'enrolledStudentIds', 'maxCapacity', 'minQuorum', 'status',
+               'substituteInstructorUid', 'substituteInstructorName'
              ]) &&
              hasRequiredFields([
                'branchId', 'divisionId', 'className', 'room',
@@ -731,7 +736,16 @@ service cloud.firestore {
               (data.minQuorum is int && data.minQuorum >= 1 && data.minQuorum <= 50)) &&
              (!('status' in data) || data.status == null ||
               (data.status is string &&
-               data.status in ['OPEN', 'IN_PROGRESS', 'FULL', 'COMPLETED', 'CANCELLED']));
+               data.status in ['OPEN', 'IN_PROGRESS', 'FULL', 'COMPLETED', 'CANCELLED'])) &&
+             (!hasSubUid ||
+              (data.substituteInstructorUid is string &&
+               data.substituteInstructorUid.size() >= 1 &&
+               data.substituteInstructorUid.size() <= 128)) &&
+             (!hasSubName ||
+              (data.substituteInstructorName is string &&
+               data.substituteInstructorName.size() >= 1 &&
+               data.substituteInstructorName.size() <= 100)) &&
+             hasSubUid == hasSubName;
     }
 
     function canManageClassBatch(branchId) {
@@ -744,6 +758,26 @@ service cloud.firestore {
              ('owner' in roles ||
               (roles.hasAny(['front_office', 'operational_leader']) &&
                branchId in branches));
+    }
+
+    function canUpdateTimetableEntry(existing, incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let canManageExistingAndIncoming =
+        'owner' in roles ||
+        (roles.hasAny(['front_office', 'operational_leader']) &&
+         existing.branchId in branches &&
+         incoming.branchId in branches);
+      let isSubstituteOnlyByInstructorLeader =
+        'instructor_leader' in roles &&
+        incoming.diff(existing).affectedKeys().hasOnly([
+          'substituteInstructorUid', 'substituteInstructorName'
+        ]);
+      return userExists &&
+             (canManageExistingAndIncoming || isSubstituteOnlyByInstructorLeader);
     }
 
     function isValidKioskDevice(data) {
@@ -1811,10 +1845,12 @@ service cloud.firestore {
                        isValidTimetableEntry(request.resource.data) &&
                        canManageClassBatch(request.resource.data.branchId);
 
+      // Full updates: owner (all 6 equal Gorontalo branches) and branch-scoped front_office/operational_leader.
+      // Narrow substitute-only updates: province-wide instructor_leader (ONLY substituteInstructorUid/Name).
+      // operational_admin remains strictly DENIED.
       allow update: if isAuthenticated() &&
                        isValidTimetableEntry(request.resource.data) &&
-                       canManageClassBatch(resource.data.branchId) &&
-                       canManageClassBatch(request.resource.data.branchId);
+                       canUpdateTimetableEntry(resource.data, request.resource.data);
 
       // Protect against deleting a class batch that still has enrolled students.
       allow delete: if isAuthenticated() &&

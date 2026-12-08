@@ -149,6 +149,10 @@ enum class UserRole(
             OWNER, DIRECTOR, VICE_DIRECTOR,
             DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE
         )
+
+    /** Substitute Instructor Assignment: Owner, Instructor Leader (all 6 branches), Operational Leader & Front Office (assigned branch). */
+    val canAssignSubstituteInstructor: Boolean
+        get() = this in setOf(OWNER, INSTRUCTOR_LEADER, OPERATIONAL_LEADER, FRONT_OFFICE)
 }
 
 data class RoleAssignment(
@@ -200,6 +204,7 @@ data class PortalUser(
     val canPublishAllBranchMaterials: Boolean get() = isOwner || UserRole.INSTRUCTOR_LEADER in allRoles
     val canViewOpenBatchesOutreach: Boolean get() = allRoles.any { it.canViewOpenBatchesOutreach }
     val canManageBranchEvents: Boolean get() = allRoles.any { it.canManageBranchEvents }
+    val canAssignSubstituteInstructor: Boolean get() = allRoles.any { it.canAssignSubstituteInstructor }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -248,13 +253,17 @@ data class TimetableEntry(
     val enrolledStudentIds: List<String> = emptyList(),
     val maxCapacity: Int = 15,
     val minQuorum: Int = 4,
-    val status: ClassBatchStatus = ClassBatchStatus.OPEN
+    val status: ClassBatchStatus = ClassBatchStatus.OPEN,
+    val substituteInstructorUid: String? = null,
+    val substituteInstructorName: String? = null
 ) {
     val enrolledCount: Int get() = enrolledStudentIds.size
     val openSeats: Int get() = (maxCapacity - enrolledCount).coerceAtLeast(0)
     val isFull: Boolean get() = enrolledCount >= maxCapacity || status == ClassBatchStatus.FULL
     val isUnderQuorum: Boolean get() = status.isActiveBatch && enrolledCount < minQuorum
     val canEnrollMore: Boolean get() = status.isActiveBatch && enrolledCount < maxCapacity
+    val hasSubstitute: Boolean get() = !substituteInstructorName.isNullOrBlank()
+    val effectiveInstructorName: String get() = substituteInstructorName?.takeIf { it.isNotBlank() } ?: instructorName
 }
 
 enum class AttendanceStatus(val label: String) {

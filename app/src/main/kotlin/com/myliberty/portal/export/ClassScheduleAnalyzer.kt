@@ -69,13 +69,13 @@ object ClassScheduleAnalyzer {
                         )
                     )
                 }
-                if (a.instructorName.isNotBlank() && a.instructorName.equals(b.instructorName, ignoreCase = true)) {
+                if (a.effectiveInstructorName.isNotBlank() && a.effectiveInstructorName.equals(b.effectiveInstructorName, ignoreCase = true)) {
                     conflicts.add(
                         ScheduleConflict(
                             type = "Instructor",
                             branch = a.branch,
                             dayOfWeek = a.dayOfWeek,
-                            resourceName = a.instructorName,
+                            resourceName = a.effectiveInstructorName,
                             firstClassName = a.className,
                             secondClassName = b.className,
                             timeSummary = "${a.dayOfWeek} ${a.startTime}-${a.endTime} vs ${b.startTime}-${b.endTime}"

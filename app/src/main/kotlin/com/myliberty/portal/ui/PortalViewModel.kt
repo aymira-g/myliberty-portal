@@ -2655,4 +2655,38 @@ class PortalViewModel(
             }
         }
     }
+
+    fun setSubstituteInstructor(classId: String, substituteUid: String?, substituteName: String?) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val updated = repository.setSubstituteInstructor(classId, substituteUid, substituteName, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                timetable = repository.timetableEntries.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (updated.hasSubstitute) {
+                    "Assigned substitute ${updated.substituteInstructorName} for ${updated.className}"
+                } else {
+                    "Cleared substitute for ${updated.className} (restored ${updated.instructorName})"
+                }
+            )
+        }
+        persistOfflineCache()
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.updateTimetableSubstitute(
+                    classId = updated.id,
+                    substituteUid = updated.substituteInstructorUid,
+                    substituteName = updated.substituteInstructorName
+                )
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud update failed (Substitute): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
 }

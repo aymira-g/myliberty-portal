@@ -1781,6 +1781,47 @@ class PortalRepository {
         return existing
     }
 
+    /**
+     * Assigns or clears a temporary Substitute Instructor on a Class Batch without overwriting the permanent instructor.
+     * Allowed strictly for Owner, Instructor Leader (all 6 branches), Operational Leader & Front Office (assigned branch).
+     */
+    fun setSubstituteInstructor(
+        classId: String,
+        substituteUid: String?,
+        substituteName: String?,
+        actor: PortalUser
+    ): TimetableEntry? {
+        if (!actor.canAssignSubstituteInstructor) return null
+        val idx = timetableEntries.indexOfFirst { it.id == classId }
+        if (idx < 0) return null
+        val existing = timetableEntries[idx]
+        val hasScope = actor.isOwner || UserRole.INSTRUCTOR_LEADER in actor.allRoles || existing.branch in actor.allBranches
+        if (!hasScope) return null
+
+        val cleanUid = substituteUid?.trim()?.takeIf { it.isNotBlank() }
+        val cleanName = substituteName?.trim()?.takeIf { it.isNotBlank() }?.take(100)
+        // Both must be present or both null
+        val finalUid = if (cleanUid != null && cleanName != null) cleanUid else null
+        val finalName = if (cleanUid != null && cleanName != null) cleanName else null
+
+        val updated = existing.copy(
+            substituteInstructorUid = finalUid,
+            substituteInstructorName = finalName
+        )
+        timetableEntries[idx] = updated
+        appendAudit(
+            actorName = actor.displayName,
+            action = if (finalName != null) "Substitute Instructor Assigned" else "Substitute Instructor Cleared",
+            detail = if (finalName != null) {
+                "${existing.className} (${existing.branch.displayName}): Sub $finalName covering for ${existing.instructorName}"
+            } else {
+                "${existing.className} (${existing.branch.displayName}): Restored permanent instructor ${existing.instructorName}"
+            },
+            reason = "Temporary class coverage"
+        )
+        return updated
+    }
+
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
         val ts = WitaClock.nowDateTimeLabelWita()
         auditLogs.add(

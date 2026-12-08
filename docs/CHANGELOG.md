@@ -248,5 +248,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Branch Events & Holiday Calendar (`BranchEventsScreen.kt`, `/branchEvents`) + Full 8-Gate Audit Wrap-Up:**
   - Completed the full SPA feature adoption set with **`Events & Holidays`** in the **`☰`** Pop-Out Sidebar (Holidays with **No Classes** toggle, Placement Tests, Workshops, Competitions, and `Staff Only` meetings across all 6 equal Gorontalo branches).
   - Upgraded the **8-Gate Automated Audit** to **11 baseline docs**, **41 Kotlin unit tests**, **19 live Firestore Rules Emulator tests**, and full **5-flow Auth + Firestore E2E Sandbox** coverage; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, `docs/AUDIT_GUIDE.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
+- **Temporary Substitute Instructor Assignment (`ClassManagementScreen.kt`, `TimetableScreen.kt`, `ClassScheduleAnalyzer.kt`, `/timetables`):**
+  - Added optional `substituteInstructorUid` & `substituteInstructorName` on `/timetables` Class Batches so `Owner`, province-wide `Instructor Leader`, branch `Operational Leader`, and branch `Front Office` can assign or clear temporary teacher coverage without overwriting the permanent instructor (and `ClassScheduleAnalyzer` detects conflicts using the effective active instructor!).
+  - Added narrow substitute-only update rule in `firestore.rules` for `instructor_leader` (while keeping `operational_admin` strictly denied), added unit test #42 and live Emulator Test #20, deployed live `firestore.rules`, and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/AUDIT_GUIDE.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
 
 

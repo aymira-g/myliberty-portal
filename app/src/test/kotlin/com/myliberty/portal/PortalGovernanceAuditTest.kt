@@ -1608,4 +1608,30 @@ class PortalGovernanceAuditTest {
         assertFalse("Student must NOT see STAFF_ONLY meetings", staffMeeting!!.isVisibleTo(student))
         assertTrue("Front Office can delete own branch event", repo.deleteBranchEvent(frontOffice, staffMeeting.id) != null)
     }
+
+    @Test
+    fun substituteInstructor_enforcesAcademicAndOpsScopeAndPreservesPermanentTeacher() {
+        val repo = PortalRepository()
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val targetBatch = repo.timetableEntries.first()
+        val originalInstructor = targetBatch.instructorName
+
+        // Operational Admin is DENIED assigning substitute
+        assertTrue(
+            "Operational Admin must NOT assign substitute instructor",
+            repo.setSubstituteInstructor(targetBatch.id, "usr_sub_1", "Sub Teacher", opAdmin) == null
+        )
+
+        // Front Office CAN assign substitute without overwriting permanent instructorName
+        val assigned = repo.setSubstituteInstructor(targetBatch.id, "usr_sub_1", "Sub Teacher", frontOffice)
+        assertTrue(assigned != null && assigned.hasSubstitute)
+        assertEquals(originalInstructor, assigned!!.instructorName)
+        assertEquals("Sub Teacher", assigned.effectiveInstructorName)
+
+        // Clearing substitute restores permanent instructor
+        val cleared = repo.setSubstituteInstructor(targetBatch.id, null, null, frontOffice)
+        assertTrue(cleared != null && !cleared.hasSubstitute)
+        assertEquals(originalInstructor, cleared!!.effectiveInstructorName)
+    }
 }

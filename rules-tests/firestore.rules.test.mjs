@@ -1151,3 +1151,56 @@ test('19. Branch Events & Holidays (/branchEvents): role/branch scoping & STAFF_
   await assertSucceeds(deleteDoc(doc(foDb, 'branchEvents', 'evt_fo_mtg')));
   await assertFails(deleteDoc(doc(foDb, 'branchEvents', 'evt_all_hol')));
 });
+
+test('20. Substitute Instructor (/timetables): Instructor Leader narrow sub-only update, Op Admin blocked', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'timetables', 'tt_sub_test'), {
+      branchId: 'kab_boalemo',
+      divisionId: 'english_course',
+      className: 'Boalemo Warrior Batch',
+      room: 'Room 101',
+      instructorName: 'Rina Suleman',
+      dayOfWeek: 'Mon',
+      startTime: '09:00',
+      endTime: '10:30',
+      enrolledStudentIds: [],
+      maxCapacity: 12,
+      minQuorum: 4,
+      status: 'OPEN',
+    });
+  });
+
+  const instrLeaderDb = testEnv.authenticatedContext('uid_instr_leader').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+
+  // Instructor Leader CAN assign & clear substitute across all 6 equal Gorontalo branches
+  await assertSucceeds(
+    updateDoc(doc(instrLeaderDb, 'timetables', 'tt_sub_test'), {
+      substituteInstructorUid: 'uid_instr_kota',
+      substituteInstructorName: 'Rina Suleman (Sub)',
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(instrLeaderDb, 'timetables', 'tt_sub_test'), {
+      substituteInstructorUid: null,
+      substituteInstructorName: null,
+    }),
+  );
+
+  // Instructor Leader CANNOT edit room/capacity or delete the batch
+  await assertFails(
+    updateDoc(doc(instrLeaderDb, 'timetables', 'tt_sub_test'), {
+      room: 'Room 999',
+    }),
+  );
+  await assertFails(deleteDoc(doc(instrLeaderDb, 'timetables', 'tt_sub_test')));
+
+  // Operational Admin CANNOT assign substitute
+  await assertFails(
+    updateDoc(doc(opsDb, 'timetables', 'tt_sub_test'), {
+      substituteInstructorUid: 'uid_instr_kota',
+      substituteInstructorName: 'Rina Suleman (Sub)',
+    }),
+  );
+});
