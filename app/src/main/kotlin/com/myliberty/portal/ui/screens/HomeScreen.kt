@@ -95,6 +95,7 @@ fun HomeScreen(
     onOpenProgress: () -> Unit,
     onOpenClassManagement: () -> Unit,
     onOpenStaffTasks: () -> Unit,
+    onToggleParentLanguage: () -> Unit = {},
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -475,6 +476,7 @@ fun HomeScreen(
 
         // Family / Parent Capability Section (shown whenever the user has linked children)
         if (user.isParent && linkedChildren.isNotEmpty()) {
+            val useId = state.parentIndonesianMode
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -483,15 +485,28 @@ fun HomeScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "My Children (Parent View)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (useId) "Anak Saya (Portal Orang Tua)" else "My Children (Parent View)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(onClick = onToggleParentLanguage) {
+                            Text(
+                                text = if (useId) "ID · Switch to EN" else "EN · Bahasa",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     linkedChildren.forEach { child ->
                         val childDetail = buildString {
-                            append(child.studentDivision?.displayName ?: "Student")
+                            append(child.studentDivision?.displayName ?: if (useId) "Siswa" else "Student")
                             child.ageGroup?.let { append(" · ${it.displayName}") }
                             child.academicLevel?.let { append(" · ${it.displayName}") }
                         }
@@ -505,9 +520,19 @@ fun HomeScreen(
                                 Text(childDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             OutlinedButton(onClick = { onNavigateTab(PortalTab.ATTENDANCE) }) {
-                                Text("Excuse Note")
+                                Text(if (useId) "Surat Izin" else "Excuse Note")
                             }
                         }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onOpenProgress,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (useId) "Perkembangan" else "Progress") }
+                        OutlinedButton(
+                            onClick = onOpenTuition,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (useId) "SPP & Kwitansi" else "Tuition") }
                     }
                 }
             }

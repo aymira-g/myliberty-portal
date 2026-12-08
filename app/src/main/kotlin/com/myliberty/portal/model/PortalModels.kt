@@ -540,10 +540,10 @@ data class StaffTask(
 }
 
 enum class StaffLeaveType(val id: String, val label: String, val hint: String) {
-    SAKIT("SAKIT", "Sakit (Sick Leave)", "Medical or doctor rest"),
-    IZIN("IZIN", "Izin (Permitted Absence)", "Personal or family matter"),
-    CUTI("CUTI", "Cuti (Annual Leave)", "Scheduled break or vacation"),
-    DINAS_LUAR("DINAS_LUAR", "Dinas Luar (Official Duty)", "Off-site event or competition")
+    SAKIT("SAKIT", "Sick Leave", "Medical or doctor rest"),
+    IZIN("IZIN", "Permitted Absence", "Personal or family matter"),
+    CUTI("CUTI", "Annual Leave", "Scheduled break or vacation"),
+    DINAS_LUAR("DINAS_LUAR", "Official Duty", "Off-site event or competition")
 }
 
 enum class StaffLeaveDayPortion(val id: String, val label: String) {

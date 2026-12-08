@@ -185,7 +185,7 @@ fun StaffLeaveScreen(
                 LibertySearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = "Search staff, category (Sakit/Izin/Cuti), or branch..."
+                    placeholder = "Search staff, leave type, or branch..."
                 )
             }
 
@@ -211,7 +211,7 @@ fun StaffLeaveScreen(
                     LibertyEmptyStateCard(
                         icon = Icons.Rounded.EventBusy,
                         title = "No leave requests here",
-                        subtitle = "Tap '+ Request Leave' above to submit Sakit, Izin, Cuti, or Dinas Luar."
+                        subtitle = "Tap '+ Request Leave' above to submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty."
                     )
                 }
             } else {

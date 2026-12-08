@@ -819,6 +819,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onOpenProgress = { viewModel.openOverlay(PortalOverlay.PROGRESS) },
                                                 onOpenClassManagement = { viewModel.openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
                                                 onOpenStaffTasks = { viewModel.openOverlay(PortalOverlay.STAFF_TASKS) },
+                                                onToggleParentLanguage = viewModel::toggleParentLanguage,
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )

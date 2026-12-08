@@ -305,7 +305,7 @@ internal object PilotSeedData {
             id = "app_sample_1",
             studentName = "Rizky Pratama",
             studentEmail = "rizky.pratama@example.com",
-            parentName = "Ibu Dewi Pratama",
+            parentName = "Ms. Dewi Pratama",
             parentPhone = "081244556677",
             branch = Branch.KOTA_GORONTALO,
             division = Division.ENGLISH_COURSE,

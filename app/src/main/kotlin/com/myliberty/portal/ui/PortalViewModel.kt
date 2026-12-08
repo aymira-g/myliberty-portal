@@ -117,7 +117,8 @@ data class PortalUiState(
     val branchEvents: List<BranchEvent> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val parentIndonesianMode: Boolean = false
 ) {
     val activeAssignment: RoleAssignment?
         get() = currentUser?.assignments?.getOrNull(activeAssignmentIndex)
@@ -165,6 +166,7 @@ class PortalViewModel(
         val savedPin = OfflinePortalCache.loadKioskExitPin(ctx)
         val savedSound = OfflinePortalCache.loadKioskSoundEnabled(ctx)
         val savedTheme = AppThemeMode.fromId(OfflinePortalCache.loadThemeMode(ctx))
+        val savedParentId = OfflinePortalCache.loadParentIndonesianMode(ctx)
         val cached = OfflinePortalCache.load(ctx)
         if (cached != null) {
             if (cached.timetables.isNotEmpty()) {
@@ -181,6 +183,7 @@ class PortalViewModel(
                 kioskExitPin = savedPin ?: it.kioskExitPin,
                 kioskSoundEnabled = savedSound,
                 themeMode = savedTheme,
+                parentIndonesianMode = savedParentId,
                 timetable = repository.timetableEntries.toList(),
                 announcements = repository.announcements.toList(),
                 lastOfflineCacheLabel = cached?.savedAtLabel ?: it.lastOfflineCacheLabel
@@ -197,6 +200,13 @@ class PortalViewModel(
                 bannerMessage = if (it.currentUser != null) "Appearance set to ${nextMode.label} Mode" else it.bannerMessage
             )
         }
+    }
+
+    /** Parent-only language toggle (English / Bahasa Indonesia); staff & students remain English-only. */
+    fun toggleParentLanguage() {
+        val next = !_uiState.value.parentIndonesianMode
+        appContext?.let { OfflinePortalCache.saveParentIndonesianMode(it, next) }
+        _uiState.update { it.copy(parentIndonesianMode = next) }
     }
 
     internal fun persistOfflineCache() {
