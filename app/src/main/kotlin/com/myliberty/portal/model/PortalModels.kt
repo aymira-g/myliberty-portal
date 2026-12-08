@@ -123,6 +123,13 @@ enum class UserRole(
             OWNER, DIRECTOR, VICE_DIRECTOR,
             DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, INSTRUCTOR_LEADER
         )
+
+    /** Staff Leave Requests: Leaders who can approve/reject other staff's leave requests (Maker-Checker: never self). */
+    val canReviewStaffLeave: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, INSTRUCTOR_LEADER
+        )
 }
 
 data class RoleAssignment(
@@ -168,6 +175,8 @@ data class PortalUser(
     val canManageClasses: Boolean get() = allRoles.any { it.canManageClasses }
     val canCreateStaffTasks: Boolean get() = allRoles.any { it.canCreateStaffTasks }
     val canViewStaffTasks: Boolean get() = isEmployee
+    val canReviewStaffLeave: Boolean get() = allRoles.any { it.canReviewStaffLeave }
+    val canAccessStaffLeave: Boolean get() = isEmployee
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -495,5 +504,61 @@ data class StaffTask(
             StaffTaskAssigneeType.ROLE -> user.allRoles.any { it.id == assigneeValue }
             StaffTaskAssigneeType.INDIVIDUAL -> user.matchesUid(assigneeValue)
         }
+    }
+}
+
+enum class StaffLeaveType(val id: String, val label: String, val hint: String) {
+    SAKIT("SAKIT", "Sakit (Sick Leave)", "Medical or doctor rest"),
+    IZIN("IZIN", "Izin (Permitted Absence)", "Personal or family matter"),
+    CUTI("CUTI", "Cuti (Annual Leave)", "Scheduled break or vacation"),
+    DINAS_LUAR("DINAS_LUAR", "Dinas Luar (Official Duty)", "Off-site event or competition")
+}
+
+enum class StaffLeaveDayPortion(val id: String, val label: String) {
+    FULL_DAY("FULL_DAY", "Full Day"),
+    HALF_DAY_AM("HALF_DAY_AM", "Half Day (Morning)"),
+    HALF_DAY_PM("HALF_DAY_PM", "Half Day (Afternoon)")
+}
+
+enum class StaffLeaveStatus(val id: String, val label: String) {
+    PENDING("PENDING", "Pending Review"),
+    APPROVED("APPROVED", "Approved"),
+    REJECTED("REJECTED", "Rejected")
+}
+
+data class StaffLeaveRequest(
+    val id: String,
+    val staffUid: String,
+    val staffName: String,
+    val roleLabel: String,
+    val branch: Branch,
+    val leaveType: StaffLeaveType,
+    val startDateWita: String,
+    val endDateWita: String,
+    val dayPortion: StaffLeaveDayPortion = StaffLeaveDayPortion.FULL_DAY,
+    val reason: String,
+    val status: StaffLeaveStatus = StaffLeaveStatus.PENDING,
+    val reviewedByUid: String? = null,
+    val reviewedByName: String? = null,
+    val reviewNote: String = "",
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L
+) {
+    val dateRangeLabel: String
+        get() = if (startDateWita == endDateWita) startDateWita else "$startDateWita → $endDateWita"
+
+    fun isVisibleTo(user: PortalUser): Boolean {
+        if (!user.isEmployee) return false
+        if (user.canViewAllBranches) return true
+        if (user.matchesUid(staffUid)) return true
+        return user.canReviewStaffLeave && branch in user.allBranches
+    }
+
+    /** Maker-Checker: Leaders can review pending requests in their branch, NEVER their own. */
+    fun canBeReviewedBy(user: PortalUser): Boolean {
+        if (status != StaffLeaveStatus.PENDING) return false
+        if (!user.canReviewStaffLeave) return false
+        if (user.matchesUid(staffUid)) return false
+        return user.canViewAllBranches || branch in user.allBranches
     }
 }

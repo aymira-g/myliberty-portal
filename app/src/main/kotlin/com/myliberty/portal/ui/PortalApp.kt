@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
@@ -102,6 +103,7 @@ import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
+import com.myliberty.portal.ui.screens.StaffLeaveScreen
 import com.myliberty.portal.ui.screens.StaffTasksScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.StudentProgressScreen
@@ -242,6 +244,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 viewModel.setStaffTasksOpen(false)
             }
 
+            BackHandler(enabled = !drawerState.isOpen && state.isStaffLeaveOpen) {
+                viewModel.setStaffLeaveOpen(false)
+            }
+
             BackHandler(
                 enabled = !drawerState.isOpen &&
                     !state.isInstructorAiOpen &&
@@ -250,6 +256,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     !state.isProgressOpen &&
                     !state.isClassManagementOpen &&
                     !state.isStaffTasksOpen &&
+                    !state.isStaffLeaveOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -306,9 +313,14 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 if (!user.canViewStaffTasks) 0
                 else state.staffTasks.count { !it.completed && it.isAssignedTo(user) }
             }
-            val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0 || openMyTasksCount > 0
+            val pendingReviewLeaveCount = remember(state.staffLeaveRequests, user) {
+                if (!user.canReviewStaffLeave) 0
+                else state.staffLeaveRequests.count { it.canBeReviewedBy(user) }
+            }
+            val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0 ||
+                openMyTasksCount > 0 || pendingReviewLeaveCount > 0
             val canSeeTuition = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
-            val hasWorkspaceItems = user.canViewStaffTasks || user.canManageClasses || user.canViewAllBranches ||
+            val hasWorkspaceItems = user.canViewStaffTasks || user.canAccessStaffLeave || user.canManageClasses || user.canViewAllBranches ||
                 user.canAccessStudentIntake || canSeeTuition ||
                 user.canOpenProgressReports || user.canUseInstructorAi
 
@@ -340,10 +352,12 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
             }
 
             val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
-                state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen || state.isStaffTasksOpen
+                state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen ||
+                state.isStaffTasksOpen || state.isStaffLeaveOpen
 
             val currentScreenTitle = when {
                 state.isStaffTasksOpen -> "Tasks & Directives"
+                state.isStaffLeaveOpen -> "Staff Leave"
                 state.isClassManagementOpen -> "Class Batches"
                 state.isStudentIntakeOpen -> "Student Intake"
                 state.isTuitionOpen -> "Tuition & Receipts"
@@ -470,6 +484,18 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         } else null,
                                         selected = state.isStaffTasksOpen,
                                         onClick = { openOverlay { viewModel.setStaffTasksOpen(true) } },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
+                                if (user.canAccessStaffLeave) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Staff Leave") },
+                                        icon = { Icon(Icons.Filled.EventBusy, contentDescription = null) },
+                                        badge = if (pendingReviewLeaveCount > 0) {
+                                            { Badge { Text(pendingReviewLeaveCount.toString()) } }
+                                        } else null,
+                                        selected = state.isStaffLeaveOpen,
+                                        onClick = { openOverlay { viewModel.setStaffLeaveOpen(true) } },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -706,6 +732,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         state.isProgressOpen -> "overlay_progress"
                                         state.isClassManagementOpen -> "overlay_classes"
                                         state.isStaffTasksOpen -> "overlay_tasks"
+                                        state.isStaffLeaveOpen -> "overlay_leave"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -766,6 +793,14 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onToggleComplete = viewModel::toggleStaffTaskComplete,
                                                 onTogglePin = viewModel::toggleStaffTaskPin,
                                                 onDeleteTask = viewModel::deleteStaffTask
+                                            )
+                                            "overlay_leave" -> StaffLeaveScreen(
+                                                user = user,
+                                                requests = state.staffLeaveRequests,
+                                                onBack = { viewModel.setStaffLeaveOpen(false) },
+                                                onSubmitLeave = viewModel::submitStaffLeaveRequest,
+                                                onReviewLeave = viewModel::reviewStaffLeaveRequest,
+                                                onCancelLeave = viewModel::cancelStaffLeaveRequest
                                             )
                                             "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                                 state = state,

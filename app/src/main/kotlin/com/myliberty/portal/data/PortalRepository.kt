@@ -21,6 +21,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffLeaveDayPortion
+import com.myliberty.portal.model.StaffLeaveRequest
+import com.myliberty.portal.model.StaffLeaveStatus
+import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTask
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
@@ -58,6 +62,7 @@ class PortalRepository {
     val tuitionPayments: MutableList<TuitionPayment> = PilotSeedData.tuitionPayments(today)
     val progressReports: MutableList<StudentProgressReport> = PilotSeedData.progressReports(today)
     val staffTasks: MutableList<StaffTask> = PilotSeedData.staffTasks(today)
+    val staffLeaveRequests: MutableList<StaffLeaveRequest> = PilotSeedData.staffLeaveRequests(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -88,6 +93,7 @@ class PortalRepository {
         tuitionPayments.clear()
         progressReports.clear()
         staffTasks.clear()
+        staffLeaveRequests.clear()
     }
 
     /**
@@ -118,6 +124,8 @@ class PortalRepository {
         progressReports.addAll(PilotSeedData.progressReports(today))
         staffTasks.clear()
         staffTasks.addAll(PilotSeedData.staffTasks(today))
+        staffLeaveRequests.clear()
+        staffLeaveRequests.addAll(PilotSeedData.staffLeaveRequests(today))
     }
 
     /**
@@ -149,6 +157,8 @@ class PortalRepository {
         progressReports.addAll(snapshot.progressReports)
         staffTasks.clear()
         staffTasks.addAll(snapshot.staffTasks)
+        staffLeaveRequests.clear()
+        staffLeaveRequests.addAll(snapshot.staffLeaveRequests)
     }
 
     fun scanBadgeAtKiosk(
@@ -1426,6 +1436,103 @@ class PortalRepository {
             action = "Staff ${existing.taskType.label} Deleted",
             detail = "${existing.title} (${existing.branchDisplayLabel})",
             reason = "Removed by ${actor.displayName}"
+        )
+        return existing
+    }
+
+    /**
+     * Staff Leave / Day-Off Requests (Sakit, Izin, Cuti, Dinas Luar):
+     * - Any active employee can submit a PENDING leave request for themselves.
+     * - Leaders (Executives all 6 branches; Branch Leaders own branch) can approve/reject.
+     * - Strict Maker-Checker: nobody can approve or reject their own leave request.
+     */
+    fun submitStaffLeaveRequest(
+        actor: PortalUser,
+        branch: Branch,
+        leaveType: StaffLeaveType,
+        startDateWita: String,
+        endDateWita: String,
+        dayPortion: StaffLeaveDayPortion,
+        reason: String
+    ): StaffLeaveRequest? {
+        if (!actor.isEmployee) return null
+        val cleanStart = startDateWita.trim()
+        val cleanEnd = endDateWita.trim()
+        val cleanReason = reason.trim()
+        val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        if (!cleanStart.matches(dateRegex) || !cleanEnd.matches(dateRegex)) return null
+        if (cleanEnd < cleanStart) return null
+        if (cleanReason.isBlank()) return null
+        if (!actor.canViewAllBranches && branch !in actor.allBranches) return null
+
+        val nowMillis = System.currentTimeMillis()
+        val created = StaffLeaveRequest(
+            id = "lv_$nowMillis",
+            staffUid = actor.uid,
+            staffName = actor.displayName,
+            roleLabel = actor.rolesSummary,
+            branch = branch,
+            leaveType = leaveType,
+            startDateWita = cleanStart,
+            endDateWita = cleanEnd,
+            dayPortion = dayPortion,
+            reason = cleanReason.take(400),
+            status = StaffLeaveStatus.PENDING,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = nowMillis
+        )
+        staffLeaveRequests.add(0, created)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Staff Leave Requested",
+            detail = "${actor.displayName} · ${leaveType.label} (${created.dateRangeLabel}, ${dayPortion.label})",
+            reason = cleanReason.take(200)
+        )
+        return created
+    }
+
+    fun reviewStaffLeaveRequest(
+        actor: PortalUser,
+        requestId: String,
+        approve: Boolean,
+        reviewNote: String = ""
+    ): StaffLeaveRequest? {
+        val idx = staffLeaveRequests.indexOfFirst { it.id == requestId }
+        if (idx < 0) return null
+        val existing = staffLeaveRequests[idx]
+        // Strict Maker-Checker: never self-approve or review outside branch scope
+        if (!existing.canBeReviewedBy(actor)) return null
+
+        val nextStatus = if (approve) StaffLeaveStatus.APPROVED else StaffLeaveStatus.REJECTED
+        val updated = existing.copy(
+            status = nextStatus,
+            reviewedByUid = actor.uid,
+            reviewedByName = actor.displayName,
+            reviewNote = reviewNote.trim().take(300)
+        )
+        staffLeaveRequests[idx] = updated
+        appendAudit(
+            actorName = actor.displayName,
+            action = if (approve) "Staff Leave Approved" else "Staff Leave Rejected",
+            detail = "${existing.staffName} · ${existing.leaveType.label} (${existing.dateRangeLabel})",
+            reason = updated.reviewNote.ifBlank { if (approve) "Approved by ${actor.displayName}" else "Rejected by ${actor.displayName}" }
+        )
+        return updated
+    }
+
+    fun cancelStaffLeaveRequest(actor: PortalUser, requestId: String): StaffLeaveRequest? {
+        val idx = staffLeaveRequests.indexOfFirst { it.id == requestId }
+        if (idx < 0) return null
+        val existing = staffLeaveRequests[idx]
+        val isOwnPending = actor.matchesUid(existing.staffUid) && existing.status == StaffLeaveStatus.PENDING
+        if (!isOwnPending && !actor.isOwner) return null
+
+        staffLeaveRequests.removeAt(idx)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Staff Leave Cancelled",
+            detail = "${existing.staffName} · ${existing.leaveType.label} (${existing.dateRangeLabel})",
+            reason = "Cancelled by ${actor.displayName}"
         )
         return existing
     }

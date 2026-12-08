@@ -225,6 +225,27 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //   - updatedAt: timestamp (required, == request.time on create and update)
 //
+// Collection: staffLeaveRequests (Staff Leave / Day-Off Requests — Maker-Checker)
+// Document ID: requestId (must equal data.id)
+// Fields (exact 17-key schema):
+//   - id: string (required, == requestId, immutable)
+//   - staffUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - staffName: string (required, 1..100 chars, immutable)
+//   - roleLabel: string (required, 1..100 chars, immutable)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
+//   - leaveType: string (required, SAKIT | IZIN | CUTI | DINAS_LUAR, immutable)
+//   - startDateWita: string (required, YYYY-MM-DD, immutable)
+//   - endDateWita: string (required, YYYY-MM-DD, >= startDateWita, immutable)
+//   - dayPortion: string (required, FULL_DAY | HALF_DAY_AM | HALF_DAY_PM, immutable)
+//   - reason: string (required, 1..400 chars, immutable)
+//   - status: string (required, PENDING on create; APPROVED | REJECTED on update)
+//   - reviewedByUid: string | null (required key, null when PENDING; 1..128 chars == request.auth.uid on review)
+//   - reviewedByName: string | null (required key, null when PENDING; 1..100 chars on review)
+//   - reviewNote: string (required, 0..300 chars, '' on create)
+//   - createdAtMillis: int (required, immutable)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1214,6 +1235,145 @@ service cloud.firestore {
              (isExec || isLeaderForBranch || (isEmployeeForTask && isCompletionToggleOnly));
     }
 
+    function isValidStaffLeaveRequest(data, requestId) {
+      return data.keys().hasOnly([
+               'id', 'staffUid', 'staffName', 'roleLabel', 'branchId',
+               'leaveType', 'startDateWita', 'endDateWita', 'dayPortion',
+               'reason', 'status', 'reviewedByUid', 'reviewedByName',
+               'reviewNote', 'createdAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'staffUid', 'staffName', 'roleLabel', 'branchId',
+               'leaveType', 'startDateWita', 'endDateWita', 'dayPortion',
+               'reason', 'status', 'reviewedByUid', 'reviewedByName',
+               'reviewNote', 'createdAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id is string &&
+             data.id == requestId &&
+             data.staffUid is string &&
+             data.staffUid.size() >= 1 &&
+             data.staffUid.size() <= 128 &&
+             data.staffName is string &&
+             data.staffName.size() >= 1 &&
+             data.staffName.size() <= 100 &&
+             data.roleLabel is string &&
+             data.roleLabel.size() >= 1 &&
+             data.roleLabel.size() <= 100 &&
+             data.branchId is string &&
+             data.branchId in [
+               'kota_gorontalo', 'kab_gorontalo', 'kab_bone_bolango',
+               'kab_boalemo', 'kab_pohuwato', 'kab_gorontalo_utara'
+             ] &&
+             data.leaveType is string &&
+             data.leaveType in ['SAKIT', 'IZIN', 'CUTI', 'DINAS_LUAR'] &&
+             data.startDateWita is string &&
+             data.startDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.endDateWita is string &&
+             data.endDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.endDateWita >= data.startDateWita &&
+             data.dayPortion is string &&
+             data.dayPortion in ['FULL_DAY', 'HALF_DAY_AM', 'HALF_DAY_PM'] &&
+             data.reason is string &&
+             data.reason.size() >= 1 &&
+             data.reason.size() <= 400 &&
+             data.status is string &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (data.reviewedByUid == null ||
+              (data.reviewedByUid is string &&
+               data.reviewedByUid.size() >= 1 &&
+               data.reviewedByUid.size() <= 128)) &&
+             (data.reviewedByName == null ||
+              (data.reviewedByName is string &&
+               data.reviewedByName.size() >= 1 &&
+               data.reviewedByName.size() <= 100)) &&
+             ((data.status == 'PENDING' &&
+               data.reviewedByUid == null &&
+               data.reviewedByName == null) ||
+              (data.status in ['APPROVED', 'REJECTED'] &&
+               data.reviewedByUid is string &&
+               data.reviewedByName is string)) &&
+             data.reviewNote is string &&
+             data.reviewNote.size() <= 300 &&
+             data.createdAtMillis is int &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function canReadStaffLeaveRequest(data) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isReviewer = roles.hasAny([
+        'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
+      ]);
+      let isEmployee = isExec || isReviewer || roles.hasAny([
+        'front_office', 'janitor', 'instructor', 'division_marketing', 'social_media_marketing'
+      ]);
+      let isSelf = request.auth != null &&
+        (data.staffUid == request.auth.uid ||
+         (u != null && 'claimedFromUid' in u && u.claimedFromUid is string && u.claimedFromUid == data.staffUid));
+      return userExists &&
+             isEmployee &&
+             (isExec ||
+              isSelf ||
+              (isReviewer && data.branchId in branches));
+    }
+
+    function canCreateStaffLeaveRequest(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isEmployee = isExec || roles.hasAny([
+        'division_manager', 'operational_leader', 'front_office',
+        'operational_admin', 'janitor', 'instructor_leader',
+        'instructor', 'division_marketing', 'social_media_marketing'
+      ]);
+      return userExists &&
+             (isExec || (isEmployee && branchId in branches));
+    }
+
+    function canReviewStaffLeaveRequest(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isBranchReviewer = roles.hasAny([
+        'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
+      ]) && existing.branchId in branches;
+      let isNotSelf = request.auth != null &&
+        request.auth.uid != existing.staffUid &&
+        (u == null || !('claimedFromUid' in u) || u.claimedFromUid != existing.staffUid);
+      return userExists &&
+             isNotSelf &&
+             (isExec || isBranchReviewer);
+    }
+
+    function canDeleteStaffLeaveRequest(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let isEmployee = roles.hasAny([
+        'owner', 'director', 'vice_director',
+        'division_manager', 'operational_leader', 'front_office',
+        'operational_admin', 'janitor', 'instructor_leader',
+        'instructor', 'division_marketing', 'social_media_marketing'
+      ]);
+      return userExists &&
+             ('owner' in roles ||
+              (isEmployee &&
+               existing.staffUid == request.auth.uid &&
+               existing.status == 'PENDING'));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -1678,7 +1838,48 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 15. Default Deny Catch-All
+    // 15. /staffLeaveRequests/{requestId} (Staff Leave — Maker-Checker)
+    // ===============================================================
+    match /staffLeaveRequests/{requestId} {
+      // Executives read all leave requests across all 6 equal Gorontalo branches;
+      // branch leave reviewers read requests in their assigned branches or their own;
+      // other active employees read only their own requests. Students & parents are denied.
+      allow read: if canReadStaffLeaveRequest(resource.data);
+
+      // Any active employee may submit a PENDING leave request for themselves
+      // in an assigned branch (or any of the 6 equal Gorontalo branches for Executives).
+      allow create: if isAuthenticated() &&
+                       isValidStaffLeaveRequest(request.resource.data, requestId) &&
+                       request.resource.data.staffUid == request.auth.uid &&
+                       request.resource.data.status == 'PENDING' &&
+                       request.resource.data.reviewedByUid == null &&
+                       request.resource.data.reviewedByName == null &&
+                       request.resource.data.reviewNote == '' &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time &&
+                       canCreateStaffLeaveRequest(request.resource.data.branchId);
+
+      // STRICT MAKER-CHECKER (NO SELF-APPROVAL): only Executives (any branch) or
+      // Branch Leave Reviewers assigned to the request's branch may transition a
+      // PENDING request to APPROVED or REJECTED, and never for their own request.
+      allow update: if isAuthenticated() &&
+                       isValidStaffLeaveRequest(request.resource.data, requestId) &&
+                       resource.data.status == 'PENDING' &&
+                       request.resource.data.status in ['APPROVED', 'REJECTED'] &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'updatedAt'
+                       ]) &&
+                       request.resource.data.reviewedByUid == request.auth.uid &&
+                       request.resource.data.reviewedByName is string &&
+                       request.resource.data.updatedAt == request.time &&
+                       canReviewStaffLeaveRequest(resource.data);
+
+      // Employees may cancel their own still-PENDING request; Owner may delete any.
+      allow delete: if canDeleteStaffLeaveRequest(resource.data);
+    }
+
+    // ===============================================================
+    // 16. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

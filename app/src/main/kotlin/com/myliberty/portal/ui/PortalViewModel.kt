@@ -27,6 +27,9 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffLeaveDayPortion
+import com.myliberty.portal.model.StaffLeaveRequest
+import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTask
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
@@ -70,6 +73,7 @@ data class PortalUiState(
     val isProgressOpen: Boolean = false,
     val isClassManagementOpen: Boolean = false,
     val isStaffTasksOpen: Boolean = false,
+    val isStaffLeaveOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -93,6 +97,7 @@ data class PortalUiState(
     val tuitionPayments: List<TuitionPayment> = emptyList(),
     val progressReports: List<StudentProgressReport> = emptyList(),
     val staffTasks: List<StaffTask> = emptyList(),
+    val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -120,7 +125,8 @@ class PortalViewModel(
             studentApplications = repository.studentApplications.toList(),
             tuitionPayments = repository.tuitionPayments.toList(),
             progressReports = repository.progressReports.toList(),
-            staffTasks = repository.staffTasks.toList()
+            staffTasks = repository.staffTasks.toList(),
+            staffLeaveRequests = repository.staffLeaveRequests.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -258,6 +264,7 @@ class PortalViewModel(
                 isProgressOpen = false,
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
+                isStaffLeaveOpen = false,
                 loginError = null,
                 loginNotice = null,
                 bannerMessage = banner,
@@ -271,7 +278,8 @@ class PortalViewModel(
                 studentApplications = repository.studentApplications.toList(),
                 tuitionPayments = repository.tuitionPayments.toList(),
                 progressReports = repository.progressReports.toList(),
-                staffTasks = repository.staffTasks.toList()
+                staffTasks = repository.staffTasks.toList(),
+                staffLeaveRequests = repository.staffLeaveRequests.toList()
             )
         }
     }
@@ -450,6 +458,7 @@ class PortalViewModel(
                 isProgressOpen = false,
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
+                isStaffLeaveOpen = false,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -483,6 +492,7 @@ class PortalViewModel(
                 isProgressOpen = false,
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
+                isStaffLeaveOpen = false,
                 aiResponse = null,
                 aiError = null,
                 lastKioskConfirmation = null,
@@ -497,7 +507,8 @@ class PortalViewModel(
                 studentApplications = repository.studentApplications.toList(),
                 tuitionPayments = repository.tuitionPayments.toList(),
                 progressReports = repository.progressReports.toList(),
-                staffTasks = repository.staffTasks.toList()
+                staffTasks = repository.staffTasks.toList(),
+                staffLeaveRequests = repository.staffLeaveRequests.toList()
             )
         }
     }
@@ -1050,6 +1061,7 @@ class PortalViewModel(
                         tuitionPayments = repository.tuitionPayments.toList(),
                         progressReports = repository.progressReports.toList(),
                         staffTasks = repository.staffTasks.toList(),
+                        staffLeaveRequests = repository.staffLeaveRequests.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1938,6 +1950,10 @@ class PortalViewModel(
         _uiState.update { it.copy(isStaffTasksOpen = open) }
     }
 
+    fun setStaffLeaveOpen(open: Boolean) {
+        _uiState.update { it.copy(isStaffLeaveOpen = open) }
+    }
+
     fun closeAllOverlays() {
         _uiState.update {
             it.copy(
@@ -1946,7 +1962,8 @@ class PortalViewModel(
                 isTuitionOpen = false,
                 isProgressOpen = false,
                 isClassManagementOpen = false,
-                isStaffTasksOpen = false
+                isStaffTasksOpen = false,
+                isStaffLeaveOpen = false
             )
         }
     }
@@ -2298,6 +2315,96 @@ class PortalViewModel(
                 if (res.isFailure) {
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud delete failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitStaffLeaveRequest(
+        branch: Branch,
+        leaveType: StaffLeaveType,
+        startDateWita: String,
+        endDateWita: String,
+        dayPortion: StaffLeaveDayPortion,
+        reason: String
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val created = repository.submitStaffLeaveRequest(
+            actor = user,
+            branch = branch,
+            leaveType = leaveType,
+            startDateWita = startDateWita,
+            endDateWita = endDateWita,
+            dayPortion = dayPortion,
+            reason = reason
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Submitted ${leaveType.label} request (${created.dateRangeLabel})"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.pushStaffLeaveRequest(created)
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun reviewStaffLeaveRequest(requestId: String, approve: Boolean, reviewNote: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val updated = repository.reviewStaffLeaveRequest(user, requestId, approve, reviewNote) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (approve) "Approved leave for ${updated.staffName}" else "Rejected leave for ${updated.staffName}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.reviewStaffLeaveRequest(updated)
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud review failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelStaffLeaveRequest(requestId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val removed = repository.cancelStaffLeaveRequest(user, requestId) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Cancelled leave request (${removed.dateRangeLabel})"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteStaffLeaveRequest(removed.id)
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, removed.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud cancel failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 }
             }

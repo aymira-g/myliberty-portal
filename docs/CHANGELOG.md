@@ -229,5 +229,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Adopted the SPA's Staff Tasks & Pinned Corkboard Directives system at \$0 Spark Plan cost, strictly staff-only (students & parents excluded in both UI and `firestore.rules`).
   - Added `StaffTask` models (`Directive` vs `Task`, `Normal` / `High` / `Urgent` priorities, `All Staff` / `By Role` / `Specific Person` targeting with downward delegation, optional WITA due dates with Overdue/Due Today badges, and Pinned Corkboard strip), live two-way Firestore sync (`FirebasePortalSync`), a live badge counter in the **`☰`** Pop-Out Sidebar, and an Overview preview card for open assigned tasks.
   - Added Kotlin unit test (`staffTasksAndDirectives_enforcesRoleScopeAndStaffOnlyAccess`) and live Firestore Rules Emulator Test 15, deployed live `firestore.rules`, and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Staff Leave & Day-Off Requests (`StaffLeaveScreen.kt`, `/staffLeaveRequests`):**
+  - Adopted the SPA's Indonesian staff leave categories (**Sakit**, **Izin**, **Cuti**, **Dinas Luar**) with Full-Day / Half-Day (Morning/Afternoon) portions, WITA date-range validation, and strict **Maker-Checker (No Self-Approval)** so no staff member or leader can ever approve their own leave request.
+  - Added two-way live Firestore sync (`FirebasePortalSync`), a live pending-review badge in the **`☰`** Pop-Out Sidebar, Kotlin unit test (`staffLeaveRequests_enforcesMakerCheckerNoSelfApprovalAndStaffOnlyScope`), and live Firestore Rules Emulator Test 16; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
 
 

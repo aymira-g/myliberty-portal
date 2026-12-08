@@ -16,6 +16,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffLeaveDayPortion
+import com.myliberty.portal.model.StaffLeaveRequest
+import com.myliberty.portal.model.StaffLeaveStatus
+import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTask
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
@@ -444,6 +448,42 @@ internal object PilotSeedData {
             createdByName = "Kifry Hulalata (Owner)",
             createdAtLabel = "$today 09:00 WITA",
             createdAtMillis = System.currentTimeMillis() - 900_000L
+        )
+    )
+
+    fun staffLeaveRequests(today: String): MutableList<StaffLeaveRequest> = mutableListOf(
+        StaffLeaveRequest(
+            id = "lv_pilot_1",
+            staffUid = "usr_front_office",
+            staffName = "Dedi Hamzah",
+            roleLabel = "Front Office",
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.IZIN,
+            startDateWita = today,
+            endDateWita = today,
+            dayPortion = StaffLeaveDayPortion.HALF_DAY_PM,
+            reason = "Family clinic appointment after midday desk handover.",
+            status = StaffLeaveStatus.PENDING,
+            createdAtLabel = "$today 08:15 WITA",
+            createdAtMillis = System.currentTimeMillis() - 2_400_000L
+        ),
+        StaffLeaveRequest(
+            id = "lv_pilot_2",
+            staffUid = "usr_budi",
+            staffName = "Budianto Latif",
+            roleLabel = "Janitor",
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.SAKIT,
+            startDateWita = today,
+            endDateWita = today,
+            dayPortion = StaffLeaveDayPortion.FULL_DAY,
+            reason = "Fever rest (doctor note shared at Front Office).",
+            status = StaffLeaveStatus.APPROVED,
+            reviewedByUid = "usr_owner",
+            reviewedByName = "Kifry Hulalata (Owner)",
+            reviewNote = "Approved — get well soon.",
+            createdAtLabel = "$today 07:10 WITA",
+            createdAtMillis = System.currentTimeMillis() - 5_000_000L
         )
     )
 }

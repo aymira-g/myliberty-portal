@@ -24,6 +24,9 @@ import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
+import com.myliberty.portal.model.StaffLeaveDayPortion
+import com.myliberty.portal.model.StaffLeaveStatus
+import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
 import com.myliberty.portal.model.StaffTaskType
@@ -1212,5 +1215,72 @@ class PortalGovernanceAuditTest {
         // Operational Leader CAN pin/delete their branch task
         assertTrue(repo.toggleStaffTaskPin(opLeader, branchTask.id)?.isPinned == true)
         assertTrue(repo.deleteStaffTask(opLeader, branchTask.id) != null)
+    }
+
+    @Test
+    fun staffLeaveRequests_enforcesMakerCheckerNoSelfApprovalAndStaffOnlyScope() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val opLeader = repo.demoUsers.first { UserRole.OPERATIONAL_LEADER in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+        val today = WitaClock.todayYmd()
+
+        // Student CANNOT submit staff leave
+        val studentReq = repo.submitStaffLeaveRequest(
+            actor = student,
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.SAKIT,
+            startDateWita = today,
+            endDateWita = today,
+            dayPortion = StaffLeaveDayPortion.FULL_DAY,
+            reason = "Student should be blocked"
+        )
+        assertTrue("Student must NOT submit staff leave", studentReq == null)
+
+        // End date earlier than start date MUST be rejected
+        val badDates = repo.submitStaffLeaveRequest(
+            actor = frontOffice,
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.CUTI,
+            startDateWita = "2026-12-20",
+            endDateWita = "2026-12-18",
+            dayPortion = StaffLeaveDayPortion.FULL_DAY,
+            reason = "Invalid date order"
+        )
+        assertTrue("End date before start date must be rejected", badDates == null)
+
+        // Operational Leader submits their own leave -> CANNOT self-approve (Maker-Checker!)
+        val leaderLeave = repo.submitStaffLeaveRequest(
+            actor = opLeader,
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.DINAS_LUAR,
+            startDateWita = today,
+            endDateWita = today,
+            dayPortion = StaffLeaveDayPortion.FULL_DAY,
+            reason = "Attending provincial English competition"
+        )
+        assertTrue(leaderLeave != null)
+        assertFalse("Leader must NOT self-approve own leave", leaderLeave!!.canBeReviewedBy(opLeader))
+        assertTrue("Self-approval review must return null", repo.reviewStaffLeaveRequest(opLeader, leaderLeave.id, true) == null)
+
+        // Owner (different person) CAN approve Operational Leader's leave
+        val approved = repo.reviewStaffLeaveRequest(owner, leaderLeave.id, approve = true, reviewNote = "Safe travels!")
+        assertTrue(approved != null && approved.status == StaffLeaveStatus.APPROVED)
+        assertEquals(owner.uid, approved!!.reviewedByUid)
+
+        // Employee can cancel own PENDING leave, but NOT an already APPROVED leave
+        assertTrue("Cannot cancel already-approved leave", repo.cancelStaffLeaveRequest(opLeader, leaderLeave.id) == null)
+        val foPending = repo.submitStaffLeaveRequest(
+            actor = frontOffice,
+            branch = Branch.KOTA_GORONTALO,
+            leaveType = StaffLeaveType.IZIN,
+            startDateWita = today,
+            endDateWita = today,
+            dayPortion = StaffLeaveDayPortion.HALF_DAY_AM,
+            reason = "Personal errand"
+        )
+        assertTrue(foPending != null)
+        assertTrue("Employee can cancel own PENDING leave", repo.cancelStaffLeaveRequest(frontOffice, foPending!!.id) != null)
     }
 }

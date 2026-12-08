@@ -826,3 +826,91 @@ test('15. Staff Tasks & Leader Directives (/staffTasks): role & branch scoping +
   // Operational Leader CAN delete their branch task
   await assertSucceeds(deleteDoc(doc(opLeaderDb, 'staffTasks', 'tsk_kota_1')));
 });
+
+test('16. Staff Leave Requests (/staffLeaveRequests): Maker-Checker no self-approval & staff-only access', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_student_kota'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia@student.myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-2S3T-4U5V',
+      badgeActive: true,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const studentDb = testEnv.authenticatedContext('uid_student_kota').firestore();
+
+  const nowMs = Date.now();
+  const makeLeave = (id, staffUid, staffName, roleLabel) => ({
+    id,
+    staffUid,
+    staffName,
+    roleLabel,
+    branchId: 'kota_gorontalo',
+    leaveType: 'IZIN',
+    startDateWita: '2026-12-10',
+    endDateWita: '2026-12-10',
+    dayPortion: 'HALF_DAY_PM',
+    reason: 'Family clinic appointment',
+    status: 'PENDING',
+    reviewedByUid: null,
+    reviewedByName: null,
+    reviewNote: '',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Student CANNOT create staff leave
+  await assertFails(
+    setDoc(doc(studentDb, 'staffLeaveRequests', 'lv_stu_1'), makeLeave('lv_stu_1', 'uid_student_kota', 'Nadia', 'Student')),
+  );
+
+  // Operational Leader submits own leave -> CANNOT self-approve (Maker-Checker!)
+  await assertSucceeds(
+    setDoc(doc(opLeaderDb, 'staffLeaveRequests', 'lv_ol_1'), makeLeave('lv_ol_1', 'uid_op_leader_kota', 'Op Leader Kota', 'Operational Leader')),
+  );
+  await assertFails(
+    updateDoc(doc(opLeaderDb, 'staffLeaveRequests', 'lv_ol_1'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_op_leader_kota',
+      reviewedByName: 'Op Leader Kota',
+      reviewNote: 'Self-approve attempt',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner (different person) CAN approve Operational Leader's leave
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'staffLeaveRequests', 'lv_ol_1'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_owner',
+      reviewedByName: 'Hendra Podungge',
+      reviewNote: 'Approved',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Operational Leader CANNOT cancel an already-APPROVED leave
+  await assertFails(deleteDoc(doc(opLeaderDb, 'staffLeaveRequests', 'lv_ol_1')));
+
+  // Front Office submits own leave -> Student CANNOT read it -> Front Office CAN cancel while PENDING
+  await assertSucceeds(
+    setDoc(doc(foDb, 'staffLeaveRequests', 'lv_fo_1'), makeLeave('lv_fo_1', 'uid_fo_kota', 'Dedi Hamzah', 'Front Office')),
+  );
+  await assertFails(getDoc(doc(studentDb, 'staffLeaveRequests', 'lv_fo_1')));
+  await assertSucceeds(deleteDoc(doc(foDb, 'staffLeaveRequests', 'lv_fo_1')));
+});

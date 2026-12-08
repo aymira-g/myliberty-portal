@@ -27,6 +27,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffLeaveDayPortion
+import com.myliberty.portal.model.StaffLeaveRequest
+import com.myliberty.portal.model.StaffLeaveStatus
+import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTask
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
@@ -53,7 +57,8 @@ data class CloudSnapshot(
     val studentApplications: List<StudentApplication> = emptyList(),
     val tuitionPayments: List<TuitionPayment> = emptyList(),
     val progressReports: List<StudentProgressReport> = emptyList(),
-    val staffTasks: List<StaffTask> = emptyList()
+    val staffTasks: List<StaffTask> = emptyList(),
+    val staffLeaveRequests: List<StaffLeaveRequest> = emptyList()
 )
 
 /**
@@ -418,6 +423,32 @@ class FirebasePortalSync(
                 .mapNotNull { parseStaffTask(it) }
         }.getOrDefault(emptyList())
 
+        // 12. Staff Leave / Day-Off Requests (staff-only; students & parents excluded)
+        val staffLeaveRequests = runCatching {
+            if (!user.isEmployee) return@runCatching emptyList()
+            val snap = when {
+                user.canViewAllBranches ->
+                    db.collection("staffLeaveRequests")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(120).get().await()
+                user.canReviewStaffLeave ->
+                    db.collection("staffLeaveRequests")
+                        .whereIn("branchId", branchIds.take(10))
+                        .limit(120).get().await()
+                selfUids.size > 1 ->
+                    db.collection("staffLeaveRequests")
+                        .whereIn("staffUid", selfUids)
+                        .limit(60).get().await()
+                else ->
+                    db.collection("staffLeaveRequests")
+                        .whereEqualTo("staffUid", uid)
+                        .limit(60).get().await()
+            }
+            snap.documents
+                .sortedByDescending { it.getLong("createdAtMillis") ?: it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseStaffLeaveRequest(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -429,7 +460,8 @@ class FirebasePortalSync(
             studentApplications = studentApplications,
             tuitionPayments = tuitionPayments,
             progressReports = progressReports,
-            staffTasks = staffTasks
+            staffTasks = staffTasks,
+            staffLeaveRequests = staffLeaveRequests
         )
     }
 
@@ -1128,6 +1160,75 @@ class FirebasePortalSync(
             completedAtMillis = doc.getLong("completedAtMillis"),
             createdByUid = doc.getString("createdByUid").orEmpty(),
             createdByName = doc.getString("createdByName") ?: "Leader",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts),
+            createdAtMillis = createdAtMillis
+        )
+    }
+
+    suspend fun pushStaffLeaveRequest(req: StaffLeaveRequest): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "id" to req.id,
+            "staffUid" to actorUid,
+            "staffName" to req.staffName,
+            "roleLabel" to req.roleLabel,
+            "branchId" to req.branch.id,
+            "leaveType" to req.leaveType.id,
+            "startDateWita" to req.startDateWita,
+            "endDateWita" to req.endDateWita,
+            "dayPortion" to req.dayPortion.id,
+            "reason" to req.reason,
+            "status" to StaffLeaveStatus.PENDING.id,
+            "reviewedByUid" to null,
+            "reviewedByName" to null,
+            "reviewNote" to "",
+            "createdAtMillis" to req.createdAtMillis,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("staffLeaveRequests").document(req.id).set(payload).await()
+    }
+
+    suspend fun reviewStaffLeaveRequest(req: StaffLeaveRequest): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val updates = hashMapOf<String, Any?>(
+            "status" to req.status.id,
+            "reviewedByUid" to actorUid,
+            "reviewedByName" to (req.reviewedByName ?: "Leader"),
+            "reviewNote" to req.reviewNote,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("staffLeaveRequests").document(req.id).update(updates).await()
+    }
+
+    suspend fun deleteStaffLeaveRequest(requestId: String): Result<Unit> = runCatching {
+        db.collection("staffLeaveRequests").document(requestId).delete().await()
+    }
+
+    private fun parseStaffLeaveRequest(doc: DocumentSnapshot): StaffLeaveRequest? {
+        val staffUid = doc.getString("staffUid") ?: return null
+        val staffName = doc.getString("staffName") ?: "Staff"
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val leaveType = StaffLeaveType.entries.firstOrNull { it.id == doc.getString("leaveType") } ?: StaffLeaveType.IZIN
+        val dayPortion = StaffLeaveDayPortion.entries.firstOrNull { it.id == doc.getString("dayPortion") } ?: StaffLeaveDayPortion.FULL_DAY
+        val status = StaffLeaveStatus.entries.firstOrNull { it.id == doc.getString("status") } ?: StaffLeaveStatus.PENDING
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        val createdAtMillis = doc.getLong("createdAtMillis") ?: ts.time
+        return StaffLeaveRequest(
+            id = doc.id,
+            staffUid = staffUid,
+            staffName = staffName,
+            roleLabel = doc.getString("roleLabel") ?: "Staff",
+            branch = branch,
+            leaveType = leaveType,
+            startDateWita = doc.getString("startDateWita") ?: WitaClock.todayYmd(),
+            endDateWita = doc.getString("endDateWita") ?: WitaClock.todayYmd(),
+            dayPortion = dayPortion,
+            reason = doc.getString("reason").orEmpty(),
+            status = status,
+            reviewedByUid = doc.getString("reviewedByUid"),
+            reviewedByName = doc.getString("reviewedByName"),
+            reviewNote = doc.getString("reviewNote").orEmpty(),
             createdAtLabel = WitaClock.formatDateTimeWita(ts),
             createdAtMillis = createdAtMillis
         )
