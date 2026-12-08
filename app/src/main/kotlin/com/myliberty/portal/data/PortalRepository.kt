@@ -798,8 +798,8 @@ class PortalRepository {
             ageGroup = ageGroup,
             academicLevel = if (division.hasAcademicLevels) academicLevel else null,
             enrolledStudentIds = emptyList(),
-            maxCapacity = maxCapacity.coerceIn(1, 100),
-            minQuorum = minQuorum.coerceIn(1, 50),
+            maxCapacity = maxCapacity.coerceIn(1, 50),
+            minQuorum = minQuorum.coerceIn(1, maxCapacity.coerceIn(1, 50)),
             status = status,
             instructorUid = matchedInstructorUid
         )
@@ -833,7 +833,7 @@ class PortalRepository {
         val idx = timetableEntries.indexOfFirst { it.id == entryId }
         if (idx < 0) return null
         val old = timetableEntries[idx]
-        val nextCap = (maxCapacity ?: old.maxCapacity).coerceIn(1, 100)
+        val nextCap = (maxCapacity ?: old.maxCapacity).coerceIn(old.enrolledCount.coerceAtLeast(1), 50)
         val nextStatus = status ?: old.status
         val nextInstructorName = instructorName.trim().ifBlank { old.instructorName }
         val nextInstructorUid = demoUsers.firstOrNull {
@@ -851,7 +851,7 @@ class PortalRepository {
             ageGroup = ageGroup,
             academicLevel = if (division.hasAcademicLevels) academicLevel else null,
             maxCapacity = nextCap,
-            minQuorum = (minQuorum ?: old.minQuorum).coerceIn(1, 50),
+            minQuorum = (minQuorum ?: old.minQuorum).coerceIn(1, nextCap),
             status = nextStatus,
             instructorUid = nextInstructorUid
         )
@@ -899,6 +899,8 @@ class PortalRepository {
         if (!batch.canEnrollMore) return null
         val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
         if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
+        if (batch.branch !in student.allBranches) return null
+        if (student.studentDivision != null && student.studentDivision != batch.division) return null
         if (batch.enrolledStudentIds.any { student.matchesUid(it) }) return batch
 
         val updatedIds = batch.enrolledStudentIds + student.uid
@@ -962,7 +964,11 @@ class PortalRepository {
         }
         if (!toBatch.canEnrollMore) return null
         val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
-        if (!student.badgeActive) return null
+        if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
+        if (fromBatch.enrolledStudentIds.none { student.matchesUid(it) }) return null
+        if (toBatch.enrolledStudentIds.any { student.matchesUid(it) }) return null
+        if (toBatch.branch !in student.allBranches) return null
+        if (student.studentDivision != null && student.studentDivision != toBatch.division) return null
 
         val nextFromIds = fromBatch.enrolledStudentIds.filterNot { student.matchesUid(it) }
         val nextFromStatus = if (fromBatch.status == ClassBatchStatus.FULL && nextFromIds.size < fromBatch.maxCapacity) {
@@ -1968,9 +1974,15 @@ class PortalRepository {
 
         val cleanUid = substituteUid?.trim()?.takeIf { it.isNotBlank() }
         val cleanName = substituteName?.trim()?.takeIf { it.isNotBlank() }?.take(100)
-        // Both must be present or both null
+        // Both must be present or both null; prevent assigning the permanent instructor as their own substitute
         val finalUid = if (cleanUid != null && cleanName != null) cleanUid else null
         val finalName = if (cleanUid != null && cleanName != null) cleanName else null
+        if (finalUid != null &&
+            ((existing.instructorUid != null && existing.instructorUid == finalUid) ||
+                existing.instructorName.equals(finalName, ignoreCase = true))
+        ) {
+            return null
+        }
 
         val updated = existing.copy(
             substituteInstructorUid = finalUid,

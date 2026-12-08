@@ -1961,4 +1961,89 @@ class PortalGovernanceAuditTest {
             repo.canUserEditStudentAttendance(frontOffice, sampleRecord)
         )
     }
+
+    @Test
+    fun classBatchesAuditUpgrades_enforceDivisionBranchTransferSelfSubAndCapacity50() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val instructor = repo.demoUsers.first { UserRole.INSTRUCTOR in it.allRoles }
+        val courseStudent = repo.demoUsers.first {
+            UserRole.STUDENT in it.allRoles && it.studentDivision == Division.ENGLISH_COURSE
+        }
+        val otherBranch = Branch.entries.first { it != courseStudent.primaryBranch }
+
+        // 1. Capacity capped at 50 & minQuorum clamped <= maxCapacity
+        val courseBatch = repo.addTimetableEntry(
+            branch = courseStudent.primaryBranch,
+            division = Division.ENGLISH_COURSE,
+            className = "Audit Batch A",
+            room = "Room A",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Mon",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName,
+            maxCapacity = 90,
+            minQuorum = 60
+        )
+        assertEquals(50, courseBatch.maxCapacity)
+        assertEquals(50, courseBatch.minQuorum)
+
+        // 2. Wrong-division & wrong-branch enrollment blocked
+        val kidsBatch = repo.addTimetableEntry(
+            branch = courseStudent.primaryBranch,
+            division = Division.KIDS_DIVISION,
+            className = "Kids Batch",
+            room = "Room K",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Tue",
+            startTime = "09:00",
+            endTime = "10:30",
+            ageGroup = AgeGroup.KIDS_COURSE,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        assertTrue("Course student must NOT be enrolled in Kids batch", repo.enrollStudentInClass(kidsBatch.id, courseStudent.uid, owner) == null)
+
+        val otherBranchBatch = repo.addTimetableEntry(
+            branch = otherBranch,
+            division = Division.ENGLISH_COURSE,
+            className = "Other Branch Batch",
+            room = "Room B",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Wed",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        assertTrue("Student from another branch must NOT be enrolled", repo.enrollStudentInClass(otherBranchBatch.id, courseStudent.uid, owner) == null)
+
+        // 3. Transfer requires student actually enrolled in source batch
+        val destBatch = repo.addTimetableEntry(
+            branch = courseStudent.primaryBranch,
+            division = Division.ENGLISH_COURSE,
+            className = "Audit Batch B",
+            room = "Room B2",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Thu",
+            startTime = "14:00",
+            endTime = "15:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        assertTrue("Transfer must fail if student is NOT in source batch", repo.transferStudentBetweenClasses(courseBatch.id, destBatch.id, courseStudent.uid, owner) == null)
+        assertTrue(repo.enrollStudentInClass(courseBatch.id, courseStudent.uid, owner) != null)
+        assertTrue("Transfer succeeds once enrolled in source batch", repo.transferStudentBetweenClasses(courseBatch.id, destBatch.id, courseStudent.uid, owner) != null)
+
+        // 4. Cannot assign permanent instructor as their own substitute
+        assertTrue(
+            "Permanent instructor must NOT be assigned as their own substitute",
+            repo.setSubstituteInstructor(courseBatch.id, instructor.uid, instructor.displayName, owner) == null
+        )
+    }
 }

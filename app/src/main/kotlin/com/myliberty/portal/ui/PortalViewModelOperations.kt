@@ -458,6 +458,7 @@ fun PortalViewModel.deleteBranchEvent(eventId: String) {
 fun PortalViewModel.setSubstituteInstructor(classId: String, substituteUid: String?, substituteName: String?) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val previous = repository.timetableEntries.firstOrNull { it.id == classId } ?: return
     val updated = repository.setSubstituteInstructor(classId, substituteUid, substituteName, user) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
     _uiState.update {
@@ -479,11 +480,18 @@ fun PortalViewModel.setSubstituteInstructor(classId: String, substituteUid: Stri
                 substituteUid = updated.substituteInstructorUid,
                 substituteName = updated.substituteInstructorName
             )
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
             if (res.isFailure) {
+                val idx = repository.timetableEntries.indexOfFirst { it.id == classId }
+                if (idx >= 0) repository.timetableEntries[idx] = previous
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud update failed (Substitute): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        timetable = repository.timetableEntries.toList(),
+                        bannerMessage = "Cloud update failed (Substitute): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                persistOfflineCache()
+            } else {
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
             }
         }
     }

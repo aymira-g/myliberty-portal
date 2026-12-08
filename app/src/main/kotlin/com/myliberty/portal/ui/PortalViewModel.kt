@@ -2182,10 +2182,20 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(entry)
+                if (res.isFailure) {
+                    repository.timetableEntries.removeAll { it.id == entry.id }
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud save failed (Class): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, entry.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud save failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Class saved, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }
@@ -2211,6 +2221,7 @@ class PortalViewModel(
         val user = state.currentUser ?: return
         if (!user.canManageClasses) return
         if (!user.isOwner && branch !in user.allBranches) return
+        val previous = repository.timetableEntries.firstOrNull { it.id == entryId } ?: return
         val updated = repository.updateTimetableEntry(
             entryId = entryId,
             branch = branch,
@@ -2240,10 +2251,21 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(updated)
+                if (res.isFailure) {
+                    val idx = repository.timetableEntries.indexOfFirst { it.id == entryId }
+                    if (idx >= 0) repository.timetableEntries[idx] = previous
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud update failed (Class): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud update failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Class updated, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }
@@ -2274,10 +2296,22 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.deleteTimetableEntry(removed.id)
+                if (res.isFailure) {
+                    if (repository.timetableEntries.none { it.id == removed.id }) {
+                        repository.timetableEntries.add(0, removed)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud delete failed (Class): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud delete failed (Class): ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Class deleted, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }
@@ -2286,6 +2320,7 @@ class PortalViewModel(
     fun enrollStudentInClass(classId: String, studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        val previous = repository.timetableEntries.firstOrNull { it.id == classId } ?: return
         val updated = repository.enrollStudentInClass(classId, studentUid, user) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
@@ -2299,10 +2334,21 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(updated)
+                if (res.isFailure) {
+                    val idx = repository.timetableEntries.indexOfFirst { it.id == classId }
+                    if (idx >= 0) repository.timetableEntries[idx] = previous
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud enroll failed: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud enroll failed: ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Student enrolled, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }
@@ -2311,6 +2357,7 @@ class PortalViewModel(
     fun removeStudentFromClass(classId: String, studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        val previous = repository.timetableEntries.firstOrNull { it.id == classId } ?: return
         val updated = repository.removeStudentFromClass(classId, studentUid, user) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
@@ -2324,10 +2371,21 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.syncTimetableEntry(updated)
+                if (res.isFailure) {
+                    val idx = repository.timetableEntries.indexOfFirst { it.id == classId }
+                    if (idx >= 0) repository.timetableEntries[idx] = previous
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud update failed: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud update failed: ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Student removed, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }
@@ -2336,6 +2394,8 @@ class PortalViewModel(
     fun transferStudentBetweenClasses(fromClassId: String, toClassId: String, studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        val previousFrom = repository.timetableEntries.firstOrNull { it.id == fromClassId } ?: return
+        val previousTo = repository.timetableEntries.firstOrNull { it.id == toClassId } ?: return
         val pair = repository.transferStudentBetweenClasses(fromClassId, toClassId, studentUid, user) ?: return
         val (updatedFrom, updatedTo) = pair
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -2349,12 +2409,25 @@ class PortalViewModel(
         persistOfflineCache()
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                val r1 = firebaseSync.syncTimetableEntry(updatedFrom)
-                val r2 = firebaseSync.syncTimetableEntry(updatedTo)
+                // Single atomic Firestore WriteBatch guarantees both batches commit together or neither changes!
+                val res = firebaseSync.syncTimetableTransferAtomic(updatedFrom, updatedTo)
+                if (res.isFailure) {
+                    val fromIdx = repository.timetableEntries.indexOfFirst { it.id == fromClassId }
+                    val toIdx = repository.timetableEntries.indexOfFirst { it.id == toClassId }
+                    if (fromIdx >= 0) repository.timetableEntries[fromIdx] = previousFrom
+                    if (toIdx >= 0) repository.timetableEntries[toIdx] = previousTo
+                    _uiState.update {
+                        it.copy(
+                            timetable = repository.timetableEntries.toList(),
+                            bannerMessage = "Cloud transfer failed (rolled back): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    persistOfflineCache()
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updatedTo.branch.id) } ?: Result.success(Unit)
-                if (r1.isFailure || r2.isFailure || auditRes.isFailure) {
-                    val err = r1.exceptionOrNull() ?: r2.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update { it.copy(bannerMessage = "Cloud transfer failed: ${err?.localizedMessage ?: "rejected"}") }
+                if (auditRes.isFailure) {
+                    _uiState.update { it.copy(bannerMessage = "Student transferred, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}") }
                 }
             }
         }

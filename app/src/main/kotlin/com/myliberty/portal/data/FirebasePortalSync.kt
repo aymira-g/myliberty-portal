@@ -765,28 +765,41 @@ class FirebasePortalSync(
         db.collection("guardianLinks").document(docId).delete().await()
     }
 
+    private fun timetablePayload(entry: TimetableEntry): HashMap<String, Any?> = hashMapOf(
+        "branchId" to entry.branch.id,
+        "divisionId" to entry.division.id,
+        "className" to entry.className,
+        "room" to entry.room,
+        "instructorName" to entry.instructorName,
+        "dayOfWeek" to entry.dayOfWeek,
+        "startTime" to entry.startTime,
+        "endTime" to entry.endTime,
+        "ageGroup" to entry.ageGroup?.id,
+        "academicLevel" to entry.academicLevel?.id,
+        "enrolledStudentIds" to entry.enrolledStudentIds,
+        "maxCapacity" to entry.maxCapacity.coerceIn(1, 50),
+        "minQuorum" to entry.minQuorum.coerceIn(1, entry.maxCapacity.coerceIn(1, 50)),
+        "status" to entry.status.name,
+        "substituteInstructorUid" to entry.substituteInstructorUid,
+        "substituteInstructorName" to entry.substituteInstructorName,
+        "instructorUid" to entry.instructorUid
+    )
+
     suspend fun syncTimetableEntry(entry: TimetableEntry): Result<Unit> = runCatching {
         if (auth.currentUser == null) return@runCatching
-        val payload = hashMapOf<String, Any?>(
-            "branchId" to entry.branch.id,
-            "divisionId" to entry.division.id,
-            "className" to entry.className,
-            "room" to entry.room,
-            "instructorName" to entry.instructorName,
-            "dayOfWeek" to entry.dayOfWeek,
-            "startTime" to entry.startTime,
-            "endTime" to entry.endTime,
-            "ageGroup" to entry.ageGroup?.id,
-            "academicLevel" to entry.academicLevel?.id,
-            "enrolledStudentIds" to entry.enrolledStudentIds,
-            "maxCapacity" to entry.maxCapacity,
-            "minQuorum" to entry.minQuorum,
-            "status" to entry.status.name,
-            "substituteInstructorUid" to entry.substituteInstructorUid,
-            "substituteInstructorName" to entry.substituteInstructorName,
-            "instructorUid" to entry.instructorUid
-        )
-        db.collection("timetables").document(entry.id).set(payload).await()
+        db.collection("timetables").document(entry.id).set(timetablePayload(entry)).await()
+    }
+
+    /** Atomically commits both source and destination Class Batches in a single Firestore WriteBatch ($0). */
+    suspend fun syncTimetableTransferAtomic(
+        updatedFrom: TimetableEntry,
+        updatedTo: TimetableEntry
+    ): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        val batch = db.batch()
+        batch.set(db.collection("timetables").document(updatedFrom.id), timetablePayload(updatedFrom))
+        batch.set(db.collection("timetables").document(updatedTo.id), timetablePayload(updatedTo))
+        batch.commit().await()
     }
 
     /** Narrow substitute-only update so Instructor Leader can assign/clear substitutes without full batch write permissions. */
@@ -992,7 +1005,7 @@ class FirebasePortalSync(
             ageGroup = AgeGroup.entries.firstOrNull { it.id == doc.getString("ageGroup") },
             academicLevel = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") },
             enrolledStudentIds = (doc.get("enrolledStudentIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
-            maxCapacity = (doc.getLong("maxCapacity") ?: 15L).toInt().coerceIn(1, 100),
+            maxCapacity = (doc.getLong("maxCapacity") ?: 15L).toInt().coerceIn(1, 50),
             minQuorum = (doc.getLong("minQuorum") ?: 4L).toInt().coerceIn(1, 50),
             status = ClassBatchStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ClassBatchStatus.OPEN,
             substituteInstructorUid = doc.getString("substituteInstructorUid"),

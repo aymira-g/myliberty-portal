@@ -129,33 +129,49 @@ fun ClassManagementScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingBatch by remember { mutableStateOf<TimetableEntry?>(null) }
+    var deletingBatch by remember { mutableStateOf<TimetableEntry?>(null) }
+    var removingStudentTarget by remember { mutableStateOf<Pair<TimetableEntry, PortalUser>?>(null) }
     var enrollingBatch by remember { mutableStateOf<TimetableEntry?>(null) }
     var substituteBatch by remember { mutableStateOf<TimetableEntry?>(null) }
     var transferTarget by remember { mutableStateOf<Pair<TimetableEntry, PortalUser>?>(null) }
 
-    val scopedBatches = remember(state.timetable, user) {
-        if (user.canViewAllBranches || user.hasProvinceWideAcademicScope) {
+    val branchFilterOptions = remember(user.uid, user.canViewAllBranches, user.hasProvinceWideAcademicScope, user.allBranches) {
+        when {
+            user.canViewAllBranches || user.hasProvinceWideAcademicScope -> listOf<Branch?>(null) + Branch.entries
+            user.allBranches.size > 1 -> listOf<Branch?>(null) + user.allBranches
+            else -> emptyList()
+        }
+    }
+    var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
+
+    val scopedBatches = remember(state.timetable, user, selectedBranchFilter) {
+        val base = if (user.canViewAllBranches || user.hasProvinceWideAcademicScope) {
             state.timetable
         } else {
             state.timetable.filter { it.branch in user.allBranches }
         }
+        if (selectedBranchFilter == null) base else base.filter { it.branch == selectedBranchFilter }
     }
 
     val kpis = remember(scopedBatches) { ClassScheduleAnalyzer.computeKpis(scopedBatches) }
     val conflicts = remember(scopedBatches) { ClassScheduleAnalyzer.findScheduleConflicts(scopedBatches) }
 
+    val dayOrder = remember { mapOf("Mon" to 1, "Tue" to 2, "Wed" to 3, "Thu" to 4, "Fri" to 5, "Sat" to 6, "Sun" to 7) }
     val filteredBatches = remember(scopedBatches, selectedTab, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        scopedBatches.filter { b ->
-            val matchesTab = if (selectedTab == 0) b.status.isActiveBatch else !b.status.isActiveBatch
-            val matchesQuery = q.isEmpty() ||
-                b.className.lowercase().contains(q) ||
-                b.room.lowercase().contains(q) ||
-                b.instructorName.lowercase().contains(q) ||
-                b.division.displayName.lowercase().contains(q) ||
-                b.branch.displayName.lowercase().contains(q)
-            matchesTab && matchesQuery
-        }
+        scopedBatches
+            .filter { b ->
+                val matchesTab = if (selectedTab == 0) b.status.isActiveBatch else !b.status.isActiveBatch
+                val matchesQuery = q.isEmpty() ||
+                    b.className.lowercase().contains(q) ||
+                    b.room.lowercase().contains(q) ||
+                    b.instructorName.lowercase().contains(q) ||
+                    (b.substituteInstructorName?.lowercase()?.contains(q) == true) ||
+                    b.division.displayName.lowercase().contains(q) ||
+                    b.branch.displayName.lowercase().contains(q)
+                matchesTab && matchesQuery
+            }
+            .sortedWith(compareBy<TimetableEntry> { dayOrder[it.dayOfWeek] ?: 9 }.thenBy { it.startTime })
     }
 
     val allowedBranches = remember(user) {
@@ -270,6 +286,18 @@ fun ClassManagementScreen(
             }
         }
 
+        if (branchFilterOptions.size > 1) {
+            item {
+                LibertyDropdown(
+                    label = "Branch Scope",
+                    selectedText = selectedBranchFilter?.displayName ?: "All 6 Gorontalo Branches",
+                    options = branchFilterOptions,
+                    optionLabel = { it?.displayName ?: "All 6 Gorontalo Branches" },
+                    onSelect = { selectedBranchFilter = it }
+                )
+            }
+        }
+
         item {
             LibertySearchField(
                 value = searchQuery,
@@ -305,10 +333,10 @@ fun ClassManagementScreen(
                         (user.isOwner || UserRole.INSTRUCTOR_LEADER in user.allRoles || batch.branch in user.allBranches),
                     onEnrollClick = { enrollingBatch = batch },
                     onEditClick = { editingBatch = batch },
-                    onDeleteClick = { onDeleteBatch(batch.id) },
+                    onDeleteClick = { deletingBatch = batch },
                     onAssignSubstituteClick = { substituteBatch = batch },
                     onTransferStudent = { stu -> transferTarget = batch to stu },
-                    onRemoveStudent = { stu -> onRemoveStudent(batch.id, stu.uid) }
+                    onRemoveStudent = { stu -> removingStudentTarget = batch to stu }
                 )
             }
         }
@@ -319,6 +347,7 @@ fun ClassManagementScreen(
             title = "Create Class Batch",
             existing = null,
             allowedBranches = allowedBranches,
+            allUsers = state.demoUsers,
             onDismiss = { showCreateDialog = false },
             onSave = { br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status ->
                 onCreateBatch(br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status)
@@ -332,6 +361,7 @@ fun ClassManagementScreen(
             title = "Edit Class Batch",
             existing = target,
             allowedBranches = allowedBranches,
+            allUsers = state.demoUsers,
             onDismiss = { editingBatch = null },
             onSave = { br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status ->
                 onUpdateBatch(target.id, br, div, name, room, instr, day, start, end, age, lvl, cap, quorum, status)
@@ -340,10 +370,51 @@ fun ClassManagementScreen(
         )
     }
 
+    deletingBatch?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingBatch = null },
+            title = { Text("Delete Empty Batch?") },
+            text = { Text("Remove \"${target.className}\" (${target.branch.displayName}) from the timetable? This will be recorded in the Audit Log.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteBatch(target.id)
+                        deletingBatch = null
+                    }
+                ) { Text("Delete Batch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingBatch = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    removingStudentTarget?.let { (batch, stu) ->
+        AlertDialog(
+            onDismissRequest = { removingStudentTarget = null },
+            title = { Text("Remove Student from Batch?") },
+            text = { Text("Remove ${stu.displayName} from ${batch.className}? You can re-enroll them anytime.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRemoveStudent(batch.id, stu.uid)
+                        removingStudentTarget = null
+                    }
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removingStudentTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     substituteBatch?.let { batch ->
         val eligibleSubs = remember(state.demoUsers, batch) {
             state.demoUsers.filter { u ->
+                val isPermanent = (batch.instructorUid != null && u.matchesUid(batch.instructorUid)) ||
+                    u.displayName.equals(batch.instructorName, ignoreCase = true)
                 u.badgeActive &&
+                    !isPermanent &&
                     (UserRole.INSTRUCTOR in u.allRoles || UserRole.INSTRUCTOR_LEADER in u.allRoles) &&
                     (batch.branch in u.allBranches || UserRole.INSTRUCTOR_LEADER in u.allRoles)
             }.sortedBy { it.displayName }
@@ -403,12 +474,20 @@ fun ClassManagementScreen(
 
     enrollingBatch?.let { batch ->
         val eligibleStudents = remember(state.demoUsers, batch) {
-            state.demoUsers.filter { u ->
-                u.badgeActive &&
-                    UserRole.STUDENT in u.allRoles &&
-                    batch.branch in u.allBranches &&
-                    batch.enrolledStudentIds.none { u.matchesUid(it) }
-            }
+            state.demoUsers
+                .filter { u ->
+                    u.badgeActive &&
+                        UserRole.STUDENT in u.allRoles &&
+                        batch.branch in u.allBranches &&
+                        (u.studentDivision == null || u.studentDivision == batch.division) &&
+                        batch.enrolledStudentIds.none { u.matchesUid(it) }
+                }
+                .sortedWith(
+                    compareByDescending<PortalUser> {
+                        (batch.academicLevel == null || it.academicLevel == batch.academicLevel) &&
+                            (batch.ageGroup == null || it.ageGroup == batch.ageGroup)
+                    }.thenBy { it.displayName }
+                )
         }
         var selectedStudent by remember(eligibleStudents) { mutableStateOf(eligibleStudents.firstOrNull()) }
         AlertDialog(
@@ -456,11 +535,13 @@ fun ClassManagementScreen(
     }
 
     transferTarget?.let { (fromBatch, student) ->
-        val targetBatches = remember(scopedBatches, fromBatch) {
+        val targetBatches = remember(scopedBatches, fromBatch, student) {
             scopedBatches.filter {
                 it.id != fromBatch.id &&
                     it.branch == fromBatch.branch &&
-                    it.canEnrollMore
+                    it.canEnrollMore &&
+                    (student.studentDivision == null || it.division == student.studentDivision) &&
+                    it.enrolledStudentIds.none { id -> student.matchesUid(id) }
             }
         }
         var chosenTarget by remember(targetBatches) { mutableStateOf(targetBatches.firstOrNull()) }
@@ -715,6 +796,7 @@ private fun ClassBatchFormDialog(
     title: String,
     existing: TimetableEntry?,
     allowedBranches: List<Branch>,
+    allUsers: List<PortalUser>,
     onDismiss: () -> Unit,
     onSave: (
         Branch, Division, String, String, String, String, String, String,
@@ -736,6 +818,37 @@ private fun ClassBatchFormDialog(
     var status by remember { mutableStateOf(existing?.status ?: ClassBatchStatus.OPEN) }
 
     val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    val branchInstructors = remember(allUsers, branch) {
+        allUsers.filter { u ->
+            u.badgeActive &&
+                (UserRole.INSTRUCTOR in u.allRoles || UserRole.INSTRUCTOR_LEADER in u.allRoles) &&
+                (branch in u.allBranches || UserRole.INSTRUCTOR_LEADER in u.allRoles)
+        }.sortedBy { it.displayName }
+    }
+    val ageGroupsForDivision = remember(division) {
+        when (division) {
+            Division.ENGLISH_COURSE -> AgeGroup.entries.filter { !it.isKidsDivision }
+            Division.KIDS_DIVISION -> AgeGroup.entries.filter { it.isKidsDivision }
+            else -> emptyList()
+        }
+    }
+    val timeRegex = remember { Regex("^([01]\\d|2[0-3]):[0-5]\\d$") }
+    val cleanStart = startTime.trim()
+    val cleanEnd = endTime.trim()
+    val parsedCap = maxCapacityText.toIntOrNull()
+    val parsedQuorum = minQuorumText.toIntOrNull()
+    val minAllowedCap = (existing?.enrolledCount ?: 0).coerceAtLeast(1)
+    val validationError = when {
+        !timeRegex.matches(cleanStart) || !timeRegex.matches(cleanEnd) ->
+            "Use 24-hour HH:mm format for Start and End times (e.g., 14:00)."
+        cleanEnd <= cleanStart ->
+            "End time must be after Start time."
+        parsedCap == null || parsedCap !in minAllowedCap..50 ->
+            "Max Seats must be between $minAllowedCap and 50."
+        parsedQuorum == null || parsedQuorum !in 1..parsedCap ->
+            "Min Quorum must be between 1 and Max Seats ($parsedCap)."
+        else -> null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -761,7 +874,16 @@ private fun ClassBatchFormDialog(
                     selectedText = division.displayName,
                     options = Division.entries,
                     optionLabel = { it.displayName },
-                    onSelect = { division = it }
+                    onSelect = { nextDiv ->
+                        division = nextDiv
+                        if (!nextDiv.hasAcademicLevels) academicLevel = null
+                        val allowedForNext = when (nextDiv) {
+                            Division.ENGLISH_COURSE -> AgeGroup.entries.filter { !it.isKidsDivision }
+                            Division.KIDS_DIVISION -> AgeGroup.entries.filter { it.isKidsDivision }
+                            else -> emptyList()
+                        }
+                        if (ageGroup != null && ageGroup !in allowedForNext) ageGroup = null
+                    }
                 )
                 OutlinedTextField(
                     value = className,
@@ -803,6 +925,19 @@ private fun ClassBatchFormDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                if (branchInstructors.isNotEmpty()) {
+                    val instructorOptions: List<PortalUser?> = branchInstructors + null
+                    LibertyDropdown(
+                        label = "Select Branch Instructor",
+                        selectedText = branchInstructors.firstOrNull { it.displayName.equals(instructorName, ignoreCase = true) }?.displayName
+                            ?: if (instructorName.isBlank()) "Choose instructor" else "Custom: $instructorName",
+                        options = instructorOptions,
+                        optionLabel = { it?.let { u -> "${u.displayName} (${u.rolesSummary})" } ?: "Other / Custom Name" },
+                        onSelect = { picked ->
+                            if (picked != null) instructorName = picked.displayName
+                        }
+                    )
+                }
                 OutlinedTextField(
                     value = instructorName,
                     onValueChange = { instructorName = it },
@@ -813,8 +948,8 @@ private fun ClassBatchFormDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = maxCapacityText,
-                        onValueChange = { maxCapacityText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Max Seats") },
+                        onValueChange = { maxCapacityText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Max Seats (1-50)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -835,24 +970,42 @@ private fun ClassBatchFormDialog(
                     optionLabel = { it.label },
                     onSelect = { status = it }
                 )
+                if (ageGroupsForDivision.isNotEmpty()) {
+                    val ageOptions: List<AgeGroup?> = listOf(null) + ageGroupsForDivision
+                    LibertyDropdown(
+                        label = "Age Group",
+                        selectedText = ageGroup?.displayName ?: "Any Age Group",
+                        options = ageOptions,
+                        optionLabel = { it?.let { ag -> "${ag.displayName} (${ag.ageOrGradeHint})" } ?: "Any Age Group" },
+                        onSelect = { ageGroup = it }
+                    )
+                }
                 if (division.hasAcademicLevels) {
+                    val levelOptions: List<AcademicLevel?> = listOf(null) + AcademicLevel.entries
                     LibertyDropdown(
                         label = "Academic Level (Course)",
                         selectedText = academicLevel?.displayName ?: "Any Level",
-                        options = AcademicLevel.entries,
-                        optionLabel = { it.displayName },
+                        options = levelOptions,
+                        optionLabel = { it?.displayName ?: "Any Level" },
                         onSelect = { academicLevel = it }
+                    )
+                }
+                validationError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusError
                     )
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = className.isNotBlank() && room.isNotBlank() && instructorName.isNotBlank(),
+                enabled = className.isNotBlank() && room.isNotBlank() && instructorName.isNotBlank() && validationError == null,
                 onClick = {
-                    val cap = (maxCapacityText.toIntOrNull() ?: 15).coerceIn(1, 100)
-                    val quorum = (minQuorumText.toIntOrNull() ?: 4).coerceIn(1, 50)
-                    onSave(branch, division, className, room, instructorName, dayOfWeek, startTime, endTime, ageGroup, academicLevel, cap, quorum, status)
+                    val cap = (parsedCap ?: 15).coerceIn(minAllowedCap, 50)
+                    val quorum = (parsedQuorum ?: 4).coerceIn(1, cap)
+                    onSave(branch, division, className.trim(), room.trim(), instructorName.trim(), dayOfWeek, cleanStart, cleanEnd, ageGroup, academicLevel, cap, quorum, status)
                 }
             ) {
                 Text("Save Batch")

@@ -52,12 +52,12 @@ rules_version = '2';
 //   - instructorName: string (required, 1..100 chars)
 //   - dayOfWeek: string (required, Mon..Sun)
 //   - startTime: string (required, HH:MM 24h)
-//   - endTime: string (required, HH:MM 24h)
+//   - endTime: string (required, HH:MM 24h, > startTime)
 //   - ageGroup: string (optional/nullable, valid AgeGroup ID)
 //   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
-//   - enrolledStudentIds: list<string> (optional/nullable, <= 50 items)
-//   - maxCapacity: int (optional/nullable, 1..100)
-//   - minQuorum: int (optional/nullable, 1..50)
+//   - enrolledStudentIds: list<string> (optional/nullable, <= 50 items, <= maxCapacity when both present)
+//   - maxCapacity: int (optional/nullable, 1..50)
+//   - minQuorum: int (optional/nullable, 1..50, <= maxCapacity when both present)
 //   - status: string (optional/nullable, OPEN | IN_PROGRESS | FULL | COMPLETED | CANCELLED)
 //   - substituteInstructorUid: string (optional/nullable, 1..128 chars; paired with substituteInstructorName)
 //   - substituteInstructorName: string (optional/nullable, 1..100 chars; paired with substituteInstructorUid)
@@ -711,6 +711,9 @@ service cloud.firestore {
     }
 
     function isValidTimetableEntry(data) {
+      let hasEnrolled = 'enrolledStudentIds' in data && data.enrolledStudentIds != null;
+      let hasMaxCap = 'maxCapacity' in data && data.maxCapacity != null;
+      let hasMinQuorum = 'minQuorum' in data && data.minQuorum != null;
       let hasSubUid = 'substituteInstructorUid' in data && data.substituteInstructorUid != null;
       let hasSubName = 'substituteInstructorName' in data && data.substituteInstructorName != null;
       return hasOnlyAllowedFields([
@@ -735,14 +738,19 @@ service cloud.firestore {
              data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] &&
              isValidTimeHm(data.startTime) &&
              isValidTimeHm(data.endTime) &&
+             data.endTime > data.startTime &&
              (!('ageGroup' in data) || data.ageGroup == null || isValidAgeGroup(data.ageGroup)) &&
              (!('academicLevel' in data) || data.academicLevel == null || isValidAcademicLevel(data.academicLevel)) &&
-             (!('enrolledStudentIds' in data) || data.enrolledStudentIds == null ||
+             (!hasEnrolled ||
               (data.enrolledStudentIds is list && data.enrolledStudentIds.size() <= 50)) &&
-             (!('maxCapacity' in data) || data.maxCapacity == null ||
-              (data.maxCapacity is int && data.maxCapacity >= 1 && data.maxCapacity <= 100)) &&
-             (!('minQuorum' in data) || data.minQuorum == null ||
+             (!hasMaxCap ||
+              (data.maxCapacity is int && data.maxCapacity >= 1 && data.maxCapacity <= 50)) &&
+             (!hasMinQuorum ||
               (data.minQuorum is int && data.minQuorum >= 1 && data.minQuorum <= 50)) &&
+             (!(hasEnrolled && hasMaxCap) ||
+              data.enrolledStudentIds.size() <= data.maxCapacity) &&
+             (!(hasMinQuorum && hasMaxCap) ||
+              data.minQuorum <= data.maxCapacity) &&
              (!('status' in data) || data.status == null ||
               (data.status is string &&
                data.status in ['OPEN', 'IN_PROGRESS', 'FULL', 'COMPLETED', 'CANCELLED'])) &&
