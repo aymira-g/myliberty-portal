@@ -1693,4 +1693,90 @@ class PortalGovernanceAuditTest {
             repo.branchEvents.all { it.audience == BranchEventAudience.ALL_USERS }
         )
     }
+
+    @Test
+    fun timetableAuditUpgrades_enforceRosterMembershipHolidayBlockInstructorUidAndFullCache() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val studentA = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+        val studentB = repo.addPerson(
+            displayName = "Budi OtherBatch",
+            email = "budi.other@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(studentA.primaryBranch),
+            studentDivision = studentA.studentDivision,
+            ageGroup = studentA.ageGroup,
+            academicLevel = studentA.academicLevel,
+            actorName = owner.displayName
+        )
+        val instructor = repo.demoUsers.first { UserRole.INSTRUCTOR in it.allRoles }
+
+        // 1. Batch with explicit enrolledStudentIds ONLY includes studentA (blocks studentB in roll call!)
+        val batch = repo.addTimetableEntry(
+            branch = studentA.primaryBranch,
+            division = studentA.studentDivision ?: Division.ENGLISH_COURSE,
+            className = "Warrior A · 15:30",
+            room = "Room 1",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Mon",
+            startTime = "15:30",
+            endTime = "17:00",
+            ageGroup = studentA.ageGroup,
+            academicLevel = studentA.academicLevel,
+            actorName = owner.displayName,
+            maxCapacity = 10,
+            minQuorum = 4
+        ).copy(
+            enrolledStudentIds = listOf(studentA.uid),
+            substituteInstructorUid = "usr_sub_9",
+            substituteInstructorName = "Sub Teacher"
+        )
+        assertEquals(instructor.uid, batch.instructorUid)
+        assertTrue(batch.isTaughtBy(instructor))
+        assertTrue(batch.includesStudent(studentA))
+        assertFalse("Student not in enrolledStudentIds must be excluded", batch.includesStudent(studentB))
+        assertTrue(
+            "markClassRollCall must reject student not enrolled in this batch",
+            repo.markClassRollCall(batch, studentB.uid, AttendanceStatus.PRESENT, instructor.displayName) == null
+        )
+        assertTrue(
+            "markClassRollCall must allow enrolled student",
+            repo.markClassRollCall(batch, studentA.uid, AttendanceStatus.PRESENT, instructor.displayName) != null
+        )
+
+        // 2. Completed / Cancelled batch blocks roll call
+        val completedBatch = batch.copy(status = ClassBatchStatus.COMPLETED)
+        assertTrue(
+            "Completed batch must block roll call",
+            repo.markClassRollCall(completedBatch, studentA.uid, AttendanceStatus.PRESENT, instructor.displayName) == null
+        )
+
+        // 3. Holiday with classesSuspended blocks roll call today
+        val today = WitaClock.todayYmd()
+        repo.addBranchEvent(
+            actor = owner,
+            title = "National Holiday",
+            description = "Branch closed",
+            eventType = BranchEventType.HOLIDAY,
+            branch = studentA.primaryBranch,
+            startDateWita = today,
+            endDateWita = today,
+            classesSuspended = true,
+            audience = BranchEventAudience.ALL_USERS
+        )
+        assertTrue(
+            "Suspended holiday must block roll call today",
+            repo.markClassRollCall(batch, studentA.uid, AttendanceStatus.PRESENT, instructor.displayName) == null
+        )
+
+        // 4. OfflinePortalCache preserves full TimetableEntry batch details
+        val restored = OfflinePortalCache.deserializeTimetables(OfflinePortalCache.serializeTimetables(listOf(batch))).first()
+        assertEquals(listOf(studentA.uid), restored.enrolledStudentIds)
+        assertEquals(10, restored.maxCapacity)
+        assertEquals(4, restored.minQuorum)
+        assertEquals(batch.status, restored.status)
+        assertEquals("usr_sub_9", restored.substituteInstructorUid)
+        assertEquals("Sub Teacher", restored.substituteInstructorName)
+        assertEquals(instructor.uid, restored.instructorUid)
+    }
 }

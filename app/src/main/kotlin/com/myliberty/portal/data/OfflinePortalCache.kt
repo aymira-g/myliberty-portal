@@ -9,6 +9,7 @@ import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.BranchEvent
 import com.myliberty.portal.model.BranchEventAudience
 import com.myliberty.portal.model.BranchEventType
+import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.StaffTask
 import com.myliberty.portal.model.StaffTaskAssigneeType
@@ -158,7 +159,14 @@ object OfflinePortalCache {
                 e.startTime,
                 e.endTime,
                 e.ageGroup?.id.orEmpty(),
-                e.academicLevel?.id.orEmpty()
+                e.academicLevel?.id.orEmpty(),
+                e.enrolledStudentIds.joinToString(","),
+                e.maxCapacity.toString(),
+                e.minQuorum.toString(),
+                e.status.name,
+                e.substituteInstructorUid.orEmpty(),
+                e.substituteInstructorName.orEmpty(),
+                e.instructorUid.orEmpty()
             ).joinToString("\t") { escapeField(it) }
         }
     }
@@ -170,6 +178,11 @@ object OfflinePortalCache {
             if (cols.size < 9) return@mapNotNull null
             val branch = Branch.entries.firstOrNull { it.id == cols[1] } ?: return@mapNotNull null
             val division = Division.entries.firstOrNull { it.id == cols[2] } ?: return@mapNotNull null
+            val enrolled = cols.getOrNull(11)
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
             TimetableEntry(
                 id = cols[0],
                 branch = branch,
@@ -181,7 +194,14 @@ object OfflinePortalCache {
                 startTime = cols[7],
                 endTime = cols[8],
                 ageGroup = AgeGroup.entries.firstOrNull { it.id == cols.getOrNull(9) },
-                academicLevel = AcademicLevel.entries.firstOrNull { it.id == cols.getOrNull(10) }
+                academicLevel = AcademicLevel.entries.firstOrNull { it.id == cols.getOrNull(10) },
+                enrolledStudentIds = enrolled,
+                maxCapacity = cols.getOrNull(12)?.toIntOrNull()?.coerceIn(1, 100) ?: 15,
+                minQuorum = cols.getOrNull(13)?.toIntOrNull()?.coerceIn(1, 50) ?: 4,
+                status = ClassBatchStatus.entries.firstOrNull { it.name == cols.getOrNull(14) } ?: ClassBatchStatus.OPEN,
+                substituteInstructorUid = cols.getOrNull(15)?.ifBlank { null },
+                substituteInstructorName = cols.getOrNull(16)?.ifBlank { null },
+                instructorUid = cols.getOrNull(17)?.ifBlank { null }
             )
         }
     }

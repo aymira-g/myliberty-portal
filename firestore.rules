@@ -48,6 +48,7 @@ rules_version = '2';
 //   - divisionId: string (required, valid Division ID)
 //   - className: string (required, 1..120 chars)
 //   - room: string (required, 1..60 chars)
+//   - instructorUid: string (optional/nullable, 1..128 chars)
 //   - instructorName: string (required, 1..100 chars)
 //   - dayOfWeek: string (required, Mon..Sun)
 //   - startTime: string (required, HH:MM 24h)
@@ -708,7 +709,7 @@ service cloud.firestore {
       let hasSubName = 'substituteInstructorName' in data && data.substituteInstructorName != null;
       return hasOnlyAllowedFields([
                'branchId', 'divisionId', 'className', 'room',
-               'instructorName', 'dayOfWeek', 'startTime', 'endTime',
+               'instructorUid', 'instructorName', 'dayOfWeek', 'startTime', 'endTime',
                'ageGroup', 'academicLevel',
                'enrolledStudentIds', 'maxCapacity', 'minQuorum', 'status',
                'substituteInstructorUid', 'substituteInstructorName'
@@ -721,6 +722,8 @@ service cloud.firestore {
              isValidDivision(data.divisionId) &&
              validStringLength(data.className, 1, 120) &&
              validStringLength(data.room, 1, 60) &&
+             (!('instructorUid' in data) || data.instructorUid == null ||
+              validStringLength(data.instructorUid, 1, 128)) &&
              validStringLength(data.instructorName, 1, 100) &&
              data.dayOfWeek is string &&
              data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] &&

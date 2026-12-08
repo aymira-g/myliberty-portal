@@ -255,7 +255,8 @@ data class TimetableEntry(
     val minQuorum: Int = 4,
     val status: ClassBatchStatus = ClassBatchStatus.OPEN,
     val substituteInstructorUid: String? = null,
-    val substituteInstructorName: String? = null
+    val substituteInstructorName: String? = null,
+    val instructorUid: String? = null
 ) {
     val enrolledCount: Int get() = enrolledStudentIds.size
     val openSeats: Int get() = (maxCapacity - enrolledCount).coerceAtLeast(0)
@@ -264,6 +265,42 @@ data class TimetableEntry(
     val canEnrollMore: Boolean get() = status.isActiveBatch && enrolledCount < maxCapacity
     val hasSubstitute: Boolean get() = !substituteInstructorName.isNullOrBlank()
     val effectiveInstructorName: String get() = substituteInstructorName?.takeIf { it.isNotBlank() } ?: instructorName
+
+    /** Matches either the permanent instructor or an active temporary substitute (UID first, name fallback). */
+    fun isTaughtBy(user: PortalUser): Boolean {
+        if (!substituteInstructorUid.isNullOrBlank() && user.matchesUid(substituteInstructorUid)) return true
+        if (!instructorUid.isNullOrBlank() && user.matchesUid(instructorUid)) return true
+        if (!substituteInstructorName.isNullOrBlank() &&
+            substituteInstructorName.equals(user.displayName, ignoreCase = true)
+        ) return true
+        return instructorName.equals(user.displayName, ignoreCase = true)
+    }
+
+    /**
+     * Checks whether a student belongs to this class batch: uses explicit `enrolledStudentIds`
+     * when populated (supporting claimed UIDs), or falls back to branch + division + ageGroup + level.
+     */
+    fun includesStudent(student: PortalUser): Boolean {
+        if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return false
+        if (enrolledStudentIds.isNotEmpty()) {
+            return enrolledStudentIds.any { enrolledId -> student.matchesUid(enrolledId) }
+        }
+        return branch in student.allBranches &&
+            student.studentDivision == division &&
+            (ageGroup == null || student.ageGroup == null || student.ageGroup == ageGroup) &&
+            (academicLevel == null || student.academicLevel == null || student.academicLevel == academicLevel)
+    }
+
+    /** True when this class belongs to the user as an Instructor, Student, or Parent of an enrolled child. */
+    fun isRelevantToUser(user: PortalUser, allUsers: List<PortalUser>): Boolean {
+        if (UserRole.INSTRUCTOR in user.allRoles && isTaughtBy(user)) return true
+        if (UserRole.STUDENT in user.allRoles && includesStudent(user)) return true
+        if (user.isParent) {
+            val linkedChildren = allUsers.filter { user.isLinkedToStudent(it) }
+            if (linkedChildren.any { includesStudent(it) }) return true
+        }
+        return false
+    }
 }
 
 enum class AttendanceStatus(val label: String) {
@@ -716,5 +753,12 @@ data class BranchEvent(
         if (!user.canManageBranchEvents) return false
         if (user.canViewAllBranches) return true
         return branch != null && branch in user.allBranches
+    }
+
+    /** True if this event suspends classes on [dateYmd] for [targetBranch] (or all 6 equal branches). */
+    fun suspendsClassesOn(dateYmd: String, targetBranch: Branch?): Boolean {
+        if (!classesSuspended) return false
+        if (dateYmd < startDateWita || dateYmd > endDateWita) return false
+        return branch == null || targetBranch == null || branch == targetBranch
     }
 }

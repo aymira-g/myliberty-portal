@@ -277,5 +277,10 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Refreshed App Drawer Launcher Icon & Login Seal (`ic_launcher*`, `myliberty_seal.png`, `colors.xml`):**
   - Updated the adaptive launcher foreground (`drawable-nodpi/ic_launcher_foreground_img.png`), all 5 mipmap densities (`mdpi`–`xxxhdpi` square + round), and `ic_launcher_bg` (`#FFFFFF`) with the crisp circular MyLiberty graduate-and-book mark.
   - Replaced `myliberty_seal.png` and `myliberty_seal_splash.png` with the sharp 1024px official **MY LIBERTY International English School** seal across Login, Splash, Digital ID, and Printable Lanyard Badges.
+- **Tab-by-Tab Audit #1 — Timetable Deep Upgrade (`TimetableScreen.kt`, `PortalModels.kt`, `PortalRepository.kt`, `OfflinePortalCache.kt`, `FirebasePortalSync.kt`, `firestore.rules`):**
+  - Enforced real Class Batch rosters (`enrolledStudentIds`) in both `ClassRollCallView` and `PortalRepository.markClassRollCall` (blocking roll call for students not in the batch or for Completed/Cancelled batches).
+  - Filtered inactive (`Completed`/`Cancelled`) batches out of the live Timetable, sorted classes chronologically by `startTime`, added enrolled seat counts (`X / Y seats`) on class cards, and added a **`My Classes` / `All Classes`** toggle (defaulting Students & Parents to `My Classes`).
+  - Wired **Events & Holidays** `No Classes` suspension directly into Timetable: displays a warning banner on suspended holidays and blocks starting or saving Classroom Roll Call for suspended branches today.
+  - Added optional `instructorUid` on `/timetables` (synced in `FirebasePortalSync.kt` and allowed in `firestore.rules` with 0 warnings) and expanded `OfflinePortalCache` to preserve all batch details (`enrolledStudentIds`, `maxCapacity`, `minQuorum`, `status`, `instructorUid`, and substitute fields); added unit test #45 and synced `docs/ARCHITECTURE.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.
 
 

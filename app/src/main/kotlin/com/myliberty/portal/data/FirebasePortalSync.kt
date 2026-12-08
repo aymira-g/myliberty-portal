@@ -783,7 +783,8 @@ class FirebasePortalSync(
             "minQuorum" to entry.minQuorum,
             "status" to entry.status.name,
             "substituteInstructorUid" to entry.substituteInstructorUid,
-            "substituteInstructorName" to entry.substituteInstructorName
+            "substituteInstructorName" to entry.substituteInstructorName,
+            "instructorUid" to entry.instructorUid
         )
         db.collection("timetables").document(entry.id).set(payload).await()
     }
@@ -995,7 +996,8 @@ class FirebasePortalSync(
             minQuorum = (doc.getLong("minQuorum") ?: 4L).toInt().coerceIn(1, 50),
             status = ClassBatchStatus.entries.firstOrNull { it.name == doc.getString("status") } ?: ClassBatchStatus.OPEN,
             substituteInstructorUid = doc.getString("substituteInstructorUid"),
-            substituteInstructorName = doc.getString("substituteInstructorName")
+            substituteInstructorName = doc.getString("substituteInstructorName"),
+            instructorUid = doc.getString("instructorUid")
         )
     }
 

@@ -25,15 +25,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +69,7 @@ import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.theme.LibertyNavy
 import com.myliberty.portal.ui.theme.LibertySlateAccent
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimetableScreen(
     state: PortalUiState,
@@ -108,10 +114,39 @@ fun TimetableScreen(
 
     val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     val todayDayChip = remember { WitaClock.todayTimetableDay() }
-    val entriesForDay = state.timetable.filter { entry ->
-        entry.dayOfWeek == state.selectedDay &&
-            (selectedBranchFilter == null || entry.branch == selectedBranchFilter) &&
-            (user == null || user.canViewAllBranches || user.hasProvinceWideAcademicScope || entry.branch in user.allBranches)
+    val todayYmd = remember { WitaClock.todayYmd() }
+
+    val supportsMyClassesToggle = remember(user?.uid, user?.allRoles, user?.isParent) {
+        user != null && (UserRole.INSTRUCTOR in user.allRoles || UserRole.STUDENT in user.allRoles || user.isParent)
+    }
+    var myClassesOnly by remember(user?.uid) {
+        mutableStateOf(user != null && !user.isEmployee && (UserRole.STUDENT in user.allRoles || user.isParent))
+    }
+
+    val activeSuspensionEventsToday = remember(state.branchEvents, todayYmd, selectedBranchFilter, user) {
+        state.branchEvents.filter { evt ->
+            evt.isVisibleTo(user ?: return@filter false) &&
+                evt.suspendsClassesOn(todayYmd, selectedBranchFilter)
+        }
+    }
+
+    val entriesForDay = remember(
+        state.timetable,
+        state.selectedDay,
+        selectedBranchFilter,
+        user,
+        myClassesOnly,
+        state.demoUsers
+    ) {
+        state.timetable
+            .filter { entry ->
+                entry.status.isActiveBatch &&
+                    entry.dayOfWeek == state.selectedDay &&
+                    (selectedBranchFilter == null || entry.branch == selectedBranchFilter) &&
+                    (user == null || user.canViewAllBranches || user.hasProvinceWideAcademicScope || entry.branch in user.allBranches) &&
+                    (!myClassesOnly || user == null || entry.isRelevantToUser(user, state.demoUsers))
+            }
+            .sortedBy { it.startTime }
     }
 
     Column(
@@ -151,6 +186,55 @@ fun TimetableScreen(
                 optionLabel = { it?.displayName ?: "All Assigned Branches" },
                 onSelect = { selectedBranchFilter = it }
             )
+        }
+
+        if (supportsMyClassesToggle) {
+            val scopeOptions = listOf(true to "My Classes", false to "All Classes")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                scopeOptions.forEachIndexed { idx, (onlyMine, label) ->
+                    SegmentedButton(
+                        selected = myClassesOnly == onlyMine,
+                        onClick = { myClassesOnly = onlyMine },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = scopeOptions.size),
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+
+        if (state.selectedDay == todayDayChip && activeSuspensionEventsToday.isNotEmpty()) {
+            val holidayTitles = activeSuspensionEventsToday.joinToString(", ") { it.title }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.EventBusy,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "No Classes Today · Holiday / Suspension",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = "$holidayTitles — Classroom Roll Call is paused for suspended branches today.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
         }
 
         // Sleek compact Mon–Sat pill selector (no text clipping on narrow phones; dot marks today in WITA)
@@ -225,13 +309,15 @@ fun TimetableScreen(
             )
         } else {
             entriesForDay.forEach { entry ->
+                val isSuspendedToday = state.selectedDay == todayDayChip &&
+                    state.branchEvents.any { it.suspendsClassesOn(todayYmd, entry.branch) }
                 val accentColor = when (entry.division) {
                     Division.ENGLISH_COURSE -> LibertyNavy
                     else -> LibertySlateAccent
                 }
                 Card(
                     onClick = {
-                        if (canTakeRollCall) activeRollCallClass = entry
+                        if (canTakeRollCall && !isSuspendedToday) activeRollCallClass = entry
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -319,6 +405,7 @@ fun TimetableScreen(
                             val tags = buildList {
                                 entry.ageGroup?.let { add("${it.displayName} (${it.ageOrGradeHint})") }
                                 entry.academicLevel?.let { add("Level: ${it.displayName}") }
+                                add("${entry.enrolledCount} / ${entry.maxCapacity} seats")
                             }
                             if (tags.isNotEmpty()) {
                                 Text(
@@ -327,7 +414,13 @@ fun TimetableScreen(
                                     color = MaterialTheme.colorScheme.secondary
                                 )
                             }
-                            if (canTakeRollCall) {
+                            if (isSuspendedToday) {
+                                LibertyStatusBadge(
+                                    text = "Classes Suspended Today",
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            } else if (canTakeRollCall) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -364,14 +457,7 @@ private fun ClassRollCallView(
 ) {
     val today = WitaClock.todayYmd()
     val classStudents = remember(state.demoUsers, entry) {
-        state.demoUsers.filter { u ->
-            u.badgeActive &&
-                UserRole.STUDENT in u.allRoles &&
-                entry.branch in u.allBranches &&
-                u.studentDivision == entry.division &&
-                (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&
-                (entry.academicLevel == null || u.academicLevel == null || u.academicLevel == entry.academicLevel)
-        }
+        state.demoUsers.filter { entry.includesStudent(it) }
     }
 
     val classRecordsByStudent = remember(state.studentAttendance, entry, today) {

@@ -623,13 +623,17 @@ class PortalRepository {
         minQuorum: Int = 4,
         status: ClassBatchStatus = ClassBatchStatus.OPEN
     ): TimetableEntry {
+        val cleanInstructor = instructorName.trim()
+        val matchedInstructorUid = demoUsers.firstOrNull {
+            UserRole.INSTRUCTOR in it.allRoles && it.displayName.equals(cleanInstructor, ignoreCase = true)
+        }?.uid
         val entry = TimetableEntry(
             id = "tt_${UUID.randomUUID().toString().take(8)}",
             branch = branch,
             division = division,
             className = className.trim(),
             room = room.trim(),
-            instructorName = instructorName.trim(),
+            instructorName = cleanInstructor,
             dayOfWeek = dayOfWeek,
             startTime = startTime.trim(),
             endTime = endTime.trim(),
@@ -638,7 +642,8 @@ class PortalRepository {
             enrolledStudentIds = emptyList(),
             maxCapacity = maxCapacity.coerceIn(1, 100),
             minQuorum = minQuorum.coerceIn(1, 50),
-            status = status
+            status = status,
+            instructorUid = matchedInstructorUid
         )
         timetableEntries.add(0, entry)
         appendAudit(
@@ -672,12 +677,16 @@ class PortalRepository {
         val old = timetableEntries[idx]
         val nextCap = (maxCapacity ?: old.maxCapacity).coerceIn(1, 100)
         val nextStatus = status ?: old.status
+        val nextInstructorName = instructorName.trim().ifBlank { old.instructorName }
+        val nextInstructorUid = demoUsers.firstOrNull {
+            UserRole.INSTRUCTOR in it.allRoles && it.displayName.equals(nextInstructorName, ignoreCase = true)
+        }?.uid ?: if (nextInstructorName.equals(old.instructorName, ignoreCase = true)) old.instructorUid else null
         val updated = old.copy(
             branch = branch,
             division = division,
             className = className.trim().ifBlank { old.className },
             room = room.trim().ifBlank { old.room },
-            instructorName = instructorName.trim().ifBlank { old.instructorName },
+            instructorName = nextInstructorName,
             dayOfWeek = dayOfWeek,
             startTime = startTime.trim().ifBlank { old.startTime },
             endTime = endTime.trim().ifBlank { old.endTime },
@@ -685,7 +694,8 @@ class PortalRepository {
             academicLevel = if (division.hasAcademicLevels) academicLevel else null,
             maxCapacity = nextCap,
             minQuorum = (minQuorum ?: old.minQuorum).coerceIn(1, 50),
-            status = nextStatus
+            status = nextStatus,
+            instructorUid = nextInstructorUid
         )
         timetableEntries[idx] = updated
         appendAudit(
@@ -1286,25 +1296,15 @@ class PortalRepository {
      * when populated (supporting claimed UIDs), or falls back to matching branch + division + ageGroup + level.
      */
     fun getStudentsForClass(entry: TimetableEntry): List<PortalUser> {
-        if (entry.enrolledStudentIds.isNotEmpty()) {
-            return demoUsers.filter { u ->
-                u.badgeActive &&
-                    UserRole.STUDENT in u.allRoles &&
-                    entry.enrolledStudentIds.any { enrolledId -> u.matchesUid(enrolledId) }
-            }
-        }
-        return demoUsers.filter { u ->
-            u.badgeActive &&
-                UserRole.STUDENT in u.allRoles &&
-                entry.branch in u.allBranches &&
-                u.studentDivision == entry.division &&
-                (entry.ageGroup == null || u.ageGroup == null || u.ageGroup == entry.ageGroup) &&
-                (entry.academicLevel == null || u.academicLevel == null || u.academicLevel == entry.academicLevel)
-        }
+        return demoUsers.filter { entry.includesStudent(it) }
     }
 
     /**
      * Records or updates a single student's CLASSROOM attendance for a specific timetable entry today (WITA).
+     * Guards:
+     * - Class batch must be active (not Completed or Cancelled).
+     * - Today must not have a `classesSuspended` holiday/event for this branch.
+     * - Student must belong to this batch (`entry.includesStudent(student)`).
      * Uses a deterministic daily ID (`cls_{timetableId}_{studentUid}_{YYYY-MM-DD}`) to prevent duplicates.
      * Returns Pair(record, isUpdate).
      */
@@ -1314,7 +1314,10 @@ class PortalRepository {
         status: AttendanceStatus,
         actorName: String
     ): Pair<StudentAttendanceRecord, Boolean>? {
-        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        if (!entry.status.isActiveBatch) return null
+        if (branchEvents.any { it.suspendsClassesOn(today, entry.branch) }) return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!entry.includesStudent(student)) return null
         val docId = "cls_${entry.id}_${student.uid}_$today"
         val existingIdx = studentAttendance.indexOfFirst { it.id == docId }
         val nowTime = WitaClock.nowTimeLabelWita()
