@@ -1919,11 +1919,21 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.createStudentApplication(created)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (res.isFailure) {
+                    repository.rollbackCreatedStudentApplication(created.id, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Intake): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            studentApplications = repository.studentApplications.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save inquiry to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved inquiry for ${created.studentName}, but audit log failed to sync.")
                     }
                 } else {
                     _uiState.update {
@@ -1946,6 +1956,10 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previousApp = repository.studentApplications.firstOrNull { it.id == applicationId } ?: return
+        val previousBatch = classBatchId?.let { id -> repository.timetableEntries.firstOrNull { it.id == id } }
+        val priorAuditIds = repository.auditLogs.map { it.id }.toSet()
+
         val outcome = repository.approveStudentApplication(
             applicationId = applicationId,
             division = division,
@@ -1960,7 +1974,8 @@ class PortalViewModel(
         } else {
             null
         }
-        val latestAudit = repository.auditLogs.firstOrNull()
+        val newAudits = repository.auditLogs.filter { it.id !in priorAuditIds }
+        val latestAudit = newAudits.firstOrNull()
         val batchSuffix = enrolledBatch?.let { " · Added to ${it.className}" }.orEmpty()
         _uiState.update {
             it.copy(
@@ -1975,28 +1990,51 @@ class PortalViewModel(
                 }
             )
         }
-        if (enrolledBatch != null) {
+        if (enrolledBatch != null && !state.isLiveFirebaseSession) {
             persistOfflineCache()
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                val stuRes = firebaseSync.syncUserProfile(outcome.enrolledStudent)
-                val parentRes = outcome.createdParent?.let { parent ->
-                    firebaseSync.syncUserProfile(parent).also {
-                        firebaseSync.syncGuardianLink(parent.uid, outcome.enrolledStudent.uid, outcome.application.branch.id)
-                    }
-                } ?: Result.success(Unit)
-                val batchRes = enrolledBatch?.let { firebaseSync.syncTimetableEntry(it) } ?: Result.success(Unit)
-                val appRes = firebaseSync.updateStudentApplication(outcome.application)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, outcome.application.branch.id) } ?: Result.success(Unit)
-                if (stuRes.isFailure || parentRes.isFailure || batchRes.isFailure || appRes.isFailure || auditRes.isFailure) {
-                    val err = stuRes.exceptionOrNull() ?: parentRes.exceptionOrNull() ?: batchRes.exceptionOrNull() ?: appRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                val batchCommitRes = firebaseSync.approveStudentApplicationAtomic(
+                    application = outcome.application,
+                    enrolledStudent = outcome.enrolledStudent,
+                    createdParent = outcome.createdParent,
+                    enrolledBatch = enrolledBatch
+                )
+                if (batchCommitRes.isFailure) {
+                    repository.rollbackApprovedStudentApplication(
+                        previousApp = previousApp,
+                        createdStudentUid = outcome.enrolledStudent.uid,
+                        createdParentUid = outcome.createdParent?.uid,
+                        previousBatch = if (enrolledBatch != null) previousBatch else null,
+                        auditIds = newAudits.map { it.id }
+                    )
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Enroll): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            studentApplications = repository.studentApplications.toList(),
+                            demoUsers = repository.demoUsers.toList(),
+                            timetable = repository.timetableEntries.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Enrollment failed in Firebase — nothing was saved: ${batchCommitRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                if (enrolledBatch != null) {
+                    persistOfflineCache()
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, outcome.application.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})$batchSuffix, but audit log failed to sync."
+                        )
                     }
                 } else {
                     _uiState.update {
-                        it.copy(bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})$batchSuffix in Firebase!")
+                        it.copy(
+                            bannerMessage = "Enrolled ${outcome.enrolledStudent.displayName} (${outcome.enrolledStudent.badgeToken})$batchSuffix in Firebase!"
+                        )
                     }
                 }
             }
@@ -2006,23 +2044,42 @@ class PortalViewModel(
     fun archiveStudentApplication(applicationId: String, reason: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        val previous = repository.studentApplications.firstOrNull { it.id == applicationId } ?: return
         val archived = repository.archiveStudentApplication(applicationId, reason, user) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
             it.copy(
                 studentApplications = repository.studentApplications.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Archived inquiry for ${archived.studentName}"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Archiving inquiry for ${archived.studentName}..."
+                } else {
+                    "Archived inquiry for ${archived.studentName}"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.updateStudentApplication(archived)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, archived.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (res.isFailure) {
+                    repository.rollbackStudentApplicationUpdate(previous, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud update failed (Archive): ${err?.localizedMessage ?: "rejected"}")
+                        it.copy(
+                            studentApplications = repository.studentApplications.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not archive inquiry in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, archived.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Archived ${archived.studentName}, but audit log failed to sync.")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Archived inquiry for ${archived.studentName}")
                     }
                 }
             }
@@ -2032,23 +2089,42 @@ class PortalViewModel(
     fun restoreStudentApplication(applicationId: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        val previous = repository.studentApplications.firstOrNull { it.id == applicationId } ?: return
         val restored = repository.restoreStudentApplication(applicationId, user) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
         _uiState.update {
             it.copy(
                 studentApplications = repository.studentApplications.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Restored ${restored.studentName} to Pending review"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Restoring ${restored.studentName} to Pending review..."
+                } else {
+                    "Restored ${restored.studentName} to Pending review"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.updateStudentApplication(restored)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, restored.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (res.isFailure) {
+                    repository.rollbackStudentApplicationUpdate(previous, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud update failed (Restore): ${err?.localizedMessage ?: "rejected"}")
+                        it.copy(
+                            studentApplications = repository.studentApplications.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not restore inquiry in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, restored.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Restored ${restored.studentName}, but audit log failed to sync.")
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Restored ${restored.studentName} to Pending review")
                     }
                 }
             }

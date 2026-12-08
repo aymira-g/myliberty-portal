@@ -15,7 +15,10 @@ enum class Division(val id: String, val displayName: String, val hasAcademicLeve
     ENGLISH_COURSE("english_course", "English Course", hasAcademicLevels = true),
     KIDS_DIVISION("kids_division", "Kids Course & Kindergarten", hasAcademicLevels = false),
     TOEFL("toefl", "TOEFL", hasAcademicLevels = true),
-    PROFESSIONAL_SCHOOL("professional_school", "Professional School", hasAcademicLevels = false)
+    PROFESSIONAL_SCHOOL("professional_school", "Professional School", hasAcademicLevels = false);
+
+    val hasAgeGroups: Boolean
+        get() = this == ENGLISH_COURSE || this == KIDS_DIVISION
 }
 
 enum class AcademicLevel(val id: String, val displayName: String, val rank: Int) {
@@ -404,7 +407,36 @@ data class ExcuseRequest(
     val status: ExcuseStatus = ExcuseStatus.PENDING,
     val reviewedByName: String? = null,
     val createdAtLabel: String
-)
+) {
+    companion object {
+        const val MAX_NAME_LENGTH = 100
+        const val MAX_EMAIL_LENGTH = 254
+        const val MAX_PHONE_LENGTH = 32
+        const val MAX_NOTES_LENGTH = 500
+        const val MAX_ARCHIVE_REASON_LENGTH = 300
+
+        private val EMAIL_REGEX = Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
+
+        fun isValidEmail(raw: String): Boolean {
+            val clean = raw.trim().lowercase()
+            return clean.length in 3..MAX_EMAIL_LENGTH && EMAIL_REGEX.matches(clean)
+        }
+
+        fun normalizeIndonesianWaNumber(raw: String): String {
+            val digits = raw.filter { it.isDigit() }
+            return when {
+                digits.isEmpty() -> ""
+                digits.startsWith("0") -> "62" + digits.drop(1)
+                digits.startsWith("62") -> digits
+                digits.startsWith("8") -> "62$digits"
+                else -> digits
+            }
+        }
+
+        fun hasCallableWhatsAppDigits(raw: String): Boolean =
+            normalizeIndonesianWaNumber(raw).length >= 9
+    }
+}
 
 data class BranchAnnouncement(
     val id: String,
@@ -455,7 +487,36 @@ data class StudentApplication(
     val submittedByName: String,
     val reviewedByName: String? = null,
     val createdAtLabel: String
-)
+) {
+    companion object {
+        const val MAX_NAME_LENGTH = 100
+        const val MAX_EMAIL_LENGTH = 254
+        const val MAX_PHONE_LENGTH = 32
+        const val MAX_NOTES_LENGTH = 500
+        const val MAX_ARCHIVE_REASON_LENGTH = 300
+
+        private val EMAIL_REGEX = Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
+
+        fun isValidEmail(raw: String): Boolean {
+            val clean = raw.trim().lowercase()
+            return clean.length in 3..MAX_EMAIL_LENGTH && EMAIL_REGEX.matches(clean)
+        }
+
+        fun normalizeIndonesianWaNumber(raw: String): String {
+            val digits = raw.filter { it.isDigit() }
+            return when {
+                digits.isEmpty() -> ""
+                digits.startsWith("0") -> "62" + digits.drop(1)
+                digits.startsWith("62") -> digits
+                digits.startsWith("8") -> "62$digits"
+                else -> digits
+            }
+        }
+
+        fun hasCallableWhatsAppDigits(raw: String): Boolean =
+            normalizeIndonesianWaNumber(raw).length >= 9
+    }
+}
 
 enum class PaymentMethod(val label: String) {
     CASH("Cash"),

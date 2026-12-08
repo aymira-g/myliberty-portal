@@ -38,6 +38,7 @@ import com.myliberty.portal.model.StaffLeaveStatus
 import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
@@ -1102,8 +1103,8 @@ class PortalGovernanceAuditTest {
             dayOfWeek = "Fri",
             startTime = "09:00",
             endTime = "10:30",
-            ageGroup = AgeGroup.FRESHMAN,
-            academicLevel = AcademicLevel.WARRIOR,
+            ageGroup = nadia.ageGroup,
+            academicLevel = nadia.academicLevel,
             actorName = frontOffice.displayName,
             maxCapacity = 1,
             minQuorum = 4,
@@ -1118,8 +1119,8 @@ class PortalGovernanceAuditTest {
             dayOfWeek = "Fri",
             startTime = "10:00",
             endTime = "11:30",
-            ageGroup = AgeGroup.FRESHMAN,
-            academicLevel = AcademicLevel.WARRIOR,
+            ageGroup = nadia.ageGroup,
+            academicLevel = nadia.academicLevel,
             actorName = frontOffice.displayName,
             maxCapacity = 10,
             minQuorum = 4,
@@ -1982,8 +1983,8 @@ class PortalGovernanceAuditTest {
             dayOfWeek = "Mon",
             startTime = "14:00",
             endTime = "15:30",
-            ageGroup = AgeGroup.FRESHMAN,
-            academicLevel = AcademicLevel.WARRIOR,
+            ageGroup = courseStudent.ageGroup,
+            academicLevel = courseStudent.academicLevel,
             actorName = owner.displayName,
             maxCapacity = 90,
             minQuorum = 60
@@ -2032,8 +2033,8 @@ class PortalGovernanceAuditTest {
             dayOfWeek = "Thu",
             startTime = "14:00",
             endTime = "15:30",
-            ageGroup = AgeGroup.FRESHMAN,
-            academicLevel = AcademicLevel.WARRIOR,
+            ageGroup = courseStudent.ageGroup,
+            academicLevel = courseStudent.academicLevel,
             actorName = owner.displayName
         )
         assertTrue("Transfer must fail if student is NOT in source batch", repo.transferStudentBetweenClasses(courseBatch.id, destBatch.id, courseStudent.uid, owner) == null)
@@ -2143,5 +2144,133 @@ class PortalGovernanceAuditTest {
         assertTrue("Classroom status (Late) must take precedence over Arrival", prompt.contains("Present=0, Late=1, Absent=0, Excused=0"))
         assertFalse("Prompt must NEVER send student names (PII) to external Gemini API", prompt.contains("Nadia"))
         assertFalse("Prompt must NEVER send student surnames to external Gemini API", prompt.contains("Rahmawati"))
+    }
+
+    @Test
+    fun studentIntakeAuditUpgrades_enforceEmailStatusLockBatchMatchWaNormalizationAndRollback() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+
+        // 1. Strict email parity & WhatsApp normalization (including bare 812...)
+        assertFalse("a@b must be rejected to match firestore.rules", StudentApplication.isValidEmail("a@b"))
+        assertTrue(StudentApplication.isValidEmail("  Nadia.Putri@Example.COM  "))
+        assertEquals("628123456789", StudentApplication.normalizeIndonesianWaNumber("0812-3456-789"))
+        assertEquals("628123456789", StudentApplication.normalizeIndonesianWaNumber("+62 812 3456 789"))
+        assertEquals("628123456789", StudentApplication.normalizeIndonesianWaNumber("8123456789"))
+        assertFalse(StudentApplication.hasCallableWhatsAppDigits("---"))
+
+        // 2. Reject invalid email & strip ageGroup for TOEFL
+        assertTrue(
+            repo.submitStudentApplication(
+                studentName = "Invalid Email",
+                studentEmail = "a@b",
+                parentName = "",
+                parentPhone = "",
+                branch = Branch.KOTA_GORONTALO,
+                division = Division.ENGLISH_COURSE,
+                ageGroup = AgeGroup.FRESHMAN,
+                academicLevel = AcademicLevel.WARRIOR,
+                notes = "",
+                author = owner
+            ) == null
+        )
+        val toeflApp = repo.submitStudentApplication(
+            studentName = "Rizky Pratama",
+            studentEmail = "Rizky.Pratama@Example.COM",
+            parentName = "Bapak Hendra",
+            parentPhone = "81234567890",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.TOEFL,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.ELITE,
+            notes = "Walk-in",
+            author = owner
+        )
+        assertTrue(toeflApp != null)
+        assertEquals("rizky.pratama@example.com", toeflApp!!.studentEmail)
+        assertEquals("TOEFL must clear ageGroup", null, toeflApp.ageGroup)
+        assertEquals(AcademicLevel.ELITE, toeflApp.academicLevel)
+
+        // 3. Status-lock transitions: ARCHIVED cannot jump directly to APPROVED; APPROVED is locked
+        val archived = repo.archiveStudentApplication(toeflApp.id, "Waiting schedule", owner)
+        assertEquals(ApplicationStatus.ARCHIVED, archived?.status)
+        assertTrue(
+            "ARCHIVED application must not be approved before restoring",
+            repo.approveStudentApplication(toeflApp.id, Division.TOEFL, null, AcademicLevel.ELITE, PaymentPlan.MONTHLY, false, owner) == null
+        )
+        val restored = repo.restoreStudentApplication(toeflApp.id, owner)
+        assertEquals(ApplicationStatus.PENDING, restored?.status)
+
+        val beforeAppSnapshot = repo.studentApplications.first { it.id == toeflApp.id }
+        val outcome = repo.approveStudentApplication(
+            applicationId = toeflApp.id,
+            division = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            paymentPlan = PaymentPlan.MONTHLY,
+            createParentProfile = true,
+            actor = owner
+        )
+        assertTrue(outcome != null)
+        assertEquals(ApplicationStatus.APPROVED, outcome!!.application.status)
+        assertTrue(
+            "APPROVED application cannot be re-approved",
+            repo.approveStudentApplication(toeflApp.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.WARRIOR, PaymentPlan.MONTHLY, false, owner) == null
+        )
+        assertTrue(
+            "APPROVED application cannot be archived",
+            repo.archiveStudentApplication(toeflApp.id, "Oops", owner) == null
+        )
+        assertTrue(
+            "APPROVED application cannot be restored to PENDING",
+            repo.restoreStudentApplication(toeflApp.id, owner) == null
+        )
+
+        // 4. Class batch placement checks ageGroup & academicLevel
+        val wrongLevelBatch = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Epic Evening",
+            room = "Room 9",
+            instructorName = "Ms. Sari",
+            dayOfWeek = "Wed",
+            startTime = "16:00",
+            endTime = "17:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.EPIC,
+            actorName = owner.displayName
+        )
+        assertTrue(
+            "Must reject enrolling Warrior student into Epic batch",
+            repo.enrollStudentInClass(wrongLevelBatch.id, outcome.enrolledStudent.uid, owner) == null
+        )
+        val matchingBatch = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Warrior Freshman",
+            room = "Room 1",
+            instructorName = "Ms. Sari",
+            dayOfWeek = "Mon",
+            startTime = "15:00",
+            endTime = "16:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        val enrolledBatch = repo.enrollStudentInClass(matchingBatch.id, outcome.enrolledStudent.uid, owner)
+        assertTrue(enrolledBatch != null && outcome.enrolledStudent.uid in enrolledBatch.enrolledStudentIds)
+
+        // 5. Rollback of failed atomic approval cleanly restores app, removes student/parent, and restores batch
+        repo.rollbackApprovedStudentApplication(
+            previousApp = beforeAppSnapshot,
+            createdStudentUid = outcome.enrolledStudent.uid,
+            createdParentUid = outcome.createdParent?.uid,
+            previousBatch = matchingBatch,
+            auditIds = emptyList()
+        )
+        assertEquals(ApplicationStatus.PENDING, repo.studentApplications.first { it.id == toeflApp.id }.status)
+        assertFalse(repo.demoUsers.any { it.uid == outcome.enrolledStudent.uid })
+        assertFalse(repo.demoUsers.any { it.uid == outcome.createdParent?.uid })
+        assertTrue(repo.timetableEntries.first { it.id == matchingBatch.id }.enrolledStudentIds.isEmpty())
     }
 }

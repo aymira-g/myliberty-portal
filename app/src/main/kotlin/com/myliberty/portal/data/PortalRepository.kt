@@ -901,6 +901,8 @@ class PortalRepository {
         if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
         if (batch.branch !in student.allBranches) return null
         if (student.studentDivision != null && student.studentDivision != batch.division) return null
+        if (batch.ageGroup != null && student.ageGroup != null && batch.ageGroup != student.ageGroup) return null
+        if (batch.academicLevel != null && student.academicLevel != null && batch.academicLevel != student.academicLevel) return null
         if (batch.enrolledStudentIds.any { student.matchesUid(it) }) return batch
 
         val updatedIds = batch.enrolledStudentIds + student.uid
@@ -1106,23 +1108,37 @@ class PortalRepository {
         if (!author.canSubmitStudentIntake) return null
         if (!author.isOwner && branch !in author.allBranches) return null
         val cleanName = studentName.trim()
-        val cleanEmail = studentEmail.trim()
-        if (cleanName.isEmpty() || !cleanEmail.contains("@")) return null
+        val cleanEmail = studentEmail.trim().lowercase()
+        val cleanParentName = parentName.trim()
+        val cleanParentPhone = parentPhone.trim()
+        val cleanNotes = notes.trim()
+        if (cleanName.isEmpty() || cleanName.length > StudentApplication.MAX_NAME_LENGTH) return null
+        if (!StudentApplication.isValidEmail(cleanEmail)) return null
+        if (cleanParentName.length > StudentApplication.MAX_NAME_LENGTH) return null
+        if (cleanParentPhone.length > StudentApplication.MAX_PHONE_LENGTH) return null
+        if (cleanNotes.length > StudentApplication.MAX_NOTES_LENGTH) return null
+        val normalizedAgeGroup = if (division.hasAgeGroups) {
+            ageGroup?.takeIf { it.isKidsDivision == (division == Division.KIDS_DIVISION) }
+        } else {
+            null
+        }
+        val normalizedLevel = if (division.hasAcademicLevels) academicLevel else null
+        val actorLabel = "${author.displayName} (${author.rolesSummary})".take(StudentApplication.MAX_NAME_LENGTH)
         val created = StudentApplication(
             id = "app_${UUID.randomUUID().toString().take(8)}",
             studentName = cleanName,
             studentEmail = cleanEmail,
-            parentName = parentName.trim(),
-            parentPhone = parentPhone.trim(),
+            parentName = cleanParentName,
+            parentPhone = cleanParentPhone,
             branch = branch,
             division = division,
-            ageGroup = ageGroup,
-            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            ageGroup = normalizedAgeGroup,
+            academicLevel = normalizedLevel,
             paymentPlan = PaymentPlan.MONTHLY,
-            notes = notes.trim(),
+            notes = cleanNotes,
             status = ApplicationStatus.PENDING,
             submittedByUid = author.uid,
-            submittedByName = "${author.displayName} (${author.rolesSummary})",
+            submittedByName = actorLabel,
             createdAtLabel = WitaClock.nowDateTimeLabelWita()
         )
         studentApplications.add(0, created)
@@ -1137,7 +1153,7 @@ class PortalRepository {
 
     /**
      * Strict Directory Authority: ONLY Owner and branch-scoped Operational Admin can approve
-     * an application into an active `/users` Student profile + QR Badge.
+     * a PENDING application into an active `/users` Student profile + QR Badge.
      */
     fun approveStudentApplication(
         applicationId: String,
@@ -1152,17 +1168,24 @@ class PortalRepository {
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
+        if (old.status != ApplicationStatus.PENDING) return null
         if (!actor.isOwner && old.branch !in actor.allBranches) return null
 
-        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val normalizedAgeGroup = if (division.hasAgeGroups) {
+            ageGroup?.takeIf { it.isKidsDivision == (division == Division.KIDS_DIVISION) }
+        } else {
+            null
+        }
+        val normalizedLevel = if (division.hasAcademicLevels) academicLevel else null
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})".take(StudentApplication.MAX_NAME_LENGTH)
         val enrolledStudent = addPerson(
             displayName = old.studentName,
-            email = old.studentEmail,
+            email = old.studentEmail.trim().lowercase(),
             roles = listOf(UserRole.STUDENT),
             branches = listOf(old.branch),
             studentDivision = division,
-            ageGroup = ageGroup,
-            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            ageGroup = normalizedAgeGroup,
+            academicLevel = normalizedLevel,
             actorName = actorLabel
         )
 
@@ -1186,8 +1209,8 @@ class PortalRepository {
 
         val updatedApp = old.copy(
             division = division,
-            ageGroup = ageGroup,
-            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            ageGroup = normalizedAgeGroup,
+            academicLevel = normalizedLevel,
             paymentPlan = paymentPlan,
             status = ApplicationStatus.APPROVED,
             archiveReason = null,
@@ -1215,9 +1238,10 @@ class PortalRepository {
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
+        if (old.status != ApplicationStatus.PENDING) return null
         if (!actor.isOwner && old.branch !in actor.allBranches) return null
-        val cleanReason = reason.trim().ifBlank { "Archived by staff" }
-        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val cleanReason = reason.trim().ifBlank { "Archived by staff" }.take(StudentApplication.MAX_ARCHIVE_REASON_LENGTH)
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})".take(StudentApplication.MAX_NAME_LENGTH)
         val updated = old.copy(
             status = ApplicationStatus.ARCHIVED,
             archiveReason = cleanReason,
@@ -1243,8 +1267,9 @@ class PortalRepository {
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
+        if (old.status != ApplicationStatus.ARCHIVED) return null
         if (!actor.isOwner && old.branch !in actor.allBranches) return null
-        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})".take(StudentApplication.MAX_NAME_LENGTH)
         val updated = old.copy(
             status = ApplicationStatus.PENDING,
             archiveReason = null,
@@ -1258,6 +1283,43 @@ class PortalRepository {
             reason = "Reopened for admissions review"
         )
         return updated
+    }
+
+    fun rollbackCreatedStudentApplication(applicationId: String, auditId: String?) {
+        studentApplications.removeAll { it.id == applicationId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackStudentApplicationUpdate(previous: StudentApplication, auditId: String?) {
+        val idx = studentApplications.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) {
+            studentApplications[idx] = previous
+        }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackApprovedStudentApplication(
+        previousApp: StudentApplication,
+        createdStudentUid: String,
+        createdParentUid: String?,
+        previousBatch: TimetableEntry?,
+        auditIds: List<String>
+    ) {
+        val appIdx = studentApplications.indexOfFirst { it.id == previousApp.id }
+        if (appIdx >= 0) {
+            studentApplications[appIdx] = previousApp
+        }
+        demoUsers.removeAll { it.uid == createdStudentUid || (createdParentUid != null && it.uid == createdParentUid) }
+        if (previousBatch != null) {
+            val batchIdx = timetableEntries.indexOfFirst { it.id == previousBatch.id }
+            if (batchIdx >= 0) {
+                timetableEntries[batchIdx] = previousBatch
+            }
+        }
+        if (auditIds.isNotEmpty()) {
+            val ids = auditIds.toSet()
+            auditLogs.removeAll { it.id in ids }
+        }
     }
 
     /**

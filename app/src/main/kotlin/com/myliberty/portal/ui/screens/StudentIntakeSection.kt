@@ -54,8 +54,6 @@ import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.components.LibertySubScreenTopBar
-import com.myliberty.portal.ui.theme.StatusSuccess
-import com.myliberty.portal.ui.theme.StatusSuccessContainer
 
 /**
  * Full-screen Student Intake wrapper opened from Home for Front Office & Division Marketing.
@@ -163,17 +161,20 @@ fun StudentIntakeCockpit(
     }
 
     var activeStatusTab by remember { mutableIntStateOf(0) } // 0=Pending, 1=Approved, 2=Archived
+    var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var whatsappError by remember { mutableStateOf<String?>(null) }
     var showNewInquiryDialog by remember { mutableStateOf(false) }
     var approvingApp by remember { mutableStateOf<StudentApplication?>(null) }
     var archivingApp by remember { mutableStateOf<StudentApplication?>(null) }
 
-    val scopedApps = remember(state.studentApplications, user) {
-        if (user.canViewAllBranches) {
+    val scopedApps = remember(state.studentApplications, user, selectedBranchFilter) {
+        val base = if (user.canViewAllBranches) {
             state.studentApplications
         } else {
             state.studentApplications.filter { it.branch in user.allBranches }
         }
+        selectedBranchFilter?.let { branch -> base.filter { it.branch == branch } } ?: base
     }
     val pendingCount = scopedApps.count { it.status == ApplicationStatus.PENDING }
     val approvedCount = scopedApps.count { it.status == ApplicationStatus.APPROVED }
@@ -249,6 +250,41 @@ fun StudentIntakeCockpit(
         }
     }
 
+    if (user.canViewAllBranches) {
+        val branchOptions: List<Branch?> = listOf(null) + Branch.entries
+        LibertyDropdown(
+            label = "Branch Scope",
+            selectedText = selectedBranchFilter?.displayName ?: "All 6 Branches",
+            options = branchOptions,
+            optionLabel = { it?.displayName ?: "All 6 Branches" },
+            onSelect = { selectedBranchFilter = it }
+        )
+    }
+
+    whatsappError?.let { errMsg ->
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = errMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { whatsappError = null }) {
+                    Text("Dismiss")
+                }
+            }
+        }
+    }
+
     val tabLabels = listOf(
         "Pending ($pendingCount)",
         "Approved ($approvedCount)",
@@ -308,7 +344,7 @@ fun StudentIntakeCockpit(
                         )
                         val (bg, fg) = when (app.status) {
                             ApplicationStatus.PENDING -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                            ApplicationStatus.APPROVED -> StatusSuccessContainer to StatusSuccess
+                            ApplicationStatus.APPROVED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
                             ApplicationStatus.ARCHIVED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
                         }
                         LibertyStatusBadge(text = app.status.label, containerColor = bg, contentColor = fg)
@@ -347,7 +383,7 @@ fun StudentIntakeCockpit(
                         Text(
                             text = "Plan: ${app.paymentPlan.label} · Approved by ${app.reviewedByName ?: "Admin"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = StatusSuccess,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -365,7 +401,7 @@ fun StudentIntakeCockpit(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Possible Duplicate Detected",
+                                    text = "Possible Duplicate Detected (Best-Effort Check)",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -377,6 +413,11 @@ fun StudentIntakeCockpit(
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
+                                Text(
+                                    text = "Checked against loaded profiles & latest 100 inquiries.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
                             }
                         }
                     }
@@ -385,18 +426,22 @@ fun StudentIntakeCockpit(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (app.parentPhone.isNotBlank()) {
+                        if (StudentApplication.hasCallableWhatsAppDigits(app.parentPhone)) {
                             OutlinedButton(
                                 onClick = {
-                                    val digits = normalizeIndonesianWaNumber(app.parentPhone)
+                                    whatsappError = null
+                                    val digits = StudentApplication.normalizeIndonesianWaNumber(app.parentPhone)
                                     val greeting = Uri.encode(
                                         "Halo ${app.parentName.ifBlank { "Bapak/Ibu" }}, kami dari MyLiberty ${app.branch.displayName} terkait pendaftaran ${app.studentName} (${app.division.displayName})."
                                     )
-                                    runCatching {
+                                    val opened = runCatching {
                                         context.startActivity(
                                             Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$greeting"))
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
+                                    }.isSuccess
+                                    if (!opened) {
+                                        whatsappError = "Could not open WhatsApp or browser for ${app.parentPhone}."
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
@@ -436,14 +481,14 @@ fun StudentIntakeCockpit(
             }
         }
     }
-}
 
-private fun normalizeIndonesianWaNumber(raw: String): String {
-    val digits = raw.filter { it.isDigit() }
-    return when {
-        digits.startsWith("0") -> "62" + digits.drop(1)
-        digits.startsWith("62") -> digits
-        else -> digits
+    if (state.isLiveFirebaseSession || state.studentApplications.size >= 100) {
+        Text(
+            text = "Spark \$0 sync loads up to the latest 100 inquiries. Older archived records may not appear in search or duplicate checks.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
@@ -495,28 +540,28 @@ private fun NewInquiryDialog(
             ) {
                 OutlinedTextField(
                     value = studentName,
-                    onValueChange = { studentName = it; error = null },
+                    onValueChange = { studentName = it.take(StudentApplication.MAX_NAME_LENGTH); error = null },
                     label = { Text("Student Full Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = studentEmail,
-                    onValueChange = { studentEmail = it; error = null },
+                    onValueChange = { studentEmail = it.take(StudentApplication.MAX_EMAIL_LENGTH); error = null },
                     label = { Text("Student / Contact Email") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = parentName,
-                    onValueChange = { parentName = it },
+                    onValueChange = { parentName = it.take(StudentApplication.MAX_NAME_LENGTH) },
                     label = { Text("Parent / Guardian Name (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = parentPhone,
-                    onValueChange = { parentPhone = it },
+                    onValueChange = { parentPhone = it.take(StudentApplication.MAX_PHONE_LENGTH) },
                     label = { Text("Parent WhatsApp (e.g. 0812...)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -538,16 +583,18 @@ private fun NewInquiryDialog(
                         selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
                     }
                 )
-                val ageOptions = AgeGroup.entries.filter {
-                    it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                if (selectedDivision.hasAgeGroups) {
+                    val ageOptions = AgeGroup.entries.filter {
+                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    }
+                    LibertyDropdown(
+                        label = "Age Grouping",
+                        selectedText = selectedAgeGroup.displayName,
+                        options = ageOptions,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedAgeGroup = it }
+                    )
                 }
-                LibertyDropdown(
-                    label = "Age Grouping",
-                    selectedText = selectedAgeGroup.displayName,
-                    options = ageOptions,
-                    optionLabel = { it.displayName },
-                    onSelect = { selectedAgeGroup = it }
-                )
                 if (selectedDivision.hasAcademicLevels) {
                     LibertyDropdown(
                         label = "Recommended Level (Course)",
@@ -559,8 +606,9 @@ private fun NewInquiryDialog(
                 }
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = { notes = it.take(StudentApplication.MAX_NOTES_LENGTH) },
                     label = { Text("Notes / Source (e.g. Walk-in, Instagram)") },
+                    supportingText = { Text("${notes.length}/${StudentApplication.MAX_NOTES_LENGTH}") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -569,17 +617,20 @@ private fun NewInquiryDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val cleanName = studentName.trim()
+                    val cleanEmail = studentEmail.trim().lowercase()
                     when {
-                        studentName.trim().isEmpty() -> error = "Please enter Student Full Name."
-                        !studentEmail.trim().contains("@") -> error = "Please enter a valid Email address."
+                        cleanName.isEmpty() -> error = "Please enter Student Full Name."
+                        !StudentApplication.isValidEmail(cleanEmail) ->
+                            error = "Please enter a valid Email address (e.g. student@domain.com)."
                         else -> onSubmit(
-                            studentName.trim(),
-                            studentEmail.trim(),
+                            cleanName,
+                            cleanEmail,
                             parentName.trim(),
                             parentPhone.trim(),
                             selectedBranch,
                             selectedDivision,
-                            selectedAgeGroup,
+                            if (selectedDivision.hasAgeGroups) selectedAgeGroup else null,
                             if (selectedDivision.hasAcademicLevels) selectedLevel else null,
                             notes.trim()
                         )
@@ -615,6 +666,17 @@ private fun ApprovePlacementDialog(
     var createParentProfile by remember(app.id) { mutableStateOf(app.parentName.isNotBlank()) }
     var overrideDuplicate by remember(app.id) { mutableStateOf(false) }
 
+    val effectiveAgeGroup = if (selectedDivision.hasAgeGroups) selectedAgeGroup else null
+    val effectiveLevel = if (selectedDivision.hasAcademicLevels) selectedLevel else null
+    val matchingBatches = remember(availableBatches, selectedDivision, effectiveAgeGroup, effectiveLevel) {
+        availableBatches.filter { batch ->
+            batch.division == selectedDivision &&
+                (batch.ageGroup == null || effectiveAgeGroup == null || batch.ageGroup == effectiveAgeGroup) &&
+                (batch.academicLevel == null || effectiveLevel == null || batch.academicLevel == effectiveLevel)
+        }
+    }
+    val validSelectedBatch = selectedBatch?.takeIf { picked -> matchingBatches.any { it.id == picked.id } }
+
     val canConfirm = duplicateWarnings.isEmpty() || overrideDuplicate
 
     AlertDialog(
@@ -638,25 +700,34 @@ private fun ApprovePlacementDialog(
                     onSelect = { div ->
                         selectedDivision = div
                         selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
+                        selectedBatch = null
                     }
                 )
-                val ageOptions = AgeGroup.entries.filter {
-                    it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                if (selectedDivision.hasAgeGroups) {
+                    val ageOptions = AgeGroup.entries.filter {
+                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    }
+                    LibertyDropdown(
+                        label = "Age Grouping",
+                        selectedText = selectedAgeGroup.displayName,
+                        options = ageOptions,
+                        optionLabel = { it.displayName },
+                        onSelect = {
+                            selectedAgeGroup = it
+                            selectedBatch = null
+                        }
+                    )
                 }
-                LibertyDropdown(
-                    label = "Age Grouping",
-                    selectedText = selectedAgeGroup.displayName,
-                    options = ageOptions,
-                    optionLabel = { it.displayName },
-                    onSelect = { selectedAgeGroup = it }
-                )
                 if (selectedDivision.hasAcademicLevels) {
                     LibertyDropdown(
                         label = "Starting Academic Level",
                         selectedText = selectedLevel.displayName,
                         options = AcademicLevel.entries,
                         optionLabel = { it.displayName },
-                        onSelect = { selectedLevel = it }
+                        onSelect = {
+                            selectedLevel = it
+                            selectedBatch = null
+                        }
                     )
                 }
                 LibertyDropdown(
@@ -666,11 +737,11 @@ private fun ApprovePlacementDialog(
                     optionLabel = { it.label },
                     onSelect = { selectedPlan = it }
                 )
-                if (availableBatches.isNotEmpty()) {
-                    val batchOptions: List<TimetableEntry?> = listOf(null) + availableBatches
+                if (matchingBatches.isNotEmpty()) {
+                    val batchOptions: List<TimetableEntry?> = listOf(null) + matchingBatches
                     LibertyDropdown(
                         label = "Enroll into Class Batch (Optional)",
-                        selectedText = selectedBatch?.let { "${it.className} (${it.enrolledCount}/${it.maxCapacity})" }
+                        selectedText = validSelectedBatch?.let { "${it.className} (${it.enrolledCount}/${it.maxCapacity})" }
                             ?: "Don't assign a class yet",
                         options = batchOptions,
                         optionLabel = { b ->
@@ -707,11 +778,11 @@ private fun ApprovePlacementDialog(
                 onClick = {
                     onConfirm(
                         selectedDivision,
-                        selectedAgeGroup,
-                        if (selectedDivision.hasAcademicLevels) selectedLevel else null,
+                        effectiveAgeGroup,
+                        effectiveLevel,
                         selectedPlan,
                         createParentProfile,
-                        selectedBatch?.id
+                        validSelectedBatch?.id
                     )
                 },
                 enabled = canConfirm
@@ -743,8 +814,9 @@ private fun ArchiveApplicationDialog(
                 )
                 OutlinedTextField(
                     value = reason,
-                    onValueChange = { reason = it },
+                    onValueChange = { reason = it.take(StudentApplication.MAX_ARCHIVE_REASON_LENGTH) },
                     label = { Text("Reason (e.g. Schedule conflict / Duplicate)") },
+                    supportingText = { Text("${reason.length}/${StudentApplication.MAX_ARCHIVE_REASON_LENGTH}") },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

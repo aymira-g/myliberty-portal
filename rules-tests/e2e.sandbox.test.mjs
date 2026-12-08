@@ -648,6 +648,7 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
     status: 'APPROVED',
     academicLevel: 'elite',
     paymentPlan: 'PER_TERM',
+    enrolledStudentUid: 'usr_e2e_enrolled_1',
     reviewedByUid: activeAdminUid,
     reviewedByName: 'Sandbox Op Admin',
     updatedAt: serverTimestamp(),

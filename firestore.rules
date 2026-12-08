@@ -147,16 +147,15 @@ rules_version = '2';
 //   - studentEmail: string (required, valid email, <= 254 chars)
 //   - parentName: string (optional/nullable, 0..100 chars)
 //   - parentPhone: string (optional/nullable, 0..32 chars)
-//   - branchId: string (required, one of the 6 equal Gorontalo branches)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
 //   - divisionId: string (required, valid Division ID)
-//   - ageGroup: string (optional/nullable, valid AgeGroup ID)
-//   - academicLevel: string (optional/nullable, valid AcademicLevel ID)
-//   - claimedFromUid: string (optional/nullable, usr_* placeholder UID claimed on first login, immutable)
+//   - ageGroup: string (optional/nullable, valid AgeGroup ID; must be null/absent for toefl & professional_school)
+//   - academicLevel: string (optional/nullable, valid AcademicLevel ID; must be null/absent for kids_division & professional_school)
 //   - paymentPlan: string (optional/nullable, MONTHLY | PER_TERM | FULL_COURSE)
 //   - notes: string (optional/nullable, 0..500 chars)
-//   - status: string (required, PENDING on create; PENDING | APPROVED | ARCHIVED)
-//   - archiveReason: string (optional/nullable, 0..300 chars)
-//   - enrolledStudentUid: string (optional/nullable, 1..128 chars)
+//   - status: string (required, PENDING on create; PENDING -> APPROVED [locked], PENDING <-> ARCHIVED)
+//   - archiveReason: string (optional/nullable, 0..300 chars; must be null/absent on ARCHIVED -> PENDING)
+//   - enrolledStudentUid: string (optional/nullable, 1..128 chars; required non-empty on PENDING -> APPROVED)
 //   - submittedByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
 //   - submittedByName: string (optional/nullable, 1..100 chars)
 //   - reviewedByUid: string (optional/nullable, 1..128 chars)
@@ -990,13 +989,15 @@ service cloud.firestore {
                'english_course', 'kids_division', 'toefl', 'professional_school'
              ] &&
              (!('ageGroup' in data) || data.ageGroup == null ||
-              (data.ageGroup is string &&
+              (data.divisionId in ['english_course', 'kids_division'] &&
+               data.ageGroup is string &&
                data.ageGroup in [
                  'freshman', 'sophomore', 'general',
                  'playgroup', 'kindergarten_a', 'kindergarten_b', 'kids_course'
                ])) &&
              (!('academicLevel' in data) || data.academicLevel == null ||
-              (data.academicLevel is string &&
+              (data.divisionId in ['english_course', 'toefl'] &&
+               data.academicLevel is string &&
                data.academicLevel in ['warrior', 'elite', 'master', 'grand_master', 'epic'])) &&
              (!('paymentPlan' in data) || data.paymentPlan == null ||
               (data.paymentPlan is string &&
@@ -1048,16 +1049,30 @@ service cloud.firestore {
       let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
       let roles = 'roles' in user && user.roles is list ? user.roles : [];
       let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
-      let sameBranches = existing.branchId in branches && incoming.branchId in branches;
+      let isOwnerActor = 'owner' in roles;
+      let canApproveActor = isOwnerActor ||
+        ('operational_admin' in roles && existing.branchId in branches);
+      let canArchiveOrRestoreActor = isOwnerActor ||
+        (roles.hasAny(['operational_admin', 'front_office']) && existing.branchId in branches);
+      let isPendingToApproved =
+        existing.status == 'PENDING' &&
+        incoming.status == 'APPROVED' &&
+        'enrolledStudentUid' in incoming &&
+        incoming.enrolledStudentUid is string &&
+        incoming.enrolledStudentUid.size() >= 1;
+      let isPendingToArchived =
+        existing.status == 'PENDING' &&
+        incoming.status == 'ARCHIVED';
+      let isArchivedToPending =
+        existing.status == 'ARCHIVED' &&
+        incoming.status == 'PENDING' &&
+        (!('archiveReason' in incoming) || incoming.archiveReason == null);
       return userExists &&
+             existing.branchId == incoming.branchId &&
+             existing.status != 'APPROVED' &&
              (
-               roles.hasAny(['owner']) ||
-               (incoming.status == 'APPROVED' &&
-                roles.hasAny(['operational_admin']) &&
-                sameBranches) ||
-               (incoming.status in ['PENDING', 'ARCHIVED'] &&
-                roles.hasAny(['operational_admin', 'front_office']) &&
-                sameBranches)
+               (isPendingToApproved && canApproveActor) ||
+               ((isPendingToArchived || isArchivedToPending) && canArchiveOrRestoreActor)
              );
     }
 
@@ -2095,10 +2110,15 @@ service cloud.firestore {
                         request.resource.data.updatedAt == request.time) &&
                        canCreateStudentApplication(request.resource.data.branchId);
 
-      // Approving an application requires directory manager authority (owner or branch-scoped
-      // operational_admin). Updating PENDING or ARCHIVED applications is allowed for owner or
-      // branch-scoped operational_admin / front_office.
+      // Strict status-transition rules:
+      // - APPROVED applications are locked and cannot be updated.
+      // - branchId, submittedByUid, and createdAt are immutable on update.
+      // - PENDING -> APPROVED: owner or branch-scoped operational_admin, with non-empty enrolledStudentUid.
+      // - PENDING -> ARCHIVED: owner or branch-scoped operational_admin / front_office.
+      // - ARCHIVED -> PENDING: owner or branch-scoped operational_admin / front_office, clearing archiveReason.
+      // - ARCHIVED -> APPROVED and no-op status transitions are strictly denied.
       allow update: if isValidStudentApplication(request.resource.data) &&
+                       request.resource.data.branchId == resource.data.branchId &&
                        request.resource.data.submittedByUid == resource.data.submittedByUid &&
                        request.resource.data.createdAt == resource.data.createdAt &&
                        (!('updatedAt' in request.resource.data) ||

@@ -724,8 +724,7 @@ class FirebasePortalSync(
         db.collection("auditLogs").document(entry.id).set(payload).await()
     }
 
-    suspend fun syncUserProfile(user: PortalUser): Result<Unit> = runCatching {
-        if (auth.currentUser == null) return@runCatching
+    private fun userProfilePayload(user: PortalUser): HashMap<String, Any?> {
         val payload = hashMapOf<String, Any?>(
             "displayName" to user.displayName,
             "email" to user.email.trim().lowercase(),
@@ -739,7 +738,12 @@ class FirebasePortalSync(
             "academicLevel" to user.academicLevel?.id
         )
         user.claimedFromUid?.let { payload["claimedFromUid"] = it }
-        db.collection("users").document(user.uid).set(payload).await()
+        return payload
+    }
+
+    suspend fun syncUserProfile(user: PortalUser): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        db.collection("users").document(user.uid).set(userProfilePayload(user)).await()
     }
 
     suspend fun syncGuardianLink(
@@ -893,21 +897,73 @@ class FirebasePortalSync(
         db.collection("studentApplications").document(app.id).set(payload).await()
     }
 
+    private fun studentApplicationUpdatePayload(
+        app: StudentApplication,
+        actorUid: String
+    ): HashMap<String, Any?> = hashMapOf(
+        "divisionId" to app.division.id,
+        "ageGroup" to app.ageGroup?.id,
+        "academicLevel" to app.academicLevel?.id,
+        "paymentPlan" to app.paymentPlan.name,
+        "status" to app.status.name,
+        "archiveReason" to app.archiveReason,
+        "enrolledStudentUid" to app.enrolledStudentUid,
+        "reviewedByUid" to actorUid,
+        "reviewedByName" to app.reviewedByName,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     suspend fun updateStudentApplication(app: StudentApplication): Result<Unit> = runCatching {
         val actorUid = auth.currentUser?.uid ?: return@runCatching
-        val updates = hashMapOf<String, Any?>(
-            "divisionId" to app.division.id,
-            "ageGroup" to app.ageGroup?.id,
-            "academicLevel" to app.academicLevel?.id,
-            "paymentPlan" to app.paymentPlan.name,
-            "status" to app.status.name,
-            "archiveReason" to app.archiveReason,
-            "enrolledStudentUid" to app.enrolledStudentUid,
-            "reviewedByUid" to actorUid,
-            "reviewedByName" to app.reviewedByName,
-            "updatedAt" to FieldValue.serverTimestamp()
+        db.collection("studentApplications")
+            .document(app.id)
+            .update(studentApplicationUpdatePayload(app, actorUid))
+            .await()
+    }
+
+    /**
+     * Atomically commits Student profile, optional Parent profile + Guardian link,
+     * optional Class Batch enrollment, and StudentApplication status update in one
+     * Firestore WriteBatch ($0 on Spark) so partial enrollments cannot happen.
+     */
+    suspend fun approveStudentApplicationAtomic(
+        application: StudentApplication,
+        enrolledStudent: PortalUser,
+        createdParent: PortalUser?,
+        enrolledBatch: TimetableEntry?
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: return@runCatching
+        val batch = db.batch()
+        batch.set(
+            db.collection("users").document(enrolledStudent.uid),
+            userProfilePayload(enrolledStudent)
         )
-        db.collection("studentApplications").document(app.id).update(updates).await()
+        if (createdParent != null) {
+            batch.set(
+                db.collection("users").document(createdParent.uid),
+                userProfilePayload(createdParent)
+            )
+            val linkDocId = "${createdParent.uid}_${enrolledStudent.uid}"
+            val linkPayload = hashMapOf(
+                "parentUid" to createdParent.uid,
+                "studentUid" to enrolledStudent.uid,
+                "branchId" to application.branch.id,
+                "verifiedByUid" to actorUid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(db.collection("guardianLinks").document(linkDocId), linkPayload)
+        }
+        if (enrolledBatch != null) {
+            batch.set(
+                db.collection("timetables").document(enrolledBatch.id),
+                timetablePayload(enrolledBatch)
+            )
+        }
+        batch.update(
+            db.collection("studentApplications").document(application.id),
+            studentApplicationUpdatePayload(application, actorUid)
+        )
+        batch.commit().await()
     }
 
     suspend fun createTuitionPayment(payment: TuitionPayment): Result<Unit> = runCatching {
