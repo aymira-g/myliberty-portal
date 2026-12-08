@@ -502,6 +502,42 @@
       </div>
       <div class="insp-body">
         <div class="field">
+          <label>Quick-Pick Rule Action (or Custom Below)</label>
+          <select id="fTitlePreset">
+            <option value="">Custom Title (edit below)...</option>
+            <optgroup label="Finance">
+              <option value="Tuition Receipt Void" data-domain="finance">Tuition Receipt Void</option>
+              <option value="Tuition Refund" data-domain="finance">Tuition Refund</option>
+              <option value="Tuition Special Discount" data-domain="finance">Tuition Special Discount</option>
+              <option value="Front Office Daily Cash Close Verification (Already Live)" data-domain="finance">Front Office Daily Cash Close Verification</option>
+            </optgroup>
+            <optgroup label="Staff">
+              <option value="Staff Role Change" data-domain="staff">Staff Role Change</option>
+              <option value="Staff Account Deactivation" data-domain="staff">Staff Account Deactivation</option>
+              <option value="New Staff Account Activation" data-domain="staff">New Staff Account Activation</option>
+              <option value="Staff Leave Request — Sick/Permitted/Annual/Duty (Already Live)" data-domain="staff">Staff Leave Request</option>
+            </optgroup>
+            <optgroup label="Students">
+              <option value="Student Withdrawal" data-domain="students">Student Withdrawal</option>
+              <option value="Student Enrollment Freeze" data-domain="students">Student Enrollment Freeze</option>
+              <option value="Academic Level Override" data-domain="students">Academic Level Override</option>
+              <option value="Academic Level Promotion" data-domain="students">Academic Level Promotion</option>
+              <option value="New Student Intake Approval (Already Live)" data-domain="students">New Student Intake Approval</option>
+            </optgroup>
+            <optgroup label="Classes">
+              <option value="Whole-Class Cancellation" data-domain="classes">Whole-Class Cancellation</option>
+              <option value="Whole-Class Reschedule" data-domain="classes">Whole-Class Reschedule</option>
+              <option value="Temporary Substitute Instructor Coverage" data-domain="classes">Temporary Substitute Instructor Coverage</option>
+              <option value="Branch Holiday / Classes Suspended Event" data-domain="classes">Branch Holiday / Classes Suspended Event</option>
+            </optgroup>
+            <optgroup label="Attendance">
+              <option value="Staff Missed Clock-Out Correction" data-domain="attendance">Staff Missed Clock-Out Correction</option>
+              <option value="Retroactive Student Attendance Edit" data-domain="attendance">Retroactive Student Attendance Edit</option>
+              <option value="Parent Absence Excuse Note (Already Live)" data-domain="attendance">Parent Absence Excuse Note</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="field">
           <label>Rule Title</label>
           <input type="text" id="fTitle" placeholder="e.g., Tuition Void / Refund" />
         </div>
@@ -568,8 +604,11 @@
         </div>
       </div>
       <div class="insp-footer">
-        <button class="btn-danger" id="btnDeleteRule">Delete Rule</button>
-        <span style="font-size:11.5px;color:#64748B;">Changes apply live — click Save when done</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn-danger" id="btnDeleteRule">Delete Rule</button>
+          <button class="btn" id="btnDuplicateRule" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:6px 10px;border-radius:8px;font-weight:600;cursor:pointer;">Duplicate Card</button>
+        </div>
+        <span style="font-size:11.5px;color:#64748B;">Changes apply live — click Save</span>
       </div>
     </aside>
   </div>
@@ -960,6 +999,9 @@
       inspector.classList.remove("hidden");
 
       document.getElementById("fTitle").value = wf.title || "";
+      const presetEl = document.getElementById("fTitlePreset");
+      const hasPreset = Array.from(presetEl.options).some(o => o.value === (wf.title || ""));
+      presetEl.value = hasPreset ? wf.title : "";
       document.getElementById("fDomain").value = wf.domain || "finance";
       document.getElementById("fPhase").value = wf.phase || "phase1";
       document.getElementById("fMode").value = wf.mode || "blocking";
@@ -1026,6 +1068,35 @@
       bind("fDesc", "description");
       bind("fApprove", "onApprove");
       bind("fNotes", "notes");
+
+      document.getElementById("fTitlePreset").addEventListener("change", (e) => {
+        const wf = getSel(); if (!wf) return;
+        const val = e.target.value;
+        if (!val) return;
+        wf.title = val;
+        document.getElementById("fTitle").value = val;
+        const opt = e.target.selectedOptions[0];
+        if (opt && opt.dataset.domain) {
+          wf.domain = opt.dataset.domain;
+          document.getElementById("fDomain").value = wf.domain;
+        }
+        markDirty();
+        renderAll();
+      });
+
+      document.getElementById("btnDuplicateRule").addEventListener("click", () => {
+        const wf = getSel(); if (!wf) return;
+        const copy = JSON.parse(JSON.stringify(wf));
+        copy.id = "RULE_" + Date.now();
+        copy.title = (wf.title || "Rule") + " (Split)";
+        copy.x = (wf.x || 60) + 40;
+        copy.y = (wf.y || 70) + 40;
+        schema.workflows.push(copy);
+        markDirty();
+        openInspector(copy.id);
+        renderAll();
+        showToast("Duplicated card — pick its action from the dropdown!");
+      });
 
       document.getElementById("btnCloseInsp").addEventListener("click", () => {
         selectedId = null;
