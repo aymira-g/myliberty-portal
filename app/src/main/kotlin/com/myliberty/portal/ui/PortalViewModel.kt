@@ -49,6 +49,7 @@ import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.theme.AppThemeMode
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -157,6 +158,7 @@ class PortalViewModel(
     private var hasAttemptedSessionRestore: Boolean = false
     private var failedKioskPinAttempts: Int = 0
     private var kioskPinLockedUntilMillis: Long = 0L
+    private var activeAiJob: Job? = null
 
     /**
      * Attaches the application context once so Timetable & Notice Board are immediately
@@ -505,6 +507,8 @@ class PortalViewModel(
     }
 
     fun signOut() {
+        activeAiJob?.cancel()
+        activeAiJob = null
         val ctx = appContext
         if (ctx != null) {
             viewModelScope.launch {
@@ -521,6 +525,7 @@ class PortalViewModel(
                 currentUser = null,
                 isLiveFirebaseSession = false,
                 isSigningIn = false,
+                isAiLoading = false,
                 activeAssignmentIndex = 0,
                 kioskBranch = Branch.KOTA_GORONTALO,
                 selectedTab = PortalTab.HOME,
@@ -584,13 +589,21 @@ class PortalViewModel(
         _uiState.update { it.copy(activeOverlay = null) }
     }
 
+    fun clearAiResponse() {
+        _uiState.update { it.copy(aiResponse = null, aiError = null) }
+    }
+
     fun generateClassWarmup(
         division: Division,
-        ageGroup: AgeGroup,
+        ageGroup: AgeGroup?,
         academicLevel: AcademicLevel?,
         topic: String
     ) {
-        viewModelScope.launch {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canUseInstructorAi || state.isAiLoading) return
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
             _uiState.update { it.copy(isAiLoading = true, aiError = null) }
             val result = instructorAi.generateClassWarmup(division, ageGroup, academicLevel, topic)
             _uiState.update {
@@ -606,14 +619,22 @@ class PortalViewModel(
         }
     }
 
-    fun summarizeAttendanceWithAi() {
+    fun summarizeAttendanceWithAi(targetBranch: Branch? = null) {
         val state = _uiState.value
-        val branch = state.activeAssignment?.branch ?: state.currentUser?.primaryBranch ?: Branch.KOTA_GORONTALO
+        val user = state.currentUser ?: return
+        if (!user.canUseInstructorAi || state.isAiLoading) return
+        val requested = targetBranch ?: state.activeAssignment?.branch ?: user.primaryBranch
+        val branch = if (user.canViewAllBranches || user.hasProvinceWideAcademicScope || requested in user.allBranches) {
+            requested
+        } else {
+            user.primaryBranch
+        }
         val todayYmd = WitaClock.todayYmd()
         val todaysBranchRecords = state.studentAttendance.filter {
             it.date == todayYmd && it.branch == branch
         }
-        viewModelScope.launch {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
             _uiState.update { it.copy(isAiLoading = true, aiError = null) }
             val result = instructorAi.summarizeAttendance(branch, todaysBranchRecords)
             _uiState.update {
@@ -634,9 +655,15 @@ class PortalViewModel(
         academicLevel: AcademicLevel?,
         question: String
     ) {
-        viewModelScope.launch {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.canUseInstructorAi || state.isAiLoading) return
+        val cleanQuestion = question.trim().take(400)
+        if (cleanQuestion.isBlank()) return
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
             _uiState.update { it.copy(isAiLoading = true, aiError = null) }
-            val result = instructorAi.askClassQuestion(division, academicLevel, question)
+            val result = instructorAi.askClassQuestion(division, academicLevel, cleanQuestion)
             _uiState.update {
                 if (result.isSuccess) {
                     it.copy(isAiLoading = false, aiResponse = result.getOrNull(), aiError = null)
@@ -652,10 +679,19 @@ class PortalViewModel(
 
     private fun friendlyAiError(error: Throwable?): String {
         val msg = error?.localizedMessage ?: "Unknown error"
-        return if (msg.contains("PERMISSION_DENIED", ignoreCase = true) || msg.contains("not enabled", ignoreCase = true)) {
-            "Firebase AI Logic isn't enabled yet on myliberty-portal-gtlo. Open Firebase Console -> AI Logic -> click Get Started (Free Gemini Developer API)."
-        } else {
-            msg
+        return when {
+            msg.contains("PERMISSION_DENIED", ignoreCase = true) || msg.contains("not enabled", ignoreCase = true) ->
+                "Firebase AI Logic isn't enabled yet on myliberty-portal-gtlo. Open Firebase Console -> AI Logic -> click Get Started (Free Gemini Developer API)."
+            msg.contains("UnknownHost", ignoreCase = true) ||
+                msg.contains("Unable to resolve host", ignoreCase = true) ||
+                msg.contains("network", ignoreCase = true) ||
+                msg.contains("ConnectException", ignoreCase = true) ->
+                "No internet connection. Please check branch Wi-Fi and try again."
+            msg.contains("429", ignoreCase = true) ||
+                msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                msg.contains("quota", ignoreCase = true) ->
+                "Free Gemini AI rate limit reached. Please wait 1 minute and try again."
+            else -> msg
         }
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
@@ -61,10 +63,12 @@ import kotlinx.coroutines.delay
 fun InstructorAiScreen(
     state: PortalUiState,
     onClose: () -> Unit,
-    onGenerateWarmup: (Division, AgeGroup, AcademicLevel?, String) -> Unit,
-    onSummarizeAttendance: () -> Unit,
-    onAskQuestion: (Division, AcademicLevel?, String) -> Unit
+    onGenerateWarmup: (Division, AgeGroup?, AcademicLevel?, String) -> Unit,
+    onSummarizeAttendance: (Branch?) -> Unit,
+    onAskQuestion: (Division, AcademicLevel?, String) -> Unit,
+    onClearResponse: () -> Unit = {}
 ) {
+    val user = state.currentUser
     val context = LocalContext.current
     var selectedDivision by remember { mutableStateOf(Division.ENGLISH_COURSE) }
     var selectedAgeGroup by remember { mutableStateOf(AgeGroup.SOPHOMORE) }
@@ -72,6 +76,18 @@ fun InstructorAiScreen(
     var topic by remember { mutableStateOf("Past Tense Storytelling") }
     var customQuestion by remember { mutableStateOf("") }
     var copiedFeedback by remember { mutableStateOf(false) }
+
+    val recapBranchOptions = remember(user?.uid, user?.canViewAllBranches, user?.hasProvinceWideAcademicScope, user?.allBranches) {
+        when {
+            user == null -> emptyList()
+            user.canViewAllBranches || user.hasProvinceWideAcademicScope -> Branch.entries
+            user.allBranches.size > 1 -> user.allBranches
+            else -> listOf(user.primaryBranch)
+        }
+    }
+    var selectedRecapBranch by remember(user?.uid) {
+        mutableStateOf(user?.primaryBranch ?: Branch.KOTA_GORONTALO)
+    }
 
     LaunchedEffect(copiedFeedback) {
         if (copiedFeedback) {
@@ -124,16 +140,19 @@ fun InstructorAiScreen(
                     }
                 )
 
-                val ageOptions = AgeGroup.entries.filter {
-                    it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                val showAgeGroup = selectedDivision == Division.ENGLISH_COURSE || selectedDivision == Division.KIDS_DIVISION
+                if (showAgeGroup) {
+                    val ageOptions = AgeGroup.entries.filter {
+                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    }
+                    LibertyDropdown(
+                        label = "Age Grouping",
+                        selectedText = selectedAgeGroup.displayName,
+                        options = ageOptions,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedAgeGroup = it }
+                    )
                 }
-                LibertyDropdown(
-                    label = "Age Grouping",
-                    selectedText = selectedAgeGroup.displayName,
-                    options = ageOptions,
-                    optionLabel = { it.displayName },
-                    onSelect = { selectedAgeGroup = it }
-                )
 
                 if (selectedDivision.hasAcademicLevels) {
                     LibertyDropdown(
@@ -147,18 +166,28 @@ fun InstructorAiScreen(
 
                 OutlinedTextField(
                     value = topic,
-                    onValueChange = { topic = it },
-                    label = { Text("Lesson Topic") },
+                    onValueChange = { if (it.length <= 120) topic = it },
+                    label = { Text("Lesson Topic (max 120 chars)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (recapBranchOptions.size > 1) {
+                    LibertyDropdown(
+                        label = "Attendance Recap Branch",
+                        selectedText = selectedRecapBranch.displayName,
+                        options = recapBranchOptions,
+                        optionLabel = { it.displayName },
+                        onSelect = { selectedRecapBranch = it }
+                    )
+                }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             onGenerateWarmup(
                                 selectedDivision,
-                                selectedAgeGroup,
+                                if (showAgeGroup) selectedAgeGroup else null,
                                 if (selectedDivision.hasAcademicLevels) selectedLevel else null,
                                 topic
                             )
@@ -171,7 +200,7 @@ fun InstructorAiScreen(
                         Text("Generate Warmup")
                     }
                     OutlinedButton(
-                        onClick = onSummarizeAttendance,
+                        onClick = { onSummarizeAttendance(selectedRecapBranch) },
                         enabled = !state.isAiLoading,
                         modifier = Modifier
                             .weight(1f)
@@ -199,8 +228,8 @@ fun InstructorAiScreen(
                 )
                 OutlinedTextField(
                     value = customQuestion,
-                    onValueChange = { customQuestion = it },
-                    label = { Text("e.g. Give me 5 easy quiz questions for Warrior level") },
+                    onValueChange = { if (it.length <= 400) customQuestion = it },
+                    label = { Text("e.g. Give me 5 easy quiz questions (${customQuestion.length}/400)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
@@ -302,8 +331,12 @@ fun InstructorAiScreen(
                             text = "Class Assistant Result",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
                         )
+                        TextButton(onClick = onClearResponse) {
+                            Text("Clear")
+                        }
                     }
                     Text(
                         text = reply,

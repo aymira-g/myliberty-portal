@@ -760,7 +760,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onClose = viewModel::closeAllOverlays,
                                                 onGenerateWarmup = viewModel::generateClassWarmup,
                                                 onSummarizeAttendance = viewModel::summarizeAttendanceWithAi,
-                                                onAskQuestion = viewModel::askInstructorAiQuestion
+                                                onAskQuestion = viewModel::askInstructorAiQuestion,
+                                                onClearResponse = viewModel::clearAiResponse
                                             )
                                             "overlay_${PortalOverlay.STUDENT_INTAKE.name}" -> StudentIntakeScreen(
                                                 state = state,

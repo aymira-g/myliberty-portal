@@ -2108,4 +2108,40 @@ class PortalGovernanceAuditTest {
         )
         assertTrue(publicGuide?.buildPublicShareMessage()?.contains("https://docs.google.com/document/d/unit1") == true)
     }
+
+    @Test
+    fun instructorAiAuditUpgrades_deduplicatesAttendanceLocallyWithZeroStudentNamesSent() {
+        val arrival = StudentAttendanceRecord(
+            id = "arr_stu1_kota_2026-12-08",
+            studentUid = "stu_secret_1",
+            studentName = "Nadia Rahmawati",
+            branch = Branch.KOTA_GORONTALO,
+            className = "English Course",
+            date = "2026-12-08",
+            timeLabel = "15:15 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            recordedBy = "Kiosk"
+        )
+        val classroom = StudentAttendanceRecord(
+            id = "cls_batch1_stu1_2026-12-08",
+            studentUid = "stu_secret_1",
+            studentName = "Nadia Rahmawati",
+            branch = Branch.KOTA_GORONTALO,
+            className = "Warrior A",
+            date = "2026-12-08",
+            timeLabel = "15:40 WITA",
+            status = AttendanceStatus.LATE,
+            scope = CheckInScope.CLASSROOM,
+            recordedBy = "Instructor"
+        )
+        val prompt = com.myliberty.portal.ai.InstructorAiHelper.buildAnonymousAttendancePrompt(
+            branch = Branch.KOTA_GORONTALO,
+            records = listOf(arrival, classroom)
+        )
+        assertTrue("Prompt must deduplicate to 1 unique student", prompt.contains("Unique students recorded today: 1"))
+        assertTrue("Classroom status (Late) must take precedence over Arrival", prompt.contains("Present=0, Late=1, Absent=0, Excused=0"))
+        assertFalse("Prompt must NEVER send student names (PII) to external Gemini API", prompt.contains("Nadia"))
+        assertFalse("Prompt must NEVER send student surnames to external Gemini API", prompt.contains("Rahmawati"))
+    }
 }
