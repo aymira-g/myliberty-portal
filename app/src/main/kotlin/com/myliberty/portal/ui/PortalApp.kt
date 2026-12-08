@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -42,10 +43,10 @@ import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TaskAlt
@@ -100,6 +101,7 @@ import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.components.ConnectivityBanner
 import com.myliberty.portal.ui.screens.AdminManageScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
+import com.myliberty.portal.ui.screens.BranchEventsScreen
 import com.myliberty.portal.ui.screens.ClassManagementScreen
 import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
@@ -260,6 +262,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 viewModel.setOpenBatchesOpen(false)
             }
 
+            BackHandler(enabled = !drawerState.isOpen && state.isBranchEventsOpen) {
+                viewModel.setBranchEventsOpen(false)
+            }
+
             BackHandler(
                 enabled = !drawerState.isOpen &&
                     !state.isInstructorAiOpen &&
@@ -271,6 +277,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     !state.isStaffLeaveOpen &&
                     !state.isTeachingMaterialsOpen &&
                     !state.isOpenBatchesOpen &&
+                    !state.isBranchEventsOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -366,13 +373,14 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
             val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
                 state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen ||
                 state.isStaffTasksOpen || state.isStaffLeaveOpen || state.isTeachingMaterialsOpen ||
-                state.isOpenBatchesOpen
+                state.isOpenBatchesOpen || state.isBranchEventsOpen
 
             val currentScreenTitle = when {
                 state.isStaffTasksOpen -> "Tasks & Directives"
                 state.isStaffLeaveOpen -> "Staff Leave"
                 state.isTeachingMaterialsOpen -> "Teaching Materials"
                 state.isOpenBatchesOpen -> "Open Batches"
+                state.isBranchEventsOpen -> "Events & Holidays"
                 state.isClassManagementOpen -> "Class Batches"
                 state.isStudentIntakeOpen -> "Student Intake"
                 state.isTuitionOpen -> "Tuition & Receipts"
@@ -579,9 +587,16 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 }
                                 NavigationDrawerItem(
                                     label = { Text("Teaching Materials") },
-                                    icon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
+                                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
                                     selected = state.isTeachingMaterialsOpen,
                                     onClick = { openOverlay { viewModel.setTeachingMaterialsOpen(true) } },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
+                                NavigationDrawerItem(
+                                    label = { Text("Events & Holidays") },
+                                    icon = { Icon(Icons.Filled.Event, contentDescription = null) },
+                                    selected = state.isBranchEventsOpen,
+                                    onClick = { openOverlay { viewModel.setBranchEventsOpen(true) } },
                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                 )
                             }
@@ -766,6 +781,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         state.isStaffLeaveOpen -> "overlay_leave"
                                         state.isTeachingMaterialsOpen -> "overlay_materials"
                                         state.isOpenBatchesOpen -> "overlay_open_batches"
+                                        state.isBranchEventsOpen -> "overlay_events"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -848,6 +864,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 user = user,
                                                 timetables = state.timetable,
                                                 onBack = { viewModel.setOpenBatchesOpen(false) }
+                                            )
+                                            "overlay_events" -> BranchEventsScreen(
+                                                user = user,
+                                                events = state.branchEvents,
+                                                onBack = { viewModel.setBranchEventsOpen(false) },
+                                                onAddEvent = viewModel::addBranchEvent,
+                                                onDeleteEvent = viewModel::deleteBranchEvent
                                             )
                                             "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                                 state = state,

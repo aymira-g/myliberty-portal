@@ -142,6 +142,13 @@ enum class UserRole(
             DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE,
             DIVISION_MARKETING, SOCIAL_MEDIA_MARKETING
         )
+
+    /** Branch Events & Holiday Calendar: Executives (all 6 branches/'ALL') & Branch Event Managers (assigned branch). */
+    val canManageBranchEvents: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE
+        )
 }
 
 data class RoleAssignment(
@@ -192,6 +199,7 @@ data class PortalUser(
     val canManageTeachingMaterials: Boolean get() = allRoles.any { it.canManageTeachingMaterials }
     val canPublishAllBranchMaterials: Boolean get() = isOwner || UserRole.INSTRUCTOR_LEADER in allRoles
     val canViewOpenBatchesOutreach: Boolean get() = allRoles.any { it.canViewOpenBatchesOutreach }
+    val canManageBranchEvents: Boolean get() = allRoles.any { it.canManageBranchEvents }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -651,5 +659,53 @@ data class TeachingMaterial(
     fun canBeDeletedBy(user: PortalUser): Boolean {
         if (user.canPublishAllBranchMaterials) return true
         return UserRole.INSTRUCTOR in user.allRoles && user.matchesUid(createdByUid)
+    }
+}
+
+enum class BranchEventType(val id: String, val label: String) {
+    HOLIDAY("HOLIDAY", "Holiday"),
+    PLACEMENT_TEST("PLACEMENT_TEST", "Placement Test"),
+    WORKSHOP("WORKSHOP", "Workshop"),
+    COMPETITION("COMPETITION", "Competition"),
+    MEETING("MEETING", "Staff Meeting")
+}
+
+enum class BranchEventAudience(val id: String, val label: String) {
+    ALL_USERS("ALL_USERS", "Everyone (Students & Parents)"),
+    STAFF_ONLY("STAFF_ONLY", "Staff Only")
+}
+
+data class BranchEvent(
+    val id: String,
+    val title: String,
+    val description: String = "",
+    val eventType: BranchEventType = BranchEventType.HOLIDAY,
+    /** null means "ALL" (All 6 equal Gorontalo branches). */
+    val branch: Branch? = null,
+    val startDateWita: String,
+    val endDateWita: String,
+    val classesSuspended: Boolean = false,
+    val audience: BranchEventAudience = BranchEventAudience.ALL_USERS,
+    val createdByUid: String,
+    val createdByName: String,
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L
+) {
+    val branchIdOrAll: String get() = branch?.id ?: "ALL"
+    val branchDisplayLabel: String get() = branch?.displayName ?: "All 6 Branches"
+    val dateRangeLabel: String
+        get() = if (startDateWita == endDateWita) startDateWita else "$startDateWita → $endDateWita"
+
+    fun isVisibleTo(user: PortalUser): Boolean {
+        val branchOk = user.canViewAllBranches || branch == null || branch in user.allBranches
+        if (!branchOk) return false
+        if (user.isEmployee) return true
+        return audience == BranchEventAudience.ALL_USERS
+    }
+
+    fun canBeDeletedBy(user: PortalUser): Boolean {
+        if (!user.canManageBranchEvents) return false
+        if (user.canViewAllBranches) return true
+        return branch != null && branch in user.allBranches
     }
 }

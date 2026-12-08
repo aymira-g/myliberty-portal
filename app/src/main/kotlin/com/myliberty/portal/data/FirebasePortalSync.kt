@@ -17,6 +17,9 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.BranchEvent
+import com.myliberty.portal.model.BranchEventAudience
+import com.myliberty.portal.model.BranchEventType
 import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
@@ -65,7 +68,8 @@ data class CloudSnapshot(
     val staffTasks: List<StaffTask> = emptyList(),
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
-    val teachingMaterials: List<TeachingMaterial> = emptyList()
+    val teachingMaterials: List<TeachingMaterial> = emptyList(),
+    val branchEvents: List<BranchEvent> = emptyList()
 )
 
 /**
@@ -497,6 +501,29 @@ class FirebasePortalSync(
                 .mapNotNull { parseTeachingMaterial(it) }
         }.getOrDefault(emptyList())
 
+        // 15. Branch Events & Holiday Calendar
+        val branchEvents = runCatching {
+            val allowedBranches = (branchIds + "ALL").distinct().take(10)
+            val snap = when {
+                user.canViewAllBranches ->
+                    db.collection("branchEvents")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(100).get().await()
+                user.isEmployee ->
+                    db.collection("branchEvents")
+                        .whereIn("branchId", allowedBranches)
+                        .limit(100).get().await()
+                else ->
+                    db.collection("branchEvents")
+                        .whereEqualTo("audience", BranchEventAudience.ALL_USERS.id)
+                        .whereIn("branchId", allowedBranches)
+                        .limit(60).get().await()
+            }
+            snap.documents
+                .sortedByDescending { it.getString("startDateWita") ?: "" }
+                .mapNotNull { parseBranchEvent(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -511,7 +538,8 @@ class FirebasePortalSync(
             staffTasks = staffTasks,
             staffLeaveRequests = staffLeaveRequests,
             dailyCashCloses = dailyCashCloses,
-            teachingMaterials = teachingMaterials
+            teachingMaterials = teachingMaterials,
+            branchEvents = branchEvents
         )
     }
 
@@ -1393,6 +1421,56 @@ class FirebasePortalSync(
             audience = audience,
             createdByUid = doc.getString("createdByUid").orEmpty(),
             createdByName = doc.getString("createdByName") ?: "Instructor",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts),
+            createdAtMillis = createdAtMillis
+        )
+    }
+
+    suspend fun pushBranchEvent(event: BranchEvent): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "id" to event.id,
+            "title" to event.title,
+            "description" to event.description,
+            "eventType" to event.eventType.id,
+            "branchId" to event.branchIdOrAll,
+            "startDateWita" to event.startDateWita,
+            "endDateWita" to event.endDateWita,
+            "classesSuspended" to event.classesSuspended,
+            "audience" to event.audience.id,
+            "createdByUid" to actorUid,
+            "createdByName" to event.createdByName,
+            "createdAtMillis" to event.createdAtMillis,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("branchEvents").document(event.id).set(payload).await()
+    }
+
+    suspend fun deleteBranchEvent(eventId: String): Result<Unit> = runCatching {
+        db.collection("branchEvents").document(eventId).delete().await()
+    }
+
+    private fun parseBranchEvent(doc: DocumentSnapshot): BranchEvent? {
+        val title = doc.getString("title") ?: return null
+        val branchId = doc.getString("branchId") ?: "ALL"
+        val branch = if (branchId == "ALL") null else Branch.entries.firstOrNull { it.id == branchId }
+        val type = BranchEventType.entries.firstOrNull { it.id == doc.getString("eventType") } ?: BranchEventType.HOLIDAY
+        val audience = BranchEventAudience.entries.firstOrNull { it.id == doc.getString("audience") }
+            ?: BranchEventAudience.ALL_USERS
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        val createdAtMillis = doc.getLong("createdAtMillis") ?: ts.time
+        return BranchEvent(
+            id = doc.id,
+            title = title,
+            description = doc.getString("description").orEmpty(),
+            eventType = type,
+            branch = branch,
+            startDateWita = doc.getString("startDateWita") ?: WitaClock.todayYmd(),
+            endDateWita = doc.getString("endDateWita") ?: WitaClock.todayYmd(),
+            classesSuspended = doc.getBoolean("classesSuspended") ?: false,
+            audience = audience,
+            createdByUid = doc.getString("createdByUid").orEmpty(),
+            createdByName = doc.getString("createdByName") ?: "Leader",
             createdAtLabel = WitaClock.formatDateTimeWita(ts),
             createdAtMillis = createdAtMillis
         )

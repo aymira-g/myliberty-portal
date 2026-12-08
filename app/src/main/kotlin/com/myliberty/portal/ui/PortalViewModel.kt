@@ -16,6 +16,9 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.BranchEvent
+import com.myliberty.portal.model.BranchEventAudience
+import com.myliberty.portal.model.BranchEventType
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.DailyCashClose
@@ -80,6 +83,7 @@ data class PortalUiState(
     val isStaffLeaveOpen: Boolean = false,
     val isTeachingMaterialsOpen: Boolean = false,
     val isOpenBatchesOpen: Boolean = false,
+    val isBranchEventsOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -106,6 +110,7 @@ data class PortalUiState(
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
     val teachingMaterials: List<TeachingMaterial> = emptyList(),
+    val branchEvents: List<BranchEvent> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -136,7 +141,8 @@ class PortalViewModel(
             staffTasks = repository.staffTasks.toList(),
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
             dailyCashCloses = repository.dailyCashCloses.toList(),
-            teachingMaterials = repository.teachingMaterials.toList()
+            teachingMaterials = repository.teachingMaterials.toList(),
+            branchEvents = repository.branchEvents.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -277,6 +283,7 @@ class PortalViewModel(
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
                 isOpenBatchesOpen = false,
+                isBranchEventsOpen = false,
                 loginError = null,
                 loginNotice = null,
                 bannerMessage = banner,
@@ -293,7 +300,8 @@ class PortalViewModel(
                 staffTasks = repository.staffTasks.toList(),
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
                 dailyCashCloses = repository.dailyCashCloses.toList(),
-                teachingMaterials = repository.teachingMaterials.toList()
+                teachingMaterials = repository.teachingMaterials.toList(),
+                branchEvents = repository.branchEvents.toList()
             )
         }
     }
@@ -475,6 +483,7 @@ class PortalViewModel(
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
                 isOpenBatchesOpen = false,
+                isBranchEventsOpen = false,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -511,6 +520,7 @@ class PortalViewModel(
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
                 isOpenBatchesOpen = false,
+                isBranchEventsOpen = false,
                 aiResponse = null,
                 aiError = null,
                 lastKioskConfirmation = null,
@@ -528,7 +538,8 @@ class PortalViewModel(
                 staffTasks = repository.staffTasks.toList(),
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
                 dailyCashCloses = repository.dailyCashCloses.toList(),
-                teachingMaterials = repository.teachingMaterials.toList()
+                teachingMaterials = repository.teachingMaterials.toList(),
+                branchEvents = repository.branchEvents.toList()
             )
         }
     }
@@ -1084,6 +1095,7 @@ class PortalViewModel(
                         staffLeaveRequests = repository.staffLeaveRequests.toList(),
                         dailyCashCloses = repository.dailyCashCloses.toList(),
                         teachingMaterials = repository.teachingMaterials.toList(),
+                        branchEvents = repository.branchEvents.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1984,6 +1996,10 @@ class PortalViewModel(
         _uiState.update { it.copy(isOpenBatchesOpen = open) }
     }
 
+    fun setBranchEventsOpen(open: Boolean) {
+        _uiState.update { it.copy(isBranchEventsOpen = open) }
+    }
+
     fun closeAllOverlays() {
         _uiState.update {
             it.copy(
@@ -1995,7 +2011,8 @@ class PortalViewModel(
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
-                isOpenBatchesOpen = false
+                isOpenBatchesOpen = false,
+                isBranchEventsOpen = false
             )
         }
     }
@@ -2562,6 +2579,77 @@ class PortalViewModel(
                 if (res.isFailure) {
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud delete failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun addBranchEvent(
+        title: String,
+        description: String,
+        eventType: BranchEventType,
+        branch: Branch?,
+        startDateWita: String,
+        endDateWita: String,
+        classesSuspended: Boolean,
+        audience: BranchEventAudience
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val created = repository.addBranchEvent(
+            actor = user,
+            title = title,
+            description = description,
+            eventType = eventType,
+            branch = branch,
+            startDateWita = startDateWita,
+            endDateWita = endDateWita,
+            classesSuspended = classesSuspended,
+            audience = audience
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                branchEvents = repository.branchEvents.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Posted event: ${created.title}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.pushBranchEvent(created)
+                val auditBranch = created.branch?.id ?: user.primaryBranch.id
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteBranchEvent(eventId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val removed = repository.deleteBranchEvent(user, eventId) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                branchEvents = repository.branchEvents.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Removed event: ${removed.title}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteBranchEvent(removed.id)
+                val auditBranch = removed.branch?.id ?: user.primaryBranch.id
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud delete failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 }
             }

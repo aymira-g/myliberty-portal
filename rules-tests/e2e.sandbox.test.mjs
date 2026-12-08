@@ -193,6 +193,21 @@ test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Guardia
     createdAtMillis: nowMs,
     createdAt: serverTimestamp(),
   });
+  await setDoc(doc(db, 'branchEvents', 'evt_e2e_holiday'), {
+    id: 'evt_e2e_holiday',
+    title: 'Gorontalo Holiday',
+    description: 'All 6 equal branches closed',
+    eventType: 'HOLIDAY',
+    branchId: 'ALL',
+    startDateWita: TODAY_YMD,
+    endDateWita: TODAY_YMD,
+    classesSuspended: true,
+    audience: 'ALL_USERS',
+    createdByUid: ownerUid,
+    createdByName: 'Sandbox Owner',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+  });
 });
 
 test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Student Arrival', async () => {
@@ -398,6 +413,21 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
     verifyNote: '',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'branchEvents', 'evt_e2e_staff_mtg'), {
+    id: 'evt_e2e_staff_mtg',
+    title: 'Kota Gorontalo Staff Briefing',
+    description: 'Internal front office sync',
+    eventType: 'MEETING',
+    branchId: 'kota_gorontalo',
+    startDateWita: TODAY_YMD,
+    endDateWita: TODAY_YMD,
+    classesSuspended: false,
+    audience: 'STAFF_ONLY',
+    createdByUid: foUid,
+    createdByName: 'Sandbox Front Office',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
   });
 });
 
@@ -695,4 +725,6 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
   await expectDenied(getDoc(doc(db, 'staffTasks', 'tsk_e2e_owner_all')), 'Student reading Staff Tasks');
   await expectDenied(getDoc(doc(db, 'staffLeaveRequests', 'lv_e2e_fo_1')), 'Student reading Staff Leave');
   await expectDenied(getDoc(doc(db, 'dailyCashCloses', `kota_gorontalo_${TODAY_YMD}`)), 'Student reading Daily Cash Close');
+  assert.equal((await getDoc(doc(db, 'branchEvents', 'evt_e2e_holiday'))).exists(), true);
+  await expectDenied(getDoc(doc(db, 'branchEvents', 'evt_e2e_staff_mtg')), 'Student reading STAFF_ONLY branch event');
 });

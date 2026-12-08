@@ -284,6 +284,23 @@ rules_version = '2';
 //   - createdAtMillis: int (required)
 //   - createdAt: timestamp (required, == request.time on create)
 //
+// Collection: branchEvents (Branch Events & Holiday Calendar — IMMUTABLE)
+// Document ID: eventId (must equal data.id)
+// Fields (exact 13-key schema):
+//   - id: string (required, == eventId)
+//   - title: string (required, 1..160 chars)
+//   - description: string (required, 0..500 chars)
+//   - eventType: string (required, HOLIDAY | PLACEMENT_TEST | WORKSHOP | COMPETITION | MEETING)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches OR 'ALL')
+//   - startDateWita: string (required, YYYY-MM-DD)
+//   - endDateWita: string (required, YYYY-MM-DD, >= startDateWita)
+//   - classesSuspended: bool (required)
+//   - audience: string (required, ALL_USERS | STAFF_ONLY)
+//   - createdByUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - createdByName: string (required, 1..100 chars)
+//   - createdAtMillis: int (required)
+//   - createdAt: timestamp (required, == request.time on create)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1597,6 +1614,78 @@ service cloud.firestore {
                existing.createdByUid == request.auth.uid));
     }
 
+    function isValidBranchEvent(data, eventId) {
+      return data.keys().hasOnly([
+               'id', 'title', 'description', 'eventType', 'branchId',
+               'startDateWita', 'endDateWita', 'classesSuspended', 'audience',
+               'createdByUid', 'createdByName', 'createdAtMillis', 'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'title', 'description', 'eventType', 'branchId',
+               'startDateWita', 'endDateWita', 'classesSuspended', 'audience',
+               'createdByUid', 'createdByName', 'createdAtMillis', 'createdAt'
+             ]) &&
+             data.id is string &&
+             data.id == eventId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             data.description is string &&
+             data.description.size() <= 500 &&
+             data.eventType is string &&
+             data.eventType in ['HOLIDAY', 'PLACEMENT_TEST', 'WORKSHOP', 'COMPETITION', 'MEETING'] &&
+             data.branchId is string &&
+             (data.branchId == 'ALL' || isValidBranchId(data.branchId)) &&
+             data.startDateWita is string &&
+             data.startDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.endDateWita is string &&
+             data.endDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.endDateWita >= data.startDateWita &&
+             data.classesSuspended is bool &&
+             data.audience is string &&
+             data.audience in ['ALL_USERS', 'STAFF_ONLY'] &&
+             data.createdByUid is string &&
+             data.createdByUid.size() >= 1 &&
+             data.createdByUid.size() <= 128 &&
+             data.createdByName is string &&
+             data.createdByName.size() >= 1 &&
+             data.createdByName.size() <= 100 &&
+             data.createdAtMillis is int &&
+             data.createdAt is timestamp;
+    }
+
+    function canReadBranchEvent(branchId, audience) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isOtherEmployee = roles.hasAny([
+        'division_manager', 'operational_leader', 'front_office',
+        'operational_admin', 'janitor', 'instructor_leader',
+        'instructor', 'division_marketing', 'social_media_marketing'
+      ]);
+      let inBranchScope = branchId == 'ALL' || branchId in branches;
+      return userExists &&
+             (isExec ||
+              (isOtherEmployee && inBranchScope) ||
+              (audience == 'ALL_USERS' && inBranchScope));
+    }
+
+    function canManageBranchEvent(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'director', 'vice_director']) ||
+              (roles.hasAny(['division_manager', 'operational_leader', 'front_office']) &&
+               branchId != 'ALL' &&
+               branchId in branches));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -2171,7 +2260,34 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 18. Default Deny Catch-All
+    // 18. /branchEvents/{eventId} (Branch Events & Holiday Calendar)
+    // ===============================================================
+    match /branchEvents/{eventId} {
+      // Executives read all events across all 6 equal Gorontalo branches and 'ALL'
+      // (both audiences). Other active employees read both audiences for 'ALL' or
+      // their assigned branches. Students & Parents read ONLY 'ALL_USERS' events
+      // for 'ALL' or their assigned branches ('STAFF_ONLY' is strictly denied).
+      allow read: if canReadBranchEvent(resource.data.branchId, resource.data.audience);
+
+      // Executives may create events for any of the 6 equal Gorontalo branches or 'ALL';
+      // Branch Event Managers (division_manager, operational_leader, front_office) may
+      // create only for their assigned branches (never 'ALL').
+      allow create: if isAuthenticated() &&
+                       isValidBranchEvent(request.resource.data, eventId) &&
+                       request.resource.data.createdByUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       canManageBranchEvent(request.resource.data.branchId);
+
+      // Immutable calendar events — delete and re-create if an event needs to change.
+      allow update: if false;
+
+      // Executives may delete any event; Branch Event Managers may delete events
+      // in their assigned branches (never 'ALL').
+      allow delete: if canManageBranchEvent(resource.data.branchId);
+    }
+
+    // ===============================================================
+    // 19. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

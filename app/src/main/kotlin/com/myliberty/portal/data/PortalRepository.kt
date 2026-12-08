@@ -9,6 +9,9 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.BranchEvent
+import com.myliberty.portal.model.BranchEventAudience
+import com.myliberty.portal.model.BranchEventType
 import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
@@ -70,6 +73,7 @@ class PortalRepository {
     val staffLeaveRequests: MutableList<StaffLeaveRequest> = PilotSeedData.staffLeaveRequests(today)
     val dailyCashCloses: MutableList<DailyCashClose> = PilotSeedData.dailyCashCloses(yesterday)
     val teachingMaterials: MutableList<TeachingMaterial> = PilotSeedData.teachingMaterials(today)
+    val branchEvents: MutableList<BranchEvent> = PilotSeedData.branchEvents(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -103,6 +107,7 @@ class PortalRepository {
         staffLeaveRequests.clear()
         dailyCashCloses.clear()
         teachingMaterials.clear()
+        branchEvents.clear()
     }
 
     /**
@@ -139,6 +144,8 @@ class PortalRepository {
         dailyCashCloses.addAll(PilotSeedData.dailyCashCloses(yesterday))
         teachingMaterials.clear()
         teachingMaterials.addAll(PilotSeedData.teachingMaterials(today))
+        branchEvents.clear()
+        branchEvents.addAll(PilotSeedData.branchEvents(today))
     }
 
     /**
@@ -176,6 +183,8 @@ class PortalRepository {
         dailyCashCloses.addAll(snapshot.dailyCashCloses)
         teachingMaterials.clear()
         teachingMaterials.addAll(snapshot.teachingMaterials)
+        branchEvents.clear()
+        branchEvents.addAll(snapshot.branchEvents)
     }
 
     fun scanBadgeAtKiosk(
@@ -1697,6 +1706,75 @@ class PortalRepository {
         appendAudit(
             actorName = actor.displayName,
             action = "Teaching Material Deleted",
+            detail = "${existing.title} (${existing.branchDisplayLabel})",
+            reason = "Removed by ${actor.displayName}"
+        )
+        return existing
+    }
+
+    /**
+     * Branch Events & Holiday Calendar:
+     * - Executives can create/delete events for any branch or ALL 6 equal Gorontalo branches.
+     * - Branch Event Managers (Division Manager, Operational Leader, Front Office) manage their assigned branch(es).
+     */
+    fun addBranchEvent(
+        actor: PortalUser,
+        title: String,
+        description: String,
+        eventType: BranchEventType,
+        branch: Branch?,
+        startDateWita: String,
+        endDateWita: String,
+        classesSuspended: Boolean,
+        audience: BranchEventAudience
+    ): BranchEvent? {
+        if (!actor.canManageBranchEvents) return null
+        val cleanTitle = title.trim()
+        val cleanStart = startDateWita.trim()
+        val cleanEnd = endDateWita.trim()
+        val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        if (cleanTitle.isBlank() || !cleanStart.matches(dateRegex) || !cleanEnd.matches(dateRegex) || cleanEnd < cleanStart) {
+            return null
+        }
+        if (branch == null && !actor.canViewAllBranches) return null
+        if (branch != null && !actor.canViewAllBranches && branch !in actor.allBranches) return null
+
+        val nowMillis = System.currentTimeMillis()
+        val created = BranchEvent(
+            id = "evt_${nowMillis}_${UUID.randomUUID().toString().take(6)}",
+            title = cleanTitle.take(160),
+            description = description.trim().take(500),
+            eventType = eventType,
+            branch = branch,
+            startDateWita = cleanStart,
+            endDateWita = cleanEnd,
+            classesSuspended = classesSuspended,
+            audience = audience,
+            createdByUid = actor.uid,
+            createdByName = actor.displayName,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = nowMillis
+        )
+        branchEvents.add(0, created)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Branch Event Added",
+            detail = "${created.title} (${created.dateRangeLabel}, ${created.branchDisplayLabel})",
+            reason = "Type: ${eventType.label}"
+        )
+        return created
+    }
+
+    fun deleteBranchEvent(actor: PortalUser, eventId: String): BranchEvent? {
+        val idx = branchEvents.indexOfFirst { it.id == eventId }
+        if (idx < 0) return null
+        val existing = branchEvents[idx]
+        if (!existing.canBeDeletedBy(actor)) return null
+
+        branchEvents.removeAt(idx)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Branch Event Deleted",
             detail = "${existing.title} (${existing.branchDisplayLabel})",
             reason = "Removed by ${actor.displayName}"
         )

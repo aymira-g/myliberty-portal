@@ -1089,3 +1089,65 @@ test('18. Teaching Materials (/teachingMaterials): HTTPS links, audience privacy
   await assertSucceeds(deleteDoc(doc(instrDb, 'teachingMaterials', 'mat_instr_key')));
   await assertFails(deleteDoc(doc(instrDb, 'teachingMaterials', 'mat_all_pub')));
 });
+
+test('19. Branch Events & Holidays (/branchEvents): role/branch scoping & STAFF_ONLY audience privacy', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_student_kota'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia@student.myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-2S3T-4U5V',
+      badgeActive: true,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const studentDb = testEnv.authenticatedContext('uid_student_kota').firestore();
+
+  const nowMs = Date.now();
+  const makeEvt = (id, branchId, audience, createdByUid, createdByName) => ({
+    id,
+    title: 'Branch Event',
+    description: 'Details',
+    eventType: audience === 'STAFF_ONLY' ? 'MEETING' : 'HOLIDAY',
+    branchId,
+    startDateWita: '2026-12-25',
+    endDateWita: '2026-12-25',
+    classesSuspended: audience === 'ALL_USERS',
+    audience,
+    createdByUid,
+    createdByName,
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+  });
+
+  // Owner CAN create ALL-6-branches Holiday
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'branchEvents', 'evt_all_hol'), makeEvt('evt_all_hol', 'ALL', 'ALL_USERS', 'uid_owner', 'Owner')),
+  );
+
+  // Operational Admin CANNOT create branch events
+  await assertFails(
+    setDoc(doc(opsDb, 'branchEvents', 'evt_ops_bad'), makeEvt('evt_ops_bad', 'kota_gorontalo', 'STAFF_ONLY', 'uid_ops_kota', 'Op Admin')),
+  );
+
+  // Front Office CANNOT create ALL-branches event, CAN create own-branch STAFF_ONLY meeting
+  await assertFails(
+    setDoc(doc(foDb, 'branchEvents', 'evt_fo_all'), makeEvt('evt_fo_all', 'ALL', 'ALL_USERS', 'uid_fo_kota', 'Front Office')),
+  );
+  await assertSucceeds(
+    setDoc(doc(foDb, 'branchEvents', 'evt_fo_mtg'), makeEvt('evt_fo_mtg', 'kota_gorontalo', 'STAFF_ONLY', 'uid_fo_kota', 'Front Office')),
+  );
+
+  // Student CAN read ALL_USERS holiday, DENIED STAFF_ONLY meeting
+  await assertSucceeds(getDoc(doc(studentDb, 'branchEvents', 'evt_all_hol')));
+  await assertFails(getDoc(doc(studentDb, 'branchEvents', 'evt_fo_mtg')));
+
+  // Front Office CAN delete own branch event, DENIED deleting Owner's ALL event
+  await assertSucceeds(deleteDoc(doc(foDb, 'branchEvents', 'evt_fo_mtg')));
+  await assertFails(deleteDoc(doc(foDb, 'branchEvents', 'evt_all_hol')));
+});

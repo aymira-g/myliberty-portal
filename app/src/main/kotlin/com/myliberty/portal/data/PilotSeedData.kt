@@ -7,6 +7,9 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.BranchEvent
+import com.myliberty.portal.model.BranchEventAudience
+import com.myliberty.portal.model.BranchEventType
 import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
@@ -558,6 +561,39 @@ internal object PilotSeedData {
             createdByName = "Rina Suleman",
             createdAtLabel = "$today 09:00 WITA",
             createdAtMillis = System.currentTimeMillis() - 1_000_000L
+        )
+    )
+
+    fun branchEvents(today: String): MutableList<BranchEvent> = mutableListOf(
+        BranchEvent(
+            id = "evt_pilot_1",
+            title = "Gorontalo English Placement Test Day",
+            description = "Open walk-in speaking & reading placement test for new students across all 6 branches.",
+            eventType = BranchEventType.PLACEMENT_TEST,
+            branch = null,
+            startDateWita = today,
+            endDateWita = today,
+            classesSuspended = false,
+            audience = BranchEventAudience.ALL_USERS,
+            createdByUid = "usr_owner",
+            createdByName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 07:30 WITA",
+            createdAtMillis = System.currentTimeMillis() - 3_000_000L
+        ),
+        BranchEvent(
+            id = "evt_pilot_2",
+            title = "Monthly Branch Alignment Meeting",
+            description = "Internal review of enrollment quorum, attendance punctuality, and term progress reports.",
+            eventType = BranchEventType.MEETING,
+            branch = Branch.KOTA_GORONTALO,
+            startDateWita = today,
+            endDateWita = today,
+            classesSuspended = false,
+            audience = BranchEventAudience.STAFF_ONLY,
+            createdByUid = "usr_rina",
+            createdByName = "Rina Suleman",
+            createdAtLabel = "$today 08:10 WITA",
+            createdAtMillis = System.currentTimeMillis() - 1_500_000L
         )
     )
 }

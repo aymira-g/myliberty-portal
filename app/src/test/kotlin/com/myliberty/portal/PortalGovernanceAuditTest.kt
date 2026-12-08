@@ -21,6 +21,8 @@ import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.BranchEventAudience
+import com.myliberty.portal.model.BranchEventType
 import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
@@ -1522,5 +1524,88 @@ class PortalGovernanceAuditTest {
         assertTrue(UserRole.DIVISION_MARKETING.canViewOpenBatchesOutreach)
         assertTrue(UserRole.SOCIAL_MEDIA_MARKETING.canViewOpenBatchesOutreach)
         assertFalse(UserRole.STUDENT.canViewOpenBatchesOutreach)
+    }
+
+    @Test
+    fun branchEvents_enforcesRoleScopeDateValidationAndStaffOnlyPrivacy() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+        val today = WitaClock.todayYmd()
+
+        // End date before start date MUST be rejected
+        assertTrue(
+            repo.addBranchEvent(
+                actor = owner,
+                title = "Bad Dates",
+                description = "",
+                eventType = BranchEventType.HOLIDAY,
+                branch = null,
+                startDateWita = "2026-12-20",
+                endDateWita = "2026-12-18",
+                classesSuspended = true,
+                audience = BranchEventAudience.ALL_USERS
+            ) == null
+        )
+
+        // Operational Admin CANNOT post branch events
+        assertTrue(
+            repo.addBranchEvent(
+                actor = opAdmin,
+                title = "Unauthorized Op Admin Event",
+                description = "",
+                eventType = BranchEventType.MEETING,
+                branch = Branch.KOTA_GORONTALO,
+                startDateWita = today,
+                endDateWita = today,
+                classesSuspended = false,
+                audience = BranchEventAudience.STAFF_ONLY
+            ) == null
+        )
+
+        // Owner CAN post ALL-6-branches Holiday -> Student CAN see it
+        val holiday = repo.addBranchEvent(
+            actor = owner,
+            title = "National Holiday",
+            description = "All 6 branches closed",
+            eventType = BranchEventType.HOLIDAY,
+            branch = null,
+            startDateWita = today,
+            endDateWita = today,
+            classesSuspended = true,
+            audience = BranchEventAudience.ALL_USERS
+        )
+        assertTrue(holiday != null && holiday.isVisibleTo(student))
+
+        // Front Office CANNOT post ALL-branches, CAN post branch STAFF_ONLY meeting -> Student CANNOT see it
+        assertTrue(
+            repo.addBranchEvent(
+                actor = frontOffice,
+                title = "FO All Branches",
+                description = "",
+                eventType = BranchEventType.WORKSHOP,
+                branch = null,
+                startDateWita = today,
+                endDateWita = today,
+                classesSuspended = false,
+                audience = BranchEventAudience.ALL_USERS
+            ) == null
+        )
+        val staffMeeting = repo.addBranchEvent(
+            actor = frontOffice,
+            title = "Front Desk Briefing",
+            description = "Internal staff only",
+            eventType = BranchEventType.MEETING,
+            branch = Branch.KOTA_GORONTALO,
+            startDateWita = today,
+            endDateWita = today,
+            classesSuspended = false,
+            audience = BranchEventAudience.STAFF_ONLY
+        )
+        assertTrue(staffMeeting != null)
+        assertFalse("Student must NOT see STAFF_ONLY meetings", staffMeeting!!.isVisibleTo(student))
+        assertTrue("Front Office can delete own branch event", repo.deleteBranchEvent(frontOffice, staffMeeting.id) != null)
     }
 }
