@@ -635,6 +635,18 @@ data class StaffTask(
             StaffTaskAssigneeType.INDIVIDUAL -> user.matchesUid(assigneeValue)
         }
     }
+
+    fun canBeManagedBy(user: PortalUser): Boolean {
+        if (!user.canCreateStaffTasks) return false
+        if (user.canViewAllBranches) return true
+        return branch != null && branch in user.allBranches
+    }
+
+    /** Option A: Assigned staff (or anyone in branch for ALL_STAFF) plus branch/executive task leaders. */
+    fun canBeCompletedBy(user: PortalUser): Boolean {
+        if (!isVisibleTo(user)) return false
+        return isAssignedTo(user) || canBeManagedBy(user)
+    }
 }
 
 enum class StaffLeaveType(val id: String, val label: String, val hint: String) {

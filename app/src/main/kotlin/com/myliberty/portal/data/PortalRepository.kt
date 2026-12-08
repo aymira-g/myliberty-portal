@@ -1629,8 +1629,24 @@ class PortalRepository {
         if (branch == null && !actor.canViewAllBranches) return null
         if (branch != null && !actor.canViewAllBranches && branch !in actor.allBranches) return null
 
+        val rawDue = dueDateWita?.trim().orEmpty()
+        if (rawDue.isNotEmpty() && !WitaClock.isValidYmd(rawDue)) return null
+        val cleanDue = rawDue.takeIf { it.isNotEmpty() }
+
+        val cleanAssigneeValue = assigneeValue.trim().ifBlank { "all" }
+        var resolvedAssigneeName = assigneeName.trim().ifBlank { "All Staff" }.take(100)
+        if (assigneeType == StaffTaskAssigneeType.INDIVIDUAL) {
+            val target = demoUsers.firstOrNull { it.matchesUid(cleanAssigneeValue) } ?: return null
+            if (!target.badgeActive || !target.isEmployee) return null
+            if (branch != null && branch !in target.allBranches && !(actor.canViewAllBranches && target.canViewAllBranches)) {
+                return null
+            }
+            // Downward delegation: branch leaders cannot assign tasks upward to Executives.
+            if (!actor.canViewAllBranches && target.canViewAllBranches) return null
+            resolvedAssigneeName = target.displayName.take(100)
+        }
+
         val nowMillis = System.currentTimeMillis()
-        val cleanDue = dueDateWita?.trim()?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }
         val task = StaffTask(
             id = uniqueId("tsk"),
             branch = branch,
@@ -1640,12 +1656,12 @@ class PortalRepository {
             priority = priority,
             isPinned = isPinned,
             assigneeType = assigneeType,
-            assigneeValue = assigneeValue.trim().ifBlank { "all" },
-            assigneeName = assigneeName.trim().ifBlank { "All Staff" }.take(100),
+            assigneeValue = cleanAssigneeValue,
+            assigneeName = resolvedAssigneeName,
             dueDateWita = cleanDue,
             completed = false,
             createdByUid = actor.uid,
-            createdByName = actor.displayName,
+            createdByName = actor.displayName.take(100),
             createdAtLabel = WitaClock.nowDateTimeLabelWita(),
             createdAtMillis = nowMillis
         )
@@ -1664,7 +1680,7 @@ class PortalRepository {
         val idx = staffTasks.indexOfFirst { it.id == taskId }
         if (idx < 0) return null
         val existing = staffTasks[idx]
-        if (!existing.isVisibleTo(actor)) return null
+        if (!existing.canBeCompletedBy(actor)) return null
 
         val markDone = !existing.completed
         val updated = if (markDone) {
@@ -1727,6 +1743,24 @@ class PortalRepository {
             reason = "Removed by ${actor.displayName}"
         )
         return existing
+    }
+
+    fun rollbackCreatedStaffTask(taskId: String, auditId: String?) {
+        staffTasks.removeAll { it.id == taskId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackUpdatedStaffTask(previous: StaffTask, auditId: String?) {
+        val idx = staffTasks.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) staffTasks[idx] = previous
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackDeletedStaffTask(removed: StaffTask, originalIndex: Int, auditId: String?) {
+        if (staffTasks.none { it.id == removed.id }) {
+            staffTasks.add(originalIndex.coerceIn(0, staffTasks.size), removed)
+        }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
     }
 
     /**

@@ -2411,4 +2411,121 @@ class PortalGovernanceAuditTest {
         repo.rollbackCreatedDailyCashClose(close.id, null)
         assertFalse(repo.dailyCashCloses.any { it.id == close.id })
     }
+
+    @Test
+    fun staffTasksAuditUpgrades_enforceOptionACompletionDownwardDelegationDueDatesAndRollback() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val instructor = repo.addPerson(
+            displayName = "Rina Pure Instructor",
+            email = "rina.pure@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val otherBranchStaff = repo.addPerson(
+            displayName = "Budi Bone Bolango",
+            email = "budi.bb@myliberty.sch.id",
+            roles = listOf(UserRole.FRONT_OFFICE),
+            branches = listOf(Branch.KAB_BONE_BOLANGO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+
+        // 1. Reject impossible due dates (2026-02-31) and malformed due strings
+        assertTrue(
+            "Impossible due date 2026-02-31 must be rejected",
+            repo.createStaffTask(
+                actor = owner,
+                branch = Branch.KOTA_GORONTALO,
+                title = "Bad Date Task",
+                details = "",
+                taskType = StaffTaskType.TASK,
+                priority = StaffTaskPriority.NORMAL,
+                isPinned = false,
+                assigneeType = StaffTaskAssigneeType.ALL_STAFF,
+                assigneeValue = "all",
+                assigneeName = "All Staff",
+                dueDateWita = "2026-02-31"
+            ) == null
+        )
+
+        // 2. Downward delegation & branch check on INDIVIDUAL tasks
+        assertTrue(
+            "Branch leader must NOT assign individual task upward to Owner/Executive",
+            repo.createStaffTask(
+                actor = opAdmin,
+                branch = Branch.KOTA_GORONTALO,
+                title = "Upward Task",
+                details = "",
+                taskType = StaffTaskType.TASK,
+                priority = StaffTaskPriority.HIGH,
+                isPinned = false,
+                assigneeType = StaffTaskAssigneeType.INDIVIDUAL,
+                assigneeValue = owner.uid,
+                assigneeName = owner.displayName,
+                dueDateWita = "2026-12-20"
+            ) == null
+        )
+        assertTrue(
+            "Branch leader must NOT assign individual task to staff outside target branch",
+            repo.createStaffTask(
+                actor = opAdmin,
+                branch = Branch.KOTA_GORONTALO,
+                title = "Wrong Branch Assignee",
+                details = "",
+                taskType = StaffTaskType.TASK,
+                priority = StaffTaskPriority.NORMAL,
+                isPinned = false,
+                assigneeType = StaffTaskAssigneeType.INDIVIDUAL,
+                assigneeValue = otherBranchStaff.uid,
+                assigneeName = otherBranchStaff.displayName,
+                dueDateWita = null
+            ) == null
+        )
+
+        // 3. Option A completion: personal task assigned to Front Office CANNOT be checked off by Instructor,
+        //    but CAN be checked off by Front Office (assignee) or Op Admin (branch leader)
+        val foTask = repo.createStaffTask(
+            actor = opAdmin,
+            branch = Branch.KOTA_GORONTALO,
+            title = "Prepare Front Desk Binder",
+            details = "Print enrollment forms",
+            taskType = StaffTaskType.TASK,
+            priority = StaffTaskPriority.HIGH,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.INDIVIDUAL,
+            assigneeValue = frontOffice.uid,
+            assigneeName = frontOffice.displayName,
+            dueDateWita = "2026-12-20"
+        )
+        assertTrue(foTask != null)
+        assertFalse("Unassigned colleague must NOT complete another person's task", foTask!!.canBeCompletedBy(instructor))
+        assertTrue(repo.toggleStaffTaskComplete(instructor, foTask.id) == null)
+        assertTrue("Assignee must be able to complete their own task", foTask.canBeCompletedBy(frontOffice))
+        assertTrue("Branch leader must be able to complete/reopen branch task", foTask.canBeCompletedBy(opAdmin))
+
+        val completed = repo.toggleStaffTaskComplete(frontOffice, foTask.id)
+        assertEquals(true, completed?.completed)
+
+        // 4. Rollback helpers restore previous state cleanly
+        repo.rollbackUpdatedStaffTask(foTask, repo.auditLogs.firstOrNull()?.id)
+        assertEquals(false, repo.staffTasks.first { it.id == foTask.id }.completed)
+
+        val idxBeforeDelete = repo.staffTasks.indexOfFirst { it.id == foTask.id }
+        val removed = repo.deleteStaffTask(opAdmin, foTask.id)
+        assertTrue(removed != null && repo.staffTasks.none { it.id == foTask.id })
+        repo.rollbackDeletedStaffTask(removed!!, idxBeforeDelete, repo.auditLogs.firstOrNull()?.id)
+        assertTrue(repo.staffTasks.any { it.id == foTask.id })
+
+        repo.rollbackCreatedStaffTask(foTask.id, null)
+        assertFalse(repo.staffTasks.any { it.id == foTask.id })
+    }
 }

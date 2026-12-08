@@ -747,11 +747,29 @@ test('15. Staff Tasks & Leader Directives (/staffTasks): role & branch scoping +
       badgeToken: 'MLB-2S3T-4U5V',
       badgeActive: true,
     });
+    await setDoc(doc(db, 'users', 'uid_inactive_staff'), {
+      displayName: 'Inactive Staff',
+      email: 'inactive.staff@myliberty.sch.id',
+      roles: ['front_office'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-0I1N-2A3C',
+      badgeActive: false,
+    });
+    await setDoc(doc(db, 'users', 'uid_boalemo_staff'), {
+      displayName: 'Boalemo Staff',
+      email: 'boalemo.staff@myliberty.sch.id',
+      roles: ['front_office'],
+      branchIds: ['kab_boalemo'],
+      badgeToken: 'MLB-4B5O-6A7L',
+      badgeActive: true,
+    });
   });
 
   const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
   const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
   const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
+  const budiDb = testEnv.authenticatedContext('uid_budi').firestore();
   const studentDb = testEnv.authenticatedContext('uid_student_kota').firestore();
 
   const nowMs = Date.now();
@@ -825,6 +843,133 @@ test('15. Staff Tasks & Leader Directives (/staffTasks): role & branch scoping +
 
   // Operational Leader CAN delete their branch task
   await assertSucceeds(deleteDoc(doc(opLeaderDb, 'staffTasks', 'tsk_kota_1')));
+
+  // --- Hardened INDIVIDUAL assignee validation & downward delegation ---
+  const makeIndiv = (id, branchId, targetUid, targetName, createdByUid, createdByName) => ({
+    ...baseTask(id, branchId, createdByUid, createdByName),
+    assigneeType: 'INDIVIDUAL',
+    assigneeValue: targetUid,
+    assigneeName: targetName,
+  });
+
+  // Operational Leader CAN assign INDIVIDUAL task to active employee in own branch
+  await assertSucceeds(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_fo'),
+      makeIndiv('tsk_indiv_fo', 'kota_gorontalo', 'uid_fo_kota', 'Dedi Hamzah', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+
+  // Operational Leader CANNOT assign INDIVIDUAL task to student, inactive staff, cross-branch staff, ghost UID, or Executive
+  await assertFails(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_stu'),
+      makeIndiv('tsk_indiv_stu', 'kota_gorontalo', 'uid_student_kota', 'Nadia Yunus', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_inactive'),
+      makeIndiv('tsk_indiv_inactive', 'kota_gorontalo', 'uid_inactive_staff', 'Inactive Staff', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_other_branch'),
+      makeIndiv('tsk_indiv_other_branch', 'kota_gorontalo', 'uid_boalemo_staff', 'Boalemo Staff', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_ghost'),
+      makeIndiv('tsk_indiv_ghost', 'kota_gorontalo', 'uid_does_not_exist', 'Ghost', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(opLeaderDb, 'staffTasks', 'tsk_indiv_upward'),
+      makeIndiv('tsk_indiv_upward', 'kota_gorontalo', 'uid_owner', 'Hendra Podungge', 'uid_op_leader_kota', 'Op Leader'),
+    ),
+  );
+
+  // Operational Leader CANNOT bypass downward delegation by reassigning an existing task to an Executive
+  await assertFails(
+    updateDoc(doc(opLeaderDb, 'staffTasks', 'tsk_indiv_fo'), {
+      assigneeValue: 'uid_owner',
+      assigneeName: 'Hendra Podungge',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner CAN assign INDIVIDUAL task to an Executive even for a branch not in target branchIds
+  await assertSucceeds(
+    setDoc(
+      doc(ownerDb, 'staffTasks', 'tsk_exec_to_exec'),
+      makeIndiv('tsk_exec_to_exec', 'kab_boalemo', 'uid_owner', 'Hendra Podungge', 'uid_owner', 'Owner'),
+    ),
+  );
+
+  // --- Option A: Assigned Staff + Leaders Task Completion ---
+  // Unassigned colleague (uid_budi, janitor in same branch) CANNOT complete uid_fo_kota's INDIVIDUAL task
+  await assertFails(
+    updateDoc(doc(budiDb, 'staffTasks', 'tsk_indiv_fo'), {
+      completed: true,
+      completedByUid: 'uid_budi',
+      completedByName: 'Budianto Latif',
+      completedAtMillis: nowMs + 2000,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Assigned individual (uid_fo_kota) CAN complete their INDIVIDUAL task
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'staffTasks', 'tsk_indiv_fo'), {
+      completed: true,
+      completedByUid: 'uid_fo_kota',
+      completedByName: 'Dedi Hamzah',
+      completedAtMillis: nowMs + 2000,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Branch task leader (uid_op_leader_kota) CAN reopen the branch task
+  await assertSucceeds(
+    updateDoc(doc(opLeaderDb, 'staffTasks', 'tsk_indiv_fo'), {
+      completed: false,
+      completedByUid: null,
+      completedByName: null,
+      completedAtMillis: null,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // ROLE-assigned task ('instructor'): Front Office CANNOT complete, Instructor CAN complete
+  await assertSucceeds(
+    setDoc(doc(opLeaderDb, 'staffTasks', 'tsk_role_instr'), {
+      ...baseTask('tsk_role_instr', 'kota_gorontalo', 'uid_op_leader_kota', 'Op Leader'),
+      assigneeType: 'ROLE',
+      assigneeValue: 'instructor',
+      assigneeName: 'Instructor',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(foDb, 'staffTasks', 'tsk_role_instr'), {
+      completed: true,
+      completedByUid: 'uid_fo_kota',
+      completedByName: 'Dedi Hamzah',
+      completedAtMillis: nowMs + 3000,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(instrDb, 'staffTasks', 'tsk_role_instr'), {
+      completed: true,
+      completedByUid: 'uid_instr_kota',
+      completedByName: 'Rina Suleman',
+      completedAtMillis: nowMs + 3000,
+      updatedAt: serverTimestamp(),
+    }),
+  );
 });
 
 test('16. Staff Leave Requests (/staffLeaveRequests): Maker-Checker no self-approval & staff-only access', async () => {

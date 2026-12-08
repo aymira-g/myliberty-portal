@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -60,24 +59,30 @@ import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
 import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.UserRole
+import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.components.LibertySubScreenTopBar
-import com.myliberty.portal.ui.theme.LibertyNavy
-import com.myliberty.portal.ui.theme.LibertyNavyLight
-import com.myliberty.portal.ui.theme.StatusError
-import com.myliberty.portal.ui.theme.StatusErrorContainer
-import com.myliberty.portal.ui.theme.StatusSuccess
-import com.myliberty.portal.ui.theme.StatusSuccessContainer
-import com.myliberty.portal.ui.theme.StatusWarning
-import com.myliberty.portal.ui.theme.StatusWarningContainer
 
 private enum class TaskListFilter(val label: String) {
     ACTIVE("Active"),
     MINE("Assigned to Me"),
+    URGENT("Urgent / Due"),
     COMPLETED("Completed"),
     ALL("All")
+}
+
+private enum class ExecutiveBranchScopeOption(val label: String, val branch: Branch?, val onlyProvinceWide: Boolean) {
+    ALL_SCOPES("All Scopes (6 Branches + Province-Wide)", null, false),
+    PROVINCE_WIDE("All 6 Branches Directives Only", null, true),
+    KOTA_GORONTALO(Branch.KOTA_GORONTALO.displayName, Branch.KOTA_GORONTALO, false),
+    KAB_GORONTALO(Branch.KAB_GORONTALO.displayName, Branch.KAB_GORONTALO, false),
+    KAB_BONE_BOLANGO(Branch.KAB_BONE_BOLANGO.displayName, Branch.KAB_BONE_BOLANGO, false),
+    KAB_BOALEMO(Branch.KAB_BOALEMO.displayName, Branch.KAB_BOALEMO, false),
+    KAB_POHUWATO(Branch.KAB_POHUWATO.displayName, Branch.KAB_POHUWATO, false),
+    KAB_GORONTALO_UTARA(Branch.KAB_GORONTALO_UTARA.displayName, Branch.KAB_GORONTALO_UTARA, false)
 }
 
 @Composable
@@ -106,55 +111,9 @@ fun StaffTasksScreen(
     val todayYmd = remember { WitaClock.todayYmd() }
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(TaskListFilter.ACTIVE) }
+    var execBranchScope by remember(user.uid) { mutableStateOf(ExecutiveBranchScopeOption.ALL_SCOPES) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteTask by remember { mutableStateOf<StaffTask?>(null) }
-
-    val visibleTasks = remember(tasks, user) {
-        tasks.filter { it.isVisibleTo(user) }
-    }
-    val activeMineCount = remember(visibleTasks, user) {
-        visibleTasks.count { !it.completed && it.isAssignedTo(user) }
-    }
-    val urgentCount = remember(visibleTasks, todayYmd) {
-        visibleTasks.count {
-            !it.completed && (
-                it.priority == StaffTaskPriority.URGENT ||
-                    (it.dueDateWita != null && it.dueDateWita <= todayYmd)
-                )
-        }
-    }
-    val completedCount = remember(visibleTasks) {
-        visibleTasks.count { it.completed }
-    }
-    val pinnedActiveDirectives = remember(visibleTasks) {
-        visibleTasks.filter { !it.completed && it.isPinned }
-    }
-
-    val filteredTasks = remember(visibleTasks, filter, searchQuery, user) {
-        val q = searchQuery.trim().lowercase()
-        visibleTasks
-            .filter { task ->
-                when (filter) {
-                    TaskListFilter.ACTIVE -> !task.completed
-                    TaskListFilter.MINE -> !task.completed && task.isAssignedTo(user)
-                    TaskListFilter.COMPLETED -> task.completed
-                    TaskListFilter.ALL -> true
-                }
-            }
-            .filter { task ->
-                if (q.isBlank()) true
-                else task.title.lowercase().contains(q) ||
-                    task.details.lowercase().contains(q) ||
-                    task.assigneeName.lowercase().contains(q) ||
-                    task.branchDisplayLabel.lowercase().contains(q)
-            }
-            .sortedWith(
-                compareBy<StaffTask> { it.completed }
-                    .thenByDescending { it.isPinned }
-                    .thenByDescending { it.priority.ordinal }
-                    .thenByDescending { it.createdAtMillis }
-            )
-    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LibertySubScreenTopBar(
@@ -176,11 +135,94 @@ fun StaffTasksScreen(
             }
         )
 
+        if (!user.isEmployee) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                LibertyEmptyStateCard(
+                    icon = Icons.Rounded.Lock,
+                    title = "Staff Access Only",
+                    subtitle = "Tasks & Directives are visible to active MyLiberty employees only."
+                )
+            }
+            return
+        }
+
+        val visibleTasks = remember(tasks, user, execBranchScope) {
+            val base = tasks.filter { it.isVisibleTo(user) }
+            if (!user.canViewAllBranches) {
+                base
+            } else {
+                when {
+                    execBranchScope.onlyProvinceWide -> base.filter { it.branch == null }
+                    execBranchScope.branch != null -> base.filter { it.branch == execBranchScope.branch || it.branch == null }
+                    else -> base
+                }
+            }
+        }
+        val activeMineCount = remember(visibleTasks, user) {
+            visibleTasks.count { !it.completed && it.isAssignedTo(user) }
+        }
+        val urgentCount = remember(visibleTasks, todayYmd) {
+            visibleTasks.count {
+                !it.completed && (
+                    it.priority == StaffTaskPriority.URGENT ||
+                        (it.dueDateWita != null && it.dueDateWita <= todayYmd)
+                    )
+            }
+        }
+        val completedCount = remember(visibleTasks) {
+            visibleTasks.count { it.completed }
+        }
+        val pinnedActiveDirectives = remember(visibleTasks) {
+            visibleTasks.filter { !it.completed && it.isPinned }
+        }
+
+        val filteredTasks = remember(visibleTasks, filter, searchQuery, user, todayYmd) {
+            val q = searchQuery.trim().lowercase()
+            visibleTasks
+                .filter { task ->
+                    when (filter) {
+                        TaskListFilter.ACTIVE -> !task.completed
+                        TaskListFilter.MINE -> !task.completed && task.isAssignedTo(user)
+                        TaskListFilter.URGENT -> !task.completed && (
+                            task.priority == StaffTaskPriority.URGENT ||
+                                (task.dueDateWita != null && task.dueDateWita <= todayYmd)
+                            )
+                        TaskListFilter.COMPLETED -> task.completed
+                        TaskListFilter.ALL -> true
+                    }
+                }
+                .filter { task ->
+                    if (q.isBlank()) true
+                    else task.title.lowercase().contains(q) ||
+                        task.details.lowercase().contains(q) ||
+                        task.assigneeName.lowercase().contains(q) ||
+                        task.branchDisplayLabel.lowercase().contains(q)
+                }
+                .sortedWith(
+                    compareBy<StaffTask> { it.completed }
+                        .thenByDescending { it.isPinned }
+                        .thenByDescending { it.priority.ordinal }
+                        .thenByDescending { it.createdAtMillis }
+                )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (user.canViewAllBranches) {
+                item {
+                    LibertyDropdown(
+                        label = "Branch Scope",
+                        selectedText = execBranchScope.label,
+                        options = ExecutiveBranchScopeOption.entries,
+                        optionLabel = { it.label },
+                        onSelect = { execBranchScope = it }
+                    )
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -189,20 +231,23 @@ fun StaffTasksScreen(
                     LibertyMetricCard(
                         label = "For Me",
                         value = activeMineCount.toString(),
-                        caption = "Open tasks",
+                        caption = "Tap to filter",
+                        onClick = { filter = TaskListFilter.MINE },
                         modifier = Modifier.weight(1f)
                     )
                     LibertyMetricCard(
                         label = "Urgent / Due",
                         value = urgentCount.toString(),
-                        caption = if (urgentCount > 0) "Needs action" else "On track",
+                        caption = if (urgentCount > 0) "Tap to filter" else "On track",
                         isAlert = urgentCount > 0,
+                        onClick = { filter = TaskListFilter.URGENT },
                         modifier = Modifier.weight(1f)
                     )
                     LibertyMetricCard(
                         label = "Done",
                         value = completedCount.toString(),
-                        caption = "Completed",
+                        caption = "Tap to view",
+                        onClick = { filter = TaskListFilter.COMPLETED },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -214,14 +259,15 @@ fun StaffTasksScreen(
                         "Pinned Corkboard Directives",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = StatusWarning
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 items(pinnedActiveDirectives, key = { "pin_${it.id}" }) { task ->
                     CorkboardDirectiveCard(
                         task = task,
                         todayYmd = todayYmd,
-                        canManage = canManageTask(user, task),
+                        canManage = task.canBeManagedBy(user),
+                        canComplete = task.canBeCompletedBy(user),
                         onToggleComplete = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onToggleComplete(task.id)
@@ -287,7 +333,8 @@ fun StaffTasksScreen(
                     StaffTaskCard(
                         task = task,
                         todayYmd = todayYmd,
-                        canManage = canManageTask(user, task),
+                        canManage = task.canBeManagedBy(user),
+                        canComplete = task.canBeCompletedBy(user),
                         onToggleComplete = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onToggleComplete(task.id)
@@ -296,6 +343,15 @@ fun StaffTasksScreen(
                         onRequestDelete = { pendingDeleteTask = task }
                     )
                 }
+            }
+
+            item {
+                Text(
+                    text = "Spark \$0 sync loads up to the latest 120 tasks/directives (newest first). Only assigned staff and branch/executive leaders can mark a task complete.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                )
             }
         }
     }
@@ -324,7 +380,10 @@ fun StaffTasksScreen(
                         onDeleteTask(target.id)
                         pendingDeleteTask = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) { Text("Delete") }
             },
             dismissButton = {
@@ -334,25 +393,20 @@ fun StaffTasksScreen(
     }
 }
 
-private fun canManageTask(user: PortalUser, task: StaffTask): Boolean {
-    if (!user.canCreateStaffTasks) return false
-    if (user.canViewAllBranches) return true
-    return task.branch != null && task.branch in user.allBranches
-}
-
 @Composable
 private fun CorkboardDirectiveCard(
     task: StaffTask,
     todayYmd: String,
     canManage: Boolean,
+    canComplete: Boolean,
     onToggleComplete: () -> Unit,
     onTogglePin: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = StatusWarningContainer.copy(alpha = 0.72f)),
-        border = BorderStroke(1.5.dp, StatusWarning.copy(alpha = 0.6f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -366,8 +420,8 @@ private fun CorkboardDirectiveCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     LibertyStatusBadge(
                         text = "PINNED ${task.taskType.label.uppercase()}",
-                        containerColor = StatusWarning,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary
                     )
                     if (task.priority != StaffTaskPriority.NORMAL) {
                         PriorityBadge(task.priority)
@@ -379,18 +433,20 @@ private fun CorkboardDirectiveCard(
                             Icon(
                                 Icons.Rounded.PushPin,
                                 contentDescription = "Unpin",
-                                tint = StatusWarning,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onToggleComplete, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Rounded.CheckBoxOutlineBlank,
-                            contentDescription = "Mark complete",
-                            tint = LibertyNavy,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    if (canComplete) {
+                        IconButton(onClick = onToggleComplete, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.CheckBoxOutlineBlank,
+                                contentDescription = "Mark complete",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -398,13 +454,13 @@ private fun CorkboardDirectiveCard(
                 text = task.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onTertiaryContainer
             )
             if (task.details.isNotBlank()) {
                 Text(
                     text = task.details,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                 )
             }
             Row(
@@ -416,7 +472,7 @@ private fun CorkboardDirectiveCard(
                     text = "${task.assigneeName} · ${task.branchDisplayLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                 )
                 task.dueDateWita?.let { due ->
                     DueBadge(due, todayYmd, completed = false)
@@ -431,6 +487,7 @@ private fun StaffTaskCard(
     task: StaffTask,
     todayYmd: String,
     canManage: Boolean,
+    canComplete: Boolean,
     onToggleComplete: () -> Unit,
     onTogglePin: () -> Unit,
     onRequestDelete: () -> Unit
@@ -456,12 +513,21 @@ private fun StaffTaskCard(
         ) {
             IconButton(
                 onClick = onToggleComplete,
+                enabled = canComplete,
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
                     imageVector = if (task.completed) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    contentDescription = if (task.completed) "Reopen task" else "Complete task",
-                    tint = if (task.completed) StatusSuccess else LibertyNavy,
+                    contentDescription = when {
+                        !canComplete -> "Assigned to ${task.assigneeName}"
+                        task.completed -> "Reopen task"
+                        else -> "Complete task"
+                    },
+                    tint = when {
+                        !canComplete -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        task.completed -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -477,16 +543,24 @@ private fun StaffTaskCard(
                 ) {
                     LibertyStatusBadge(
                         text = task.taskType.label,
-                        containerColor = if (task.taskType == StaffTaskType.DIRECTIVE) LibertyNavyLight else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (task.taskType == StaffTaskType.DIRECTIVE) LibertyNavy else MaterialTheme.colorScheme.onSurfaceVariant
+                        containerColor = if (task.taskType == StaffTaskType.DIRECTIVE) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (task.taskType == StaffTaskType.DIRECTIVE) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                     if (task.priority != StaffTaskPriority.NORMAL) {
                         PriorityBadge(task.priority)
                     }
                     LibertyStatusBadge(
                         text = task.assigneeName,
-                        containerColor = StatusSuccessContainer.copy(alpha = 0.65f),
-                        contentColor = StatusSuccess
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     task.dueDateWita?.let { due ->
                         DueBadge(due, todayYmd, completed = task.completed)
@@ -520,7 +594,7 @@ private fun StaffTaskCard(
                         }
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (task.completed) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (task.completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -530,7 +604,7 @@ private fun StaffTaskCard(
                         Icon(
                             Icons.Rounded.PushPin,
                             contentDescription = if (task.isPinned) "Unpin" else "Pin to Corkboard",
-                            tint = if (task.isPinned) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            tint = if (task.isPinned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -538,7 +612,7 @@ private fun StaffTaskCard(
                         Icon(
                             Icons.Rounded.Delete,
                             contentDescription = "Delete",
-                            tint = StatusError.copy(alpha = 0.78f),
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -551,8 +625,8 @@ private fun StaffTaskCard(
 @Composable
 private fun PriorityBadge(priority: StaffTaskPriority) {
     val (bg, fg) = when (priority) {
-        StaffTaskPriority.URGENT -> StatusErrorContainer to StatusError
-        StaffTaskPriority.HIGH -> StatusWarningContainer to StatusWarning
+        StaffTaskPriority.URGENT -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        StaffTaskPriority.HIGH -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
         StaffTaskPriority.NORMAL -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
     LibertyStatusBadge(text = priority.label.uppercase(), containerColor = bg, contentColor = fg)
@@ -568,9 +642,9 @@ private fun DueBadge(dueDateWita: String, todayYmd: String, completed: Boolean) 
     }
     val (bg, fg) = when {
         completed -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-        dueDateWita < todayYmd -> StatusErrorContainer to StatusError
-        dueDateWita == todayYmd -> StatusWarningContainer to StatusWarning
-        else -> LibertyNavyLight to LibertyNavy
+        dueDateWita < todayYmd -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        dueDateWita == todayYmd -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
     LibertyStatusBadge(text = label, containerColor = bg, contentColor = fg)
 }
@@ -600,6 +674,7 @@ private fun CreateStaffTaskDialog(
     var priority by remember { mutableStateOf(StaffTaskPriority.NORMAL) }
     var isPinned by remember { mutableStateOf(false) }
     var dueDate by remember { mutableStateOf(todayYmd) }
+    var error by remember { mutableStateOf<String?>(null) }
 
     // Branch selection: Executives can choose All 6 Branches (null) or any branch; Branch leaders pick from their branches.
     val branchOptions: List<Branch?> = remember(user) {
@@ -648,17 +723,19 @@ private fun CreateStaffTaskDialog(
 
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { title = it.take(160); error = null },
                     label = { Text("Headline *") },
                     placeholder = { Text("e.g., Prepare placement test room before 14:00") },
+                    supportingText = { Text("${title.length}/160") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
                     value = details,
-                    onValueChange = { details = it },
+                    onValueChange = { details = it.take(600) },
                     label = { Text("Instructions (Optional)") },
+                    supportingText = { Text("${details.length}/600") },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
@@ -746,7 +823,7 @@ private fun CreateStaffTaskDialog(
 
                 OutlinedTextField(
                     value = dueDate,
-                    onValueChange = { dueDate = it },
+                    onValueChange = { dueDate = it.take(10); error = null },
                     label = { Text("Due Date (YYYY-MM-DD, optional)") },
                     placeholder = { Text(todayYmd) },
                     singleLine = true,
@@ -755,12 +832,12 @@ private fun CreateStaffTaskDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = dueDate == todayYmd,
-                        onClick = { dueDate = todayYmd },
+                        onClick = { dueDate = todayYmd; error = null },
                         label = { Text("Today") }
                     )
                     FilterChip(
                         selected = dueDate.isBlank(),
-                        onClick = { dueDate = "" },
+                        onClick = { dueDate = ""; error = null },
                         label = { Text("No Due Date") }
                     )
                 }
@@ -773,6 +850,10 @@ private fun CreateStaffTaskDialog(
                     Text("Pin to top Corkboard", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = isPinned, onCheckedChange = { isPinned = it })
                 }
+
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
@@ -781,6 +862,11 @@ private fun CreateStaffTaskDialog(
             Button(
                 enabled = canSubmit,
                 onClick = {
+                    val cleanDue = dueDate.trim()
+                    if (cleanDue.isNotEmpty() && !WitaClock.isValidYmd(cleanDue)) {
+                        error = "Please enter a real calendar date in YYYY-MM-DD format (e.g. $todayYmd), or leave blank."
+                        return@Button
+                    }
                     val (valStr, nameStr) = when (assigneeType) {
                         StaffTaskAssigneeType.ALL_STAFF -> "all" to (selectedBranch?.let { "All ${it.displayName} Staff" } ?: "All 6 Branches Staff")
                         StaffTaskAssigneeType.ROLE -> selectedRole.id to selectedRole.displayName
@@ -796,12 +882,10 @@ private fun CreateStaffTaskDialog(
                         assigneeType,
                         valStr,
                         nameStr,
-                        dueDate.trim().takeIf { it.isNotBlank() }
+                        cleanDue.takeIf { it.isNotEmpty() }
                     )
                 }
-            ) {
-                Text("Post ${taskType.label}")
-            }
+            ) { Text("Post") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

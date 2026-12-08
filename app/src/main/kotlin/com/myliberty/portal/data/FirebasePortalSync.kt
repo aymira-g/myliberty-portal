@@ -430,6 +430,7 @@ class FirebasePortalSync(
                 val allowedBranches = (branchIds + "ALL").distinct().take(10)
                 db.collection("staffTasks")
                     .whereIn("branchId", allowedBranches)
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
                     .limit(120).get().await()
             }
             snap.documents

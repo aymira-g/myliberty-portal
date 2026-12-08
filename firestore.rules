@@ -1337,12 +1337,41 @@ service cloud.firestore {
                branchId in branches));
     }
 
+    function isValidStaffTaskAssignee(data, callerIsExec) {
+      let isIndividual = data.assigneeType == 'INDIVIDUAL';
+      let targetPath = /databases/$(database)/documents/users/$(data.assigneeValue);
+      let targetExists = isIndividual && exists(targetPath);
+      let target = targetExists ? get(targetPath).data : {};
+      let targetRoles = 'roles' in target && target.roles is list ? target.roles : [];
+      let targetBranches = 'branchIds' in target && target.branchIds is list ? target.branchIds : [];
+      let targetIsActive = !('badgeActive' in target) || target.badgeActive != false;
+      let targetIsEmployee = targetRoles.hasAny([
+        'owner', 'director', 'vice_director',
+        'division_manager', 'operational_leader', 'front_office',
+        'operational_admin', 'janitor', 'instructor_leader',
+        'instructor', 'division_marketing', 'social_media_marketing'
+      ]);
+      let targetIsExec = targetRoles.hasAny(['owner', 'director', 'vice_director']);
+      let branchMatches = data.branchId == 'ALL' ||
+        data.branchId in targetBranches ||
+        (callerIsExec && targetIsExec);
+      let delegationAllowed = callerIsExec || !targetIsExec;
+      return !isIndividual ||
+             (targetExists &&
+              targetIsActive &&
+              targetIsEmployee &&
+              branchMatches &&
+              delegationAllowed);
+    }
+
     function canUpdateStaffTask(existing, incoming) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
       let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
       let roles = 'roles' in user && user.roles is list ? user.roles : [];
       let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let claimedFromUid = 'claimedFromUid' in user && user.claimedFromUid is string
+        ? user.claimedFromUid : null;
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isLeaderForBranch = roles.hasAny([
         'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
@@ -1354,6 +1383,14 @@ service cloud.firestore {
            'instructor', 'division_marketing', 'social_media_marketing'
          ]) &&
          (existing.branchId == 'ALL' || existing.branchId in branches));
+      let isAssignedToTask =
+        isExec ||
+        isLeaderForBranch ||
+        existing.assigneeType == 'ALL_STAFF' ||
+        (existing.assigneeType == 'ROLE' && existing.assigneeValue in roles) ||
+        (existing.assigneeType == 'INDIVIDUAL' &&
+         (existing.assigneeValue == request.auth.uid ||
+          (claimedFromUid != null && existing.assigneeValue == claimedFromUid)));
       let isCompletionToggleOnly =
         incoming.diff(existing).affectedKeys().hasOnly([
           'completed', 'completedByUid', 'completedByName', 'completedAtMillis', 'updatedAt'
@@ -1366,8 +1403,10 @@ service cloud.firestore {
           incoming.completedByUid == null &&
           incoming.completedByName == null &&
           incoming.completedAtMillis == null));
+      let isLeaderEdit = (isExec || isLeaderForBranch) &&
+        isValidStaffTaskAssignee(incoming, isExec);
       return userExists &&
-             (isExec || isLeaderForBranch || (isEmployeeForTask && isCompletionToggleOnly));
+             (isLeaderEdit || (isEmployeeForTask && isAssignedToTask && isCompletionToggleOnly));
     }
 
     function isValidStaffLeaveRequest(data, requestId) {
@@ -2201,6 +2240,8 @@ service cloud.firestore {
 
       // Executives may create tasks for any of the 6 equal Gorontalo branches or 'ALL';
       // branch task leaders may create only for their own assigned branches (never 'ALL').
+      // INDIVIDUAL assignees must be active employees in branch scope, with downward delegation
+      // (non-Executive leaders cannot assign tasks to Executives).
       allow create: if isAuthenticated() &&
                        isValidStaffTask(request.resource.data, taskId) &&
                        request.resource.data.createdByUid == request.auth.uid &&
@@ -2210,12 +2251,16 @@ service cloud.firestore {
                        request.resource.data.completedAtMillis == null &&
                        request.resource.data.createdAt == request.time &&
                        request.resource.data.updatedAt == request.time &&
-                       canManageStaffTask(request.resource.data.branchId);
+                       canManageStaffTask(request.resource.data.branchId) &&
+                       isValidStaffTaskAssignee(request.resource.data, isExecutive());
 
-      // Path A: Any authorized employee who can read the task may 1-tap complete or reopen
-      // (modifying ONLY completed/completedByUid/completedByName/completedAtMillis/updatedAt).
+      // Path A: Only task leaders (Executives / branch task leaders) OR assigned employees
+      // (ALL_STAFF, matching ROLE, or matching INDIVIDUAL uid/claimedFromUid) who can read the task
+      // may 1-tap complete or reopen (modifying ONLY completed/completedByUid/completedByName/
+      // completedAtMillis/updatedAt).
       // Path B: Executives (any task) or branch task leaders (their assigned branches, never 'ALL')
-      // may edit title, details, priority, isPinned, dueDateWita, or assignee fields.
+      // may edit title, details, priority, isPinned, dueDateWita, or assignee fields (re-validating
+      // INDIVIDUAL assignees and downward delegation).
       allow update: if isAuthenticated() &&
                        isValidStaffTask(request.resource.data, taskId) &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny([

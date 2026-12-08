@@ -54,20 +54,42 @@ fun PortalViewModel.createStaffTask(
         it.copy(
             staffTasks = repository.staffTasks.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = "Posted ${created.taskType.label.lowercase()}: ${created.title}"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Posting ${created.taskType.label.lowercase()} to Firebase..."
+            } else {
+                "Posted ${created.taskType.label.lowercase()}: ${created.title}"
+            }
         )
     }
-    persistOfflineCache()
-    if (state.isLiveFirebaseSession) {
-        viewModelScope.launch {
-            val res = firebaseSync.pushStaffTask(created)
-            val auditBranch = created.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) }
-            if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud save failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                }
+    if (!state.isLiveFirebaseSession) {
+        persistOfflineCache()
+        return
+    }
+    viewModelScope.launch {
+        val res = firebaseSync.pushStaffTask(created)
+        if (res.isFailure) {
+            repository.rollbackCreatedStaffTask(created.id, latestAudit?.id)
+            _uiState.update {
+                it.copy(
+                    staffTasks = repository.staffTasks.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Could not save task to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                )
             }
+            persistOfflineCache()
+            return@launch
+        }
+        persistOfflineCache()
+        val auditBranch = created.branch?.id ?: user.primaryBranch.id
+        val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (auditRes.isFailure) {
+                    "Posted ${created.taskType.label.lowercase()}: ${created.title}, but audit log failed to sync."
+                } else {
+                    "Posted ${created.taskType.label.lowercase()}: ${created.title}"
+                }
+            )
         }
     }
 }
@@ -75,26 +97,46 @@ fun PortalViewModel.createStaffTask(
 fun PortalViewModel.toggleStaffTaskComplete(taskId: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val previous = repository.staffTasks.firstOrNull { it.id == taskId } ?: return
     val updated = repository.toggleStaffTaskComplete(user, taskId) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
     _uiState.update {
         it.copy(
             staffTasks = repository.staffTasks.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = if (updated.completed) "Completed: ${updated.title}" else "Reopened: ${updated.title}"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Updating task status in Firebase..."
+            } else {
+                if (updated.completed) "Completed: ${updated.title}" else "Reopened: ${updated.title}"
+            }
         )
     }
-    persistOfflineCache()
-    if (state.isLiveFirebaseSession) {
-        viewModelScope.launch {
-            val res = firebaseSync.updateStaffTaskCompletion(updated)
-            val auditBranch = updated.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-            if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud update failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                }
+    if (!state.isLiveFirebaseSession) {
+        persistOfflineCache()
+        return
+    }
+    viewModelScope.launch {
+        val res = firebaseSync.updateStaffTaskCompletion(updated)
+        if (res.isFailure) {
+            repository.rollbackUpdatedStaffTask(previous, latestAudit?.id)
+            _uiState.update {
+                it.copy(
+                    staffTasks = repository.staffTasks.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Could not update task in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                )
             }
+            persistOfflineCache()
+            return@launch
+        }
+        persistOfflineCache()
+        val auditBranch = updated.branch?.id ?: user.primaryBranch.id
+        val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+        val okLabel = if (updated.completed) "Completed: ${updated.title}" else "Reopened: ${updated.title}"
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (auditRes.isFailure) "$okLabel, but audit log failed to sync." else okLabel
+            )
         }
     }
 }
@@ -102,26 +144,46 @@ fun PortalViewModel.toggleStaffTaskComplete(taskId: String) {
 fun PortalViewModel.toggleStaffTaskPin(taskId: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val previous = repository.staffTasks.firstOrNull { it.id == taskId } ?: return
     val updated = repository.toggleStaffTaskPin(user, taskId) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
     _uiState.update {
         it.copy(
             staffTasks = repository.staffTasks.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = if (updated.isPinned) "Pinned to Corkboard: ${updated.title}" else "Unpinned: ${updated.title}"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Updating pin in Firebase..."
+            } else {
+                if (updated.isPinned) "Pinned to Corkboard: ${updated.title}" else "Unpinned: ${updated.title}"
+            }
         )
     }
-    persistOfflineCache()
-    if (state.isLiveFirebaseSession) {
-        viewModelScope.launch {
-            val res = firebaseSync.updateStaffTaskPin(updated)
-            val auditBranch = updated.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-            if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud pin failed: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                }
+    if (!state.isLiveFirebaseSession) {
+        persistOfflineCache()
+        return
+    }
+    viewModelScope.launch {
+        val res = firebaseSync.updateStaffTaskPin(updated)
+        if (res.isFailure) {
+            repository.rollbackUpdatedStaffTask(previous, latestAudit?.id)
+            _uiState.update {
+                it.copy(
+                    staffTasks = repository.staffTasks.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Could not update pin in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                )
             }
+            persistOfflineCache()
+            return@launch
+        }
+        persistOfflineCache()
+        val auditBranch = updated.branch?.id ?: user.primaryBranch.id
+        val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+        val okLabel = if (updated.isPinned) "Pinned to Corkboard: ${updated.title}" else "Unpinned: ${updated.title}"
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (auditRes.isFailure) "$okLabel, but audit log failed to sync." else okLabel
+            )
         }
     }
 }
@@ -129,26 +191,47 @@ fun PortalViewModel.toggleStaffTaskPin(taskId: String) {
 fun PortalViewModel.deleteStaffTask(taskId: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val originalIndex = repository.staffTasks.indexOfFirst { it.id == taskId }
+    if (originalIndex < 0) return
     val removed = repository.deleteStaffTask(user, taskId) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
     _uiState.update {
         it.copy(
             staffTasks = repository.staffTasks.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = "Removed ${removed.taskType.label.lowercase()}: ${removed.title}"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Deleting ${removed.taskType.label.lowercase()} in Firebase..."
+            } else {
+                "Removed ${removed.taskType.label.lowercase()}: ${removed.title}"
+            }
         )
     }
-    persistOfflineCache()
-    if (state.isLiveFirebaseSession) {
-        viewModelScope.launch {
-            val res = firebaseSync.deleteStaffTask(removed.id)
-            val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-            if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud delete failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                }
+    if (!state.isLiveFirebaseSession) {
+        persistOfflineCache()
+        return
+    }
+    viewModelScope.launch {
+        val res = firebaseSync.deleteStaffTask(removed.id)
+        if (res.isFailure) {
+            repository.rollbackDeletedStaffTask(removed, originalIndex, latestAudit?.id)
+            _uiState.update {
+                it.copy(
+                    staffTasks = repository.staffTasks.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Could not delete task in Firebase — restored: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                )
             }
+            persistOfflineCache()
+            return@launch
+        }
+        persistOfflineCache()
+        val auditBranch = removed.branch?.id ?: user.primaryBranch.id
+        val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) } ?: Result.success(Unit)
+        val okLabel = "Removed ${removed.taskType.label.lowercase()}: ${removed.title}"
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (auditRes.isFailure) "$okLabel, but audit log failed to sync." else okLabel
+            )
         }
     }
 }
