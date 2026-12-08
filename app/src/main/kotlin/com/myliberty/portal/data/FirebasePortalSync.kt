@@ -27,6 +27,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffTask
+import com.myliberty.portal.model.StaffTaskAssigneeType
+import com.myliberty.portal.model.StaffTaskPriority
+import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
@@ -48,7 +52,8 @@ data class CloudSnapshot(
     val announcements: List<BranchAnnouncement> = emptyList(),
     val studentApplications: List<StudentApplication> = emptyList(),
     val tuitionPayments: List<TuitionPayment> = emptyList(),
-    val progressReports: List<StudentProgressReport> = emptyList()
+    val progressReports: List<StudentProgressReport> = emptyList(),
+    val staffTasks: List<StaffTask> = emptyList()
 )
 
 /**
@@ -395,6 +400,24 @@ class FirebasePortalSync(
                 .mapNotNull { parseProgressReport(it) }
         }.getOrDefault(emptyList())
 
+        // 11. Staff Tasks & Leader Directives (staff-only; students & parents excluded)
+        val staffTasks = runCatching {
+            if (!user.isEmployee) return@runCatching emptyList()
+            val snap = if (user.canViewAllBranches) {
+                db.collection("staffTasks")
+                    .orderBy("createdAt", Query.Direction.DESCENDING)
+                    .limit(120).get().await()
+            } else {
+                val allowedBranches = (branchIds + "ALL").distinct().take(10)
+                db.collection("staffTasks")
+                    .whereIn("branchId", allowedBranches)
+                    .limit(120).get().await()
+            }
+            snap.documents
+                .sortedByDescending { it.getLong("createdAtMillis") ?: it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseStaffTask(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -405,7 +428,8 @@ class FirebasePortalSync(
             announcements = announcements,
             studentApplications = studentApplications,
             tuitionPayments = tuitionPayments,
-            progressReports = progressReports
+            progressReports = progressReports,
+            staffTasks = staffTasks
         )
     }
 
@@ -1023,6 +1047,89 @@ class FirebasePortalSync(
             instructorName = doc.getString("instructorName") ?: "Instructor",
             createdAtLabel = WitaClock.formatDateTimeWita(ts),
             createdAtMillis = ts.time
+        )
+    }
+
+    suspend fun pushStaffTask(task: StaffTask): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "id" to task.id,
+            "branchId" to task.branchIdOrAll,
+            "title" to task.title,
+            "details" to task.details,
+            "taskType" to task.taskType.id,
+            "priority" to task.priority.id,
+            "isPinned" to task.isPinned,
+            "assigneeType" to task.assigneeType.id,
+            "assigneeValue" to task.assigneeValue,
+            "assigneeName" to task.assigneeName,
+            "dueDateWita" to task.dueDateWita,
+            "completed" to false,
+            "completedByUid" to null,
+            "completedByName" to null,
+            "completedAtMillis" to null,
+            "createdByUid" to actorUid,
+            "createdByName" to task.createdByName,
+            "createdAtMillis" to task.createdAtMillis,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("staffTasks").document(task.id).set(payload).await()
+    }
+
+    suspend fun updateStaffTaskCompletion(task: StaffTask): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val updates = hashMapOf<String, Any?>(
+            "completed" to task.completed,
+            "completedByUid" to if (task.completed) actorUid else null,
+            "completedByName" to if (task.completed) task.completedByName else null,
+            "completedAtMillis" to if (task.completed) (task.completedAtMillis ?: System.currentTimeMillis()) else null,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("staffTasks").document(task.id).update(updates).await()
+    }
+
+    suspend fun updateStaffTaskPin(task: StaffTask): Result<Unit> = runCatching {
+        val updates = hashMapOf<String, Any?>(
+            "isPinned" to task.isPinned,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("staffTasks").document(task.id).update(updates).await()
+    }
+
+    suspend fun deleteStaffTask(taskId: String): Result<Unit> = runCatching {
+        db.collection("staffTasks").document(taskId).delete().await()
+    }
+
+    private fun parseStaffTask(doc: DocumentSnapshot): StaffTask? {
+        val title = doc.getString("title") ?: return null
+        val branchId = doc.getString("branchId") ?: "ALL"
+        val branch = if (branchId == "ALL") null else Branch.entries.firstOrNull { it.id == branchId }
+        val taskType = StaffTaskType.entries.firstOrNull { it.id == doc.getString("taskType") } ?: StaffTaskType.DIRECTIVE
+        val priority = StaffTaskPriority.entries.firstOrNull { it.id == doc.getString("priority") } ?: StaffTaskPriority.NORMAL
+        val assigneeType = StaffTaskAssigneeType.entries.firstOrNull { it.id == doc.getString("assigneeType") } ?: StaffTaskAssigneeType.ALL_STAFF
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        val createdAtMillis = doc.getLong("createdAtMillis") ?: ts.time
+        return StaffTask(
+            id = doc.id,
+            branch = branch,
+            title = title,
+            details = doc.getString("details").orEmpty(),
+            taskType = taskType,
+            priority = priority,
+            isPinned = doc.getBoolean("isPinned") ?: false,
+            assigneeType = assigneeType,
+            assigneeValue = doc.getString("assigneeValue") ?: "all",
+            assigneeName = doc.getString("assigneeName") ?: "All Staff",
+            dueDateWita = doc.getString("dueDateWita"),
+            completed = doc.getBoolean("completed") ?: false,
+            completedByUid = doc.getString("completedByUid"),
+            completedByName = doc.getString("completedByName"),
+            completedAtMillis = doc.getLong("completedAtMillis"),
+            createdByUid = doc.getString("createdByUid").orEmpty(),
+            createdByName = doc.getString("createdByName") ?: "Leader",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts),
+            createdAtMillis = createdAtMillis
         )
     }
 }

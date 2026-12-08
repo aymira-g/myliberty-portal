@@ -24,6 +24,9 @@ import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
+import com.myliberty.portal.model.StaffTaskAssigneeType
+import com.myliberty.portal.model.StaffTaskPriority
+import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
@@ -1124,5 +1127,90 @@ class PortalGovernanceAuditTest {
         assertEquals(ClassBatchStatus.OPEN, transferred.first.status)
         assertEquals(1, transferred.second.enrolledCount)
         assertTrue(repo.deleteTimetableEntry(batchA.id, frontOffice.displayName) != null)
+    }
+
+    @Test
+    fun staffTasksAndDirectives_enforcesRoleScopeAndStaffOnlyAccess() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val opLeader = repo.demoUsers.first { UserRole.OPERATIONAL_LEADER in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+
+        // Executive (Owner) CAN create an ALL-6-branches pinned directive
+        val execDirective = repo.createStaffTask(
+            actor = owner,
+            branch = null,
+            title = "Prepare Q1 placement tests",
+            details = "All 6 equal Gorontalo branches",
+            taskType = StaffTaskType.DIRECTIVE,
+            priority = StaffTaskPriority.URGENT,
+            isPinned = true,
+            assigneeType = StaffTaskAssigneeType.ALL_STAFF,
+            assigneeValue = "all",
+            assigneeName = "All 6 Branches Staff",
+            dueDateWita = WitaClock.todayYmd()
+        )
+        assertTrue("Owner must be able to create ALL-branches directive", execDirective != null)
+
+        // Branch leader (Operational Leader) CANNOT create an ALL-branches directive, CAN create branch task
+        val illegalAll = repo.createStaffTask(
+            actor = opLeader,
+            branch = null,
+            title = "Unauthorized province directive",
+            details = "",
+            taskType = StaffTaskType.DIRECTIVE,
+            priority = StaffTaskPriority.NORMAL,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.ALL_STAFF,
+            assigneeValue = "all",
+            assigneeName = "All Staff",
+            dueDateWita = null
+        )
+        assertTrue("Branch leader must NOT create ALL-branches directive", illegalAll == null)
+
+        val branchTask = repo.createStaffTask(
+            actor = opLeader,
+            branch = Branch.KOTA_GORONTALO,
+            title = "Check Front Desk badges",
+            details = "Verify spares",
+            taskType = StaffTaskType.TASK,
+            priority = StaffTaskPriority.HIGH,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.ROLE,
+            assigneeValue = UserRole.FRONT_OFFICE.id,
+            assigneeName = UserRole.FRONT_OFFICE.displayName,
+            dueDateWita = null
+        )
+        assertTrue("Branch leader must be able to create branch task", branchTask != null)
+
+        // Non-leader staff (Front Office) CANNOT create or delete tasks, CAN complete assigned task
+        val foCreate = repo.createStaffTask(
+            actor = frontOffice,
+            branch = Branch.KOTA_GORONTALO,
+            title = "Front Office unauthorized create",
+            details = "",
+            taskType = StaffTaskType.TASK,
+            priority = StaffTaskPriority.NORMAL,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.ALL_STAFF,
+            assigneeValue = "all",
+            assigneeName = "All Staff",
+            dueDateWita = null
+        )
+        assertTrue("Front Office must NOT create staff tasks", foCreate == null)
+        assertTrue("Front Office must NOT delete staff tasks", repo.deleteStaffTask(frontOffice, branchTask!!.id) == null)
+
+        val completed = repo.toggleStaffTaskComplete(frontOffice, branchTask.id)
+        assertTrue("Front Office must be able to mark branch task completed", completed != null && completed.completed)
+        assertEquals(frontOffice.uid, completed!!.completedByUid)
+
+        // Student CANNOT view or toggle staff tasks
+        assertFalse("Student must NOT see staff tasks", branchTask.isVisibleTo(student))
+        assertTrue("Student must NOT toggle staff tasks", repo.toggleStaffTaskComplete(student, branchTask.id) == null)
+
+        // Operational Leader CAN pin/delete their branch task
+        assertTrue(repo.toggleStaffTaskPin(opLeader, branchTask.id)?.isPinned == true)
+        assertTrue(repo.deleteStaffTask(opLeader, branchTask.id) != null)
     }
 }

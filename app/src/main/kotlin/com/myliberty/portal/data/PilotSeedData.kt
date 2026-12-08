@@ -16,6 +16,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffTask
+import com.myliberty.portal.model.StaffTaskAssigneeType
+import com.myliberty.portal.model.StaffTaskPriority
+import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
@@ -383,6 +387,63 @@ internal object PilotSeedData {
             instructorUid = "usr_rina",
             instructorName = "Rina Suleman",
             createdAtLabel = "$today 10:30 WITA"
+        )
+    )
+
+    fun staffTasks(today: String): MutableList<StaffTask> = mutableListOf(
+        StaffTask(
+            id = "tsk_pilot_1",
+            branch = null,
+            title = "Verify all student QR badges before Monday classes",
+            details = "Confirm every active student has a working lanyard QR badge and reissue any damaged cards.",
+            taskType = StaffTaskType.DIRECTIVE,
+            priority = StaffTaskPriority.URGENT,
+            isPinned = true,
+            assigneeType = StaffTaskAssigneeType.ALL_STAFF,
+            assigneeValue = "all",
+            assigneeName = "All 6 Branches Staff",
+            dueDateWita = today,
+            completed = false,
+            createdByUid = "usr_owner",
+            createdByName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 08:00 WITA",
+            createdAtMillis = System.currentTimeMillis() - 3_600_000L
+        ),
+        StaffTask(
+            id = "tsk_pilot_2",
+            branch = Branch.KOTA_GORONTALO,
+            title = "Follow up with pending afternoon English inquiries",
+            details = "Send placement schedule options via WhatsApp to new walk-in parents before 17:00 WITA.",
+            taskType = StaffTaskType.TASK,
+            priority = StaffTaskPriority.HIGH,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.ROLE,
+            assigneeValue = UserRole.FRONT_OFFICE.id,
+            assigneeName = UserRole.FRONT_OFFICE.displayName,
+            dueDateWita = today,
+            completed = false,
+            createdByUid = "usr_rina",
+            createdByName = "Rina Suleman",
+            createdAtLabel = "$today 08:30 WITA",
+            createdAtMillis = System.currentTimeMillis() - 1_800_000L
+        ),
+        StaffTask(
+            id = "tsk_pilot_3",
+            branch = Branch.KOTA_GORONTALO,
+            title = "Prepare speaking warmup cards for Master class",
+            details = "Use Instructor AI Helper if needed to print 5-minute debate prompts.",
+            taskType = StaffTaskType.TASK,
+            priority = StaffTaskPriority.NORMAL,
+            isPinned = false,
+            assigneeType = StaffTaskAssigneeType.INDIVIDUAL,
+            assigneeValue = "usr_rina",
+            assigneeName = "Rina Suleman",
+            dueDateWita = null,
+            completed = false,
+            createdByUid = "usr_owner",
+            createdByName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 09:00 WITA",
+            createdAtMillis = System.currentTimeMillis() - 900_000L
         )
     )
 }

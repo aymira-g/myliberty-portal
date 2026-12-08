@@ -21,6 +21,10 @@ import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.RoleAssignment
+import com.myliberty.portal.model.StaffTask
+import com.myliberty.portal.model.StaffTaskAssigneeType
+import com.myliberty.portal.model.StaffTaskPriority
+import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
@@ -53,6 +57,7 @@ class PortalRepository {
     val studentApplications: MutableList<StudentApplication> = PilotSeedData.studentApplications(today)
     val tuitionPayments: MutableList<TuitionPayment> = PilotSeedData.tuitionPayments(today)
     val progressReports: MutableList<StudentProgressReport> = PilotSeedData.progressReports(today)
+    val staffTasks: MutableList<StaffTask> = PilotSeedData.staffTasks(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -82,6 +87,7 @@ class PortalRepository {
         studentApplications.clear()
         tuitionPayments.clear()
         progressReports.clear()
+        staffTasks.clear()
     }
 
     /**
@@ -110,6 +116,8 @@ class PortalRepository {
         tuitionPayments.addAll(PilotSeedData.tuitionPayments(today))
         progressReports.clear()
         progressReports.addAll(PilotSeedData.progressReports(today))
+        staffTasks.clear()
+        staffTasks.addAll(PilotSeedData.staffTasks(today))
     }
 
     /**
@@ -139,6 +147,8 @@ class PortalRepository {
         tuitionPayments.addAll(snapshot.tuitionPayments)
         progressReports.clear()
         progressReports.addAll(snapshot.progressReports)
+        staffTasks.clear()
+        staffTasks.addAll(snapshot.staffTasks)
     }
 
     fun scanBadgeAtKiosk(
@@ -1294,6 +1304,130 @@ class PortalRepository {
             studentAttendance.add(0, created)
             created to false
         }
+    }
+
+    /**
+     * Staff Tasks & Leader Directives:
+     * - Executives (Owner, Director, Vice Director) can create tasks for any branch or ALL 6 branches.
+     * - Branch Leaders (Division Manager, Operational Leader, Operational Admin, Instructor Leader) can create tasks for their assigned branch(es).
+     */
+    fun createStaffTask(
+        actor: PortalUser,
+        branch: Branch?,
+        title: String,
+        details: String,
+        taskType: StaffTaskType,
+        priority: StaffTaskPriority,
+        isPinned: Boolean,
+        assigneeType: StaffTaskAssigneeType,
+        assigneeValue: String,
+        assigneeName: String,
+        dueDateWita: String?
+    ): StaffTask? {
+        if (!actor.canCreateStaffTasks) return null
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return null
+        if (branch == null && !actor.canViewAllBranches) return null
+        if (branch != null && !actor.canViewAllBranches && branch !in actor.allBranches) return null
+
+        val nowMillis = System.currentTimeMillis()
+        val cleanDue = dueDateWita?.trim()?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }
+        val task = StaffTask(
+            id = "tsk_$nowMillis",
+            branch = branch,
+            title = cleanTitle.take(160),
+            details = details.trim().take(600),
+            taskType = taskType,
+            priority = priority,
+            isPinned = isPinned,
+            assigneeType = assigneeType,
+            assigneeValue = assigneeValue.trim().ifBlank { "all" },
+            assigneeName = assigneeName.trim().ifBlank { "All Staff" }.take(100),
+            dueDateWita = cleanDue,
+            completed = false,
+            createdByUid = actor.uid,
+            createdByName = actor.displayName,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = nowMillis
+        )
+        staffTasks.add(0, task)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Staff ${taskType.label} Created",
+            detail = "${task.title} -> ${task.assigneeName} (${task.branchDisplayLabel})",
+            reason = "Priority: ${task.priority.label}"
+        )
+        return task
+    }
+
+    fun toggleStaffTaskComplete(actor: PortalUser, taskId: String): StaffTask? {
+        if (!actor.isEmployee) return null
+        val idx = staffTasks.indexOfFirst { it.id == taskId }
+        if (idx < 0) return null
+        val existing = staffTasks[idx]
+        if (!existing.isVisibleTo(actor)) return null
+
+        val markDone = !existing.completed
+        val updated = if (markDone) {
+            existing.copy(
+                completed = true,
+                completedByUid = actor.uid,
+                completedByName = actor.displayName,
+                completedAtMillis = System.currentTimeMillis()
+            )
+        } else {
+            existing.copy(
+                completed = false,
+                completedByUid = null,
+                completedByName = null,
+                completedAtMillis = null
+            )
+        }
+        staffTasks[idx] = updated
+        appendAudit(
+            actorName = actor.displayName,
+            action = if (markDone) "Staff Task Completed" else "Staff Task Reopened",
+            detail = "${updated.title} (${updated.branchDisplayLabel})",
+            reason = if (markDone) "Completed by ${actor.displayName}" else "Reopened by ${actor.displayName}"
+        )
+        return updated
+    }
+
+    fun toggleStaffTaskPin(actor: PortalUser, taskId: String): StaffTask? {
+        if (!actor.canCreateStaffTasks) return null
+        val idx = staffTasks.indexOfFirst { it.id == taskId }
+        if (idx < 0) return null
+        val existing = staffTasks[idx]
+        if (!actor.canViewAllBranches && (existing.branch == null || existing.branch !in actor.allBranches)) {
+            return null
+        }
+        val updated = existing.copy(isPinned = !existing.isPinned)
+        staffTasks[idx] = updated
+        appendAudit(
+            actorName = actor.displayName,
+            action = if (updated.isPinned) "Directive Pinned" else "Directive Unpinned",
+            detail = updated.title,
+            reason = "Corkboard pin updated"
+        )
+        return updated
+    }
+
+    fun deleteStaffTask(actor: PortalUser, taskId: String): StaffTask? {
+        if (!actor.canCreateStaffTasks) return null
+        val idx = staffTasks.indexOfFirst { it.id == taskId }
+        if (idx < 0) return null
+        val existing = staffTasks[idx]
+        if (!actor.canViewAllBranches && (existing.branch == null || existing.branch !in actor.allBranches)) {
+            return null
+        }
+        staffTasks.removeAt(idx)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Staff ${existing.taskType.label} Deleted",
+            detail = "${existing.title} (${existing.branchDisplayLabel})",
+            reason = "Removed by ${actor.displayName}"
+        )
+        return existing
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {

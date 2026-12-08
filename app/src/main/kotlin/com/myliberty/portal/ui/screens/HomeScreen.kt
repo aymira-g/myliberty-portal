@@ -94,6 +94,7 @@ fun HomeScreen(
     onOpenTuition: () -> Unit,
     onOpenProgress: () -> Unit,
     onOpenClassManagement: () -> Unit,
+    onOpenStaffTasks: () -> Unit,
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
 ) {
@@ -288,6 +289,66 @@ fun HomeScreen(
                     icon = Icons.Filled.Campaign,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Active Staff Tasks & Leader Directives preview on Overview (staff-only)
+        val openMyTasks = remember(state.staffTasks, user) {
+            if (!user.canViewStaffTasks) emptyList()
+            else state.staffTasks
+                .filter { !it.completed && it.isAssignedTo(user) }
+                .sortedWith(compareByDescending<com.myliberty.portal.model.StaffTask> { it.isPinned }.thenByDescending { it.priority.ordinal })
+        }
+        if (openMyTasks.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tasks & Directives (${openMyTasks.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Assigned to you or your branch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = onOpenStaffTasks) {
+                            Text("Open All")
+                        }
+                    }
+                    openMyTasks.take(2).forEach { task ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "• ${task.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (task.isPinned) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            LibertyStatusBadge(
+                                text = if (task.isPinned) "Pinned" else task.priority.label,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
             }
         }
 

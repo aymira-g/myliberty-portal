@@ -222,4 +222,12 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Set `versionName = "1.0.0"` in `app/build.gradle.kts`, added a subtle `MyLiberty Portal v1.0.0 · Gorontalo Pilot` (or `(Debug)`) footer at the bottom of the **`☰`** Pop-Out Sidebar (`PortalApp.kt`), published signed `MyLiberty-Portal-v1.0.0-pilot.apk` to GitHub Releases for 1-tap WhatsApp staff distribution, and synced `README.md` and `docs/CHANGELOG.md`.
 - **1-Tap Class Batch Enrollment Inside Student Intake Approve (`StudentIntakeSection.kt`, `PortalViewModel.kt`):**
   - Added an optional **"Enroll into Class Batch (Optional)"** dropdown inside `ApprovePlacementDialog` (shown only to users with `canManageClasses` so Operational Admin never hits a `/timetables` permission block) listing open branch batches with live seat counts — enrolling the newly approved student into their Class Batch in the exact same tap.
+- **1-Click Visual Maker-Checker Workflow Designer (`maker-checker-designer.bat`, `scripts/workflow-designer/`, `docs/maker-checker-schema.json`):**
+  - Built an offline, \$0 local visual workflow studio launched by double-clicking `maker-checker-designer.bat` (`http://localhost:4173`), pre-loaded with the full Maker-Checker catalog adapted for MyLiberty's Android roles and 6 equal Gorontalo branches.
+  - Supports draggable workflow cards, custom arrow connections, sticky notes, a Matrix Table view, role/phase/mode/scope editing, and 1-click **Save to Project** directly into `docs/maker-checker-schema.json`.
+- **Staff Tasks & Leader Directives (`StaffTasksScreen.kt`, `/staffTasks`):**
+  - Adopted the SPA's Staff Tasks & Pinned Corkboard Directives system at \$0 Spark Plan cost, strictly staff-only (students & parents excluded in both UI and `firestore.rules`).
+  - Added `StaffTask` models (`Directive` vs `Task`, `Normal` / `High` / `Urgent` priorities, `All Staff` / `By Role` / `Specific Person` targeting with downward delegation, optional WITA due dates with Overdue/Due Today badges, and Pinned Corkboard strip), live two-way Firestore sync (`FirebasePortalSync`), a live badge counter in the **`☰`** Pop-Out Sidebar, and an Overview preview card for open assigned tasks.
+  - Added Kotlin unit test (`staffTasksAndDirectives_enforcesRoleScopeAndStaffOnlyAccess`) and live Firestore Rules Emulator Test 15, deployed live `firestore.rules`, and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+
 

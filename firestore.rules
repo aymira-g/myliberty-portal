@@ -201,6 +201,30 @@ rules_version = '2';
 //   - teacherNote: string (optional/nullable, 0..600 chars)
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //
+// Collection: staffTasks (Staff Tasks & Leader Directives)
+// Document ID: taskId (must equal data.id)
+// Fields (exact 20-key schema):
+//   - id: string (required, == taskId, immutable)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches OR 'ALL', immutable)
+//   - title: string (required, 1..160 chars)
+//   - details: string (required, 0..600 chars)
+//   - taskType: string (required, DIRECTIVE | TASK)
+//   - priority: string (required, NORMAL | HIGH | URGENT)
+//   - isPinned: bool (required)
+//   - assigneeType: string (required, ALL_STAFF | ROLE | INDIVIDUAL)
+//   - assigneeValue: string (required, 1..128 chars)
+//   - assigneeName: string (required, 1..100 chars)
+//   - dueDateWita: string | null (required key, null OR YYYY-MM-DD)
+//   - completed: bool (required, false on create)
+//   - completedByUid: string | null (required key, null on create/reopen; 1..128 chars, == request.auth.uid on employee complete)
+//   - completedByName: string | null (required key, null on create/reopen; 1..100 chars on complete)
+//   - completedAtMillis: int | null (required key, null on create/reopen; int on complete)
+//   - createdByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - createdByName: string (required, 1..100 chars, immutable)
+//   - createdAtMillis: int (required, immutable)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1052,6 +1076,144 @@ service cloud.firestore {
               ('instructor' in roles && branchId in branches));
     }
 
+    function isValidStaffTask(data, taskId) {
+      return data.keys().hasOnly([
+               'id', 'branchId', 'title', 'details', 'taskType', 'priority',
+               'isPinned', 'assigneeType', 'assigneeValue', 'assigneeName',
+               'dueDateWita', 'completed', 'completedByUid', 'completedByName',
+               'completedAtMillis', 'createdByUid', 'createdByName',
+               'createdAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'branchId', 'title', 'details', 'taskType', 'priority',
+               'isPinned', 'assigneeType', 'assigneeValue', 'assigneeName',
+               'dueDateWita', 'completed', 'completedByUid', 'completedByName',
+               'completedAtMillis', 'createdByUid', 'createdByName',
+               'createdAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id is string &&
+             data.id == taskId &&
+             data.branchId is string &&
+             (data.branchId == 'ALL' ||
+              data.branchId in [
+                'kota_gorontalo', 'kab_gorontalo', 'kab_bone_bolango',
+                'kab_boalemo', 'kab_pohuwato', 'kab_gorontalo_utara'
+              ]) &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             data.details is string &&
+             data.details.size() <= 600 &&
+             data.taskType is string &&
+             data.taskType in ['DIRECTIVE', 'TASK'] &&
+             data.priority is string &&
+             data.priority in ['NORMAL', 'HIGH', 'URGENT'] &&
+             data.isPinned is bool &&
+             data.assigneeType is string &&
+             data.assigneeType in ['ALL_STAFF', 'ROLE', 'INDIVIDUAL'] &&
+             data.assigneeValue is string &&
+             data.assigneeValue.size() >= 1 &&
+             data.assigneeValue.size() <= 128 &&
+             data.assigneeName is string &&
+             data.assigneeName.size() >= 1 &&
+             data.assigneeName.size() <= 100 &&
+             (data.dueDateWita == null ||
+              (data.dueDateWita is string &&
+               data.dueDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
+             data.completed is bool &&
+             (data.completedByUid == null ||
+              (data.completedByUid is string &&
+               data.completedByUid.size() >= 1 &&
+               data.completedByUid.size() <= 128)) &&
+             (data.completedByName == null ||
+              (data.completedByName is string &&
+               data.completedByName.size() >= 1 &&
+               data.completedByName.size() <= 100)) &&
+             (data.completedAtMillis == null || data.completedAtMillis is int) &&
+             ((data.completed == true &&
+               data.completedByUid != null &&
+               data.completedByName != null &&
+               data.completedAtMillis != null) ||
+              (data.completed == false &&
+               data.completedByUid == null &&
+               data.completedByName == null &&
+               data.completedAtMillis == null)) &&
+             data.createdByUid is string &&
+             data.createdByUid.size() >= 1 &&
+             data.createdByUid.size() <= 128 &&
+             data.createdByName is string &&
+             data.createdByName.size() >= 1 &&
+             data.createdByName.size() <= 100 &&
+             data.createdAtMillis is int &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function canReadStaffTask(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'director', 'vice_director']) ||
+              (roles.hasAny([
+                 'division_manager', 'operational_leader', 'front_office',
+                 'operational_admin', 'janitor', 'instructor_leader',
+                 'instructor', 'division_marketing', 'social_media_marketing'
+               ]) &&
+               (branchId == 'ALL' || branchId in branches)));
+    }
+
+    function canManageStaffTask(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'director', 'vice_director']) ||
+              (roles.hasAny([
+                 'division_manager', 'operational_leader',
+                 'operational_admin', 'instructor_leader'
+               ]) &&
+               branchId != 'ALL' &&
+               branchId in branches));
+    }
+
+    function canUpdateStaffTask(existing, incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isLeaderForBranch = roles.hasAny([
+        'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
+      ]) && existing.branchId != 'ALL' && existing.branchId in branches;
+      let isEmployeeForTask = isExec ||
+        (roles.hasAny([
+           'division_manager', 'operational_leader', 'front_office',
+           'operational_admin', 'janitor', 'instructor_leader',
+           'instructor', 'division_marketing', 'social_media_marketing'
+         ]) &&
+         (existing.branchId == 'ALL' || existing.branchId in branches));
+      let isCompletionToggleOnly =
+        incoming.diff(existing).affectedKeys().hasOnly([
+          'completed', 'completedByUid', 'completedByName', 'completedAtMillis', 'updatedAt'
+        ]) &&
+        ((incoming.completed == true &&
+          incoming.completedByUid == request.auth.uid &&
+          incoming.completedByName is string &&
+          incoming.completedAtMillis is int) ||
+         (incoming.completed == false &&
+          incoming.completedByUid == null &&
+          incoming.completedByName == null &&
+          incoming.completedAtMillis == null));
+      return userExists &&
+             (isExec || isLeaderForBranch || (isEmployeeForTask && isCompletionToggleOnly));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -1477,7 +1639,46 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 14. Default Deny Catch-All
+    // 14. /staffTasks/{taskId} (Staff Tasks & Leader Directives)
+    // ===============================================================
+    match /staffTasks/{taskId} {
+      // Executives read any task across all 6 equal Gorontalo branches and 'ALL';
+      // other active employees read 'ALL' tasks and tasks for their assigned branches.
+      // Students and parents are strictly denied.
+      allow read: if canReadStaffTask(resource.data.branchId);
+
+      // Executives may create tasks for any of the 6 equal Gorontalo branches or 'ALL';
+      // branch task leaders may create only for their own assigned branches (never 'ALL').
+      allow create: if isAuthenticated() &&
+                       isValidStaffTask(request.resource.data, taskId) &&
+                       request.resource.data.createdByUid == request.auth.uid &&
+                       request.resource.data.completed == false &&
+                       request.resource.data.completedByUid == null &&
+                       request.resource.data.completedByName == null &&
+                       request.resource.data.completedAtMillis == null &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time &&
+                       canManageStaffTask(request.resource.data.branchId);
+
+      // Path A: Any authorized employee who can read the task may 1-tap complete or reopen
+      // (modifying ONLY completed/completedByUid/completedByName/completedAtMillis/updatedAt).
+      // Path B: Executives (any task) or branch task leaders (their assigned branches, never 'ALL')
+      // may edit title, details, priority, isPinned, dueDateWita, or assignee fields.
+      allow update: if isAuthenticated() &&
+                       isValidStaffTask(request.resource.data, taskId) &&
+                       !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                         'id', 'branchId', 'createdByUid', 'createdByName', 'createdAtMillis', 'createdAt'
+                       ]) &&
+                       request.resource.data.updatedAt == request.time &&
+                       canUpdateStaffTask(resource.data, request.resource.data);
+
+      // Executives may delete any task; branch task leaders may delete only in their
+      // assigned branches (never 'ALL').
+      allow delete: if canManageStaffTask(resource.data.branchId);
+    }
+
+    // ===============================================================
+    // 15. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -101,6 +102,7 @@ import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
+import com.myliberty.portal.ui.screens.StaffTasksScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.StudentProgressScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
@@ -236,6 +238,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 viewModel.setClassManagementOpen(false)
             }
 
+            BackHandler(enabled = !drawerState.isOpen && state.isStaffTasksOpen) {
+                viewModel.setStaffTasksOpen(false)
+            }
+
             BackHandler(
                 enabled = !drawerState.isOpen &&
                     !state.isInstructorAiOpen &&
@@ -243,6 +249,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     !state.isTuitionOpen &&
                     !state.isProgressOpen &&
                     !state.isClassManagementOpen &&
+                    !state.isStaffTasksOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -295,9 +302,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     b.status.isActiveBatch && (user.canViewAllBranches || b.branch in user.allBranches)
                 }
             }
-            val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0
+            val openMyTasksCount = remember(state.staffTasks, user) {
+                if (!user.canViewStaffTasks) 0
+                else state.staffTasks.count { !it.completed && it.isAssignedTo(user) }
+            }
+            val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0 || openMyTasksCount > 0
             val canSeeTuition = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
-            val hasWorkspaceItems = user.canManageClasses || user.canViewAllBranches ||
+            val hasWorkspaceItems = user.canViewStaffTasks || user.canManageClasses || user.canViewAllBranches ||
                 user.canAccessStudentIntake || canSeeTuition ||
                 user.canOpenProgressReports || user.canUseInstructorAi
 
@@ -329,9 +340,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
             }
 
             val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
-                state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen
+                state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen || state.isStaffTasksOpen
 
             val currentScreenTitle = when {
+                state.isStaffTasksOpen -> "Tasks & Directives"
                 state.isClassManagementOpen -> "Class Batches"
                 state.isStudentIntakeOpen -> "Student Intake"
                 state.isTuitionOpen -> "Tuition & Receipts"
@@ -449,6 +461,18 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                                 DrawerSectionHeader("WORKSPACE")
 
+                                if (user.canViewStaffTasks) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Tasks & Directives") },
+                                        icon = { Icon(Icons.Filled.TaskAlt, contentDescription = null) },
+                                        badge = if (openMyTasksCount > 0) {
+                                            { Badge { Text(openMyTasksCount.toString()) } }
+                                        } else null,
+                                        selected = state.isStaffTasksOpen,
+                                        onClick = { openOverlay { viewModel.setStaffTasksOpen(true) } },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
                                 if (user.canManageClasses || user.canViewAllBranches) {
                                     NavigationDrawerItem(
                                         label = { Text("Class Batches") },
@@ -681,6 +705,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         state.isTuitionOpen -> "overlay_tuition"
                                         state.isProgressOpen -> "overlay_progress"
                                         state.isClassManagementOpen -> "overlay_classes"
+                                        state.isStaffTasksOpen -> "overlay_tasks"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -732,6 +757,16 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onRemoveStudent = viewModel::removeStudentFromClass,
                                                 onTransferStudent = viewModel::transferStudentBetweenClasses
                                             )
+                                            "overlay_tasks" -> StaffTasksScreen(
+                                                user = user,
+                                                allUsers = state.demoUsers,
+                                                tasks = state.staffTasks,
+                                                onBack = { viewModel.setStaffTasksOpen(false) },
+                                                onCreateTask = viewModel::createStaffTask,
+                                                onToggleComplete = viewModel::toggleStaffTaskComplete,
+                                                onTogglePin = viewModel::toggleStaffTaskPin,
+                                                onDeleteTask = viewModel::deleteStaffTask
+                                            )
                                             "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                                 state = state,
                                                 onNavigateTab = viewModel::selectTab,
@@ -744,6 +779,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onOpenTuition = { viewModel.setTuitionOpen(true) },
                                                 onOpenProgress = { viewModel.setProgressOpen(true) },
                                                 onOpenClassManagement = { viewModel.setClassManagementOpen(true) },
+                                                onOpenStaffTasks = { viewModel.setStaffTasksOpen(true) },
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )

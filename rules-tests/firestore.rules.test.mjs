@@ -727,3 +727,102 @@ test('14. /staffTimeLogs allows live same-day self Kiosk Clock-Out while Maker-C
     }),
   );
 });
+
+test('15. Staff Tasks & Leader Directives (/staffTasks): role & branch scoping + staff-only access', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_student_kota'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia@student.myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-2S3T-4U5V',
+      badgeActive: true,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const studentDb = testEnv.authenticatedContext('uid_student_kota').firestore();
+
+  const nowMs = Date.now();
+  const baseTask = (id, branchId, createdByUid, createdByName) => ({
+    id,
+    branchId,
+    title: 'Prepare placement desk',
+    details: 'Have badges and schedule ready',
+    taskType: 'DIRECTIVE',
+    priority: 'HIGH',
+    isPinned: false,
+    assigneeType: 'ALL_STAFF',
+    assigneeValue: 'all',
+    assigneeName: 'All Staff',
+    dueDateWita: '2026-12-10',
+    completed: false,
+    completedByUid: null,
+    completedByName: null,
+    completedAtMillis: null,
+    createdByUid,
+    createdByName,
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Owner CAN create an ALL-6-branches directive
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'staffTasks', 'tsk_all_1'), baseTask('tsk_all_1', 'ALL', 'uid_owner', 'Owner')),
+  );
+
+  // Operational Leader CANNOT create an ALL-branches directive
+  await assertFails(
+    setDoc(doc(opLeaderDb, 'staffTasks', 'tsk_illegal_all'), baseTask('tsk_illegal_all', 'ALL', 'uid_op_leader_kota', 'Op Leader')),
+  );
+
+  // Operational Leader CAN create a task in their assigned branch (kota_gorontalo)
+  await assertSucceeds(
+    setDoc(doc(opLeaderDb, 'staffTasks', 'tsk_kota_1'), baseTask('tsk_kota_1', 'kota_gorontalo', 'uid_op_leader_kota', 'Op Leader')),
+  );
+
+  // Front Office CANNOT create a staff task
+  await assertFails(
+    setDoc(doc(foDb, 'staffTasks', 'tsk_fo_illegal'), baseTask('tsk_fo_illegal', 'kota_gorontalo', 'uid_fo_kota', 'Front Office')),
+  );
+
+  // Front Office CAN read and 1-tap complete a branch task
+  await assertSucceeds(getDoc(doc(foDb, 'staffTasks', 'tsk_kota_1')));
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'staffTasks', 'tsk_kota_1'), {
+      completed: true,
+      completedByUid: 'uid_fo_kota',
+      completedByName: 'Front Office Kota',
+      completedAtMillis: nowMs + 1000,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Front Office CANNOT delete a task or edit its title
+  await assertFails(
+    updateDoc(doc(foDb, 'staffTasks', 'tsk_kota_1'), {
+      title: 'Tampered title',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(deleteDoc(doc(foDb, 'staffTasks', 'tsk_kota_1')));
+
+  // Student CANNOT read or write /staffTasks
+  await assertFails(getDoc(doc(studentDb, 'staffTasks', 'tsk_kota_1')));
+  await assertFails(getDoc(doc(studentDb, 'staffTasks', 'tsk_all_1')));
+
+  // Operational Leader CAN delete their branch task
+  await assertSucceeds(deleteDoc(doc(opLeaderDb, 'staffTasks', 'tsk_kota_1')));
+});

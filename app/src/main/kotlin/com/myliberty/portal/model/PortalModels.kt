@@ -116,6 +116,13 @@ enum class UserRole(
     /** Class Batch Management (create/edit/enroll/transfer): STRICTLY Owner, Front Office, Operational Leader. */
     val canManageClasses: Boolean
         get() = this in setOf(OWNER, FRONT_OFFICE, OPERATIONAL_LEADER)
+
+    /** Staff Tasks & Leader Directives: Leaders can issue, pin, edit, and remove tasks/directives. */
+    val canCreateStaffTasks: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, INSTRUCTOR_LEADER
+        )
 }
 
 data class RoleAssignment(
@@ -159,6 +166,8 @@ data class PortalUser(
     val canViewAtRiskAlerts: Boolean get() = allRoles.any { it.canViewAtRiskAlerts }
     val canOpenProgressReports: Boolean get() = canViewAtRiskAlerts || UserRole.STUDENT in allRoles || isParent
     val canManageClasses: Boolean get() = allRoles.any { it.canManageClasses }
+    val canCreateStaffTasks: Boolean get() = allRoles.any { it.canCreateStaffTasks }
+    val canViewStaffTasks: Boolean get() = isEmployee
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -430,3 +439,61 @@ data class AtRiskStudentAlert(
     val attendanceRatePercent: Int?,
     val isHighPriority: Boolean
 )
+
+enum class StaffTaskType(val id: String, val label: String) {
+    DIRECTIVE("DIRECTIVE", "Directive"),
+    TASK("TASK", "Task")
+}
+
+enum class StaffTaskPriority(val id: String, val label: String) {
+    NORMAL("NORMAL", "Normal"),
+    HIGH("HIGH", "High"),
+    URGENT("URGENT", "Urgent")
+}
+
+enum class StaffTaskAssigneeType(val id: String, val label: String) {
+    ALL_STAFF("ALL_STAFF", "All Staff"),
+    ROLE("ROLE", "By Role"),
+    INDIVIDUAL("INDIVIDUAL", "Specific Person")
+}
+
+data class StaffTask(
+    val id: String,
+    /** null means "ALL" (All 6 equal Gorontalo branches — Executive directive). */
+    val branch: Branch? = null,
+    val title: String,
+    val details: String = "",
+    val taskType: StaffTaskType = StaffTaskType.DIRECTIVE,
+    val priority: StaffTaskPriority = StaffTaskPriority.NORMAL,
+    val isPinned: Boolean = false,
+    val assigneeType: StaffTaskAssigneeType = StaffTaskAssigneeType.ALL_STAFF,
+    val assigneeValue: String = "all",
+    val assigneeName: String = "All Branch Staff",
+    val dueDateWita: String? = null,
+    val completed: Boolean = false,
+    val completedByUid: String? = null,
+    val completedByName: String? = null,
+    val completedAtMillis: Long? = null,
+    val createdByUid: String,
+    val createdByName: String,
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L
+) {
+    val branchIdOrAll: String get() = branch?.id ?: "ALL"
+    val branchDisplayLabel: String get() = branch?.displayName ?: "All 6 Branches"
+
+    fun isVisibleTo(user: PortalUser): Boolean {
+        if (!user.isEmployee) return false
+        if (user.canViewAllBranches) return true
+        return branch == null || branch in user.allBranches
+    }
+
+    fun isAssignedTo(user: PortalUser): Boolean {
+        if (!isVisibleTo(user)) return false
+        return when (assigneeType) {
+            StaffTaskAssigneeType.ALL_STAFF -> true
+            StaffTaskAssigneeType.ROLE -> user.allRoles.any { it.id == assigneeValue }
+            StaffTaskAssigneeType.INDIVIDUAL -> user.matchesUid(assigneeValue)
+        }
+    }
+}
