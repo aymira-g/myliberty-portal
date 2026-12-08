@@ -8,8 +8,10 @@ import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.ClassScheduleAnalyzer
 import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
 import com.myliberty.portal.export.PayrollSummaryCalculator
+import com.myliberty.portal.export.PunctualityStatus
 import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
+import com.myliberty.portal.export.StaffPunctualityCalculator
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
@@ -1420,5 +1422,65 @@ class PortalGovernanceAuditTest {
         assertTrue(publicGuide != null && publicGuide.isVisibleTo(student))
         assertTrue("Instructor can delete own material", repo.deleteTeachingMaterial(instructor, instrPrivate.id) != null)
         assertTrue("Instructor cannot delete Owner's material", repo.deleteTeachingMaterial(instructor, publicGuide!!.id) == null)
+    }
+
+    @Test
+    fun staffPunctuality_enforces15MinInstructorPreClassCutoffAndBranchShiftCutoff() {
+        val mondayYmd = "2026-12-07"
+        val mondayClass = com.myliberty.portal.model.TimetableEntry(
+            id = "tt_punc_1",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Morning English Class",
+            room = "Room 101",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Mon",
+            startTime = "09:00",
+            endTime = "10:30"
+        )
+        val timetables = listOf(mondayClass)
+        val rinaOnTime = StaffTimeLog(
+            id = "usr_rina_$mondayYmd",
+            staffUid = "usr_rina",
+            staffName = "Rina Suleman",
+            roleLabel = "Instructor · Operational Leader",
+            branch = Branch.KOTA_GORONTALO,
+            date = mondayYmd,
+            clockInTime = "08:40 WITA",
+            clockOutTime = "17:00 WITA",
+            kioskDeviceId = "kiosk_kota_gorontalo_fo"
+        )
+        val rinaLateForCutoff = rinaOnTime.copy(clockInTime = "08:52 WITA")
+        val foLate = StaffTimeLog(
+            id = "usr_fo_$mondayYmd",
+            staffUid = "usr_front_office",
+            staffName = "Dedi Hamzah",
+            roleLabel = "Front Office",
+            branch = Branch.KOTA_GORONTALO,
+            date = mondayYmd,
+            clockInTime = "08:12 WITA",
+            clockOutTime = "17:00 WITA",
+            kioskDeviceId = "kiosk_kota_gorontalo_fo"
+        )
+
+        val resOnTime = StaffPunctualityCalculator.evaluateTimeLog(rinaOnTime, timetables)
+        assertEquals(PunctualityStatus.ON_TIME, resOnTime.status)
+        assertEquals("On Time", resOnTime.badgeLabel)
+
+        val resLate = StaffPunctualityCalculator.evaluateTimeLog(rinaLateForCutoff, timetables)
+        assertEquals(PunctualityStatus.LATE, resLate.status)
+        assertEquals(7, resLate.minutesLate)
+        assertEquals("Late +7m", resLate.badgeLabel)
+
+        val resFo = StaffPunctualityCalculator.evaluateTimeLog(foLate, timetables)
+        assertEquals(PunctualityStatus.LATE, resFo.status)
+        assertEquals(12, resFo.minutesLate)
+        assertEquals("Late +12m", resFo.badgeLabel)
+
+        val summary = StaffPunctualityCalculator.summarize(listOf(rinaOnTime, foLate), timetables)
+        assertEquals(2, summary.totalEvaluated)
+        assertEquals(1, summary.onTimeCount)
+        assertEquals(1, summary.lateCount)
+        assertEquals(50, summary.onTimeRatePercent)
     }
 }

@@ -240,5 +240,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added Kotlin unit test (`teachingMaterials_enforcesHttpsLinksAudiencePrivacyAndAcademicWriteRoles`) and live Firestore Rules Emulator Test 18; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
 - **8-Gate Audit & E2E Sandbox Sync (11 Baseline Docs, 38 Unit Tests, 18 Rules Tests + Full 4-Module E2E):**
   - Updated `scripts/run-audit.ps1` (Gate 1 checks all 11 baseline docs including `docs/maker-checker-schema.json`; Gate 7 reports all 18 live Firestore Rules Emulator tests) and expanded `rules-tests/e2e.sandbox.test.mjs` (Gate 8) across all 5 role flows to verify `/staffTasks`, `/staffLeaveRequests`, `/dailyCashCloses`, and `/teachingMaterials` end-to-end against real local Auth + Firestore Emulators; synced `README.md`, `docs/AUDIT_GUIDE.md`, `docs/E2E_TESTING_RUNDOWN.md`, and `docs/CHANGELOG.md`.
+- **Staff Punctuality Tracking (`StaffPunctualityCalculator.kt`, `AttendanceScreen.kt`):**
+  - Adopted the SPA's 100% on-device Staff Punctuality engine (\$0 Spark Plan, zero extra Firestore reads): enforces MyLiberty's **15-minute pre-class cutoff** for Instructors with scheduled classes and **08:00 WITA** branch shift cutoff for general staff.
+  - Displays live **`On Time`** / **`Late +Xm`** pill badges on every Staff Timecard and live **On-Time %** inside `Attendance → Summary`, verified with new unit test (`staffPunctuality_enforces15MinInstructorPreClassCutoffAndBranchShiftCutoff`) and synced in `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
 
 

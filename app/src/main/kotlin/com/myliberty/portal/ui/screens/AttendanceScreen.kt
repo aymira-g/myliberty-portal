@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.PayrollSummaryCalculator
+import com.myliberty.portal.export.PunctualityStatus
 import com.myliberty.portal.export.ReportPeriod
+import com.myliberty.portal.export.StaffPunctualityCalculator
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.ExcuseStatus
@@ -248,11 +250,14 @@ fun AttendanceScreen(
                             )
                         }
 
+                        val punctualitySummary = remember(periodSummary.filteredStaffLogs, state.timetable) {
+                            StaffPunctualityCalculator.summarize(periodSummary.filteredStaffLogs, state.timetable)
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             LibertyMetricCard(
                                 label = "Staff Hours",
                                 value = PayrollSummaryCalculator.formatHours(periodSummary.totalStaffMinutes),
-                                caption = "${periodSummary.filteredStaffLogs.size} shift logs",
+                                caption = "${periodSummary.filteredStaffLogs.size} shift logs · ${punctualitySummary.onTimeRatePercent}% on time",
                                 icon = Icons.Filled.Schedule,
                                 modifier = Modifier.weight(1f)
                             )
@@ -552,17 +557,29 @@ fun AttendanceScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                val punctuality = remember(log, state.timetable) {
+                                    StaffPunctualityCalculator.evaluateTimeLog(log, state.timetable)
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(log.staffName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    LibertyStatusBadge(
-                                        text = if (log.isMissingClockOut) "Missing Out" else log.date,
-                                        containerColor = if (log.isMissingClockOut) StatusErrorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = if (log.isMissingClockOut) StatusError else MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (punctuality.status != PunctualityStatus.UNKNOWN) {
+                                            LibertyStatusBadge(
+                                                text = punctuality.badgeLabel,
+                                                containerColor = if (punctuality.status == PunctualityStatus.ON_TIME) StatusSuccessContainer else StatusWarningContainer,
+                                                contentColor = if (punctuality.status == PunctualityStatus.ON_TIME) StatusSuccess else StatusWarning
+                                            )
+                                        }
+                                        LibertyStatusBadge(
+                                            text = if (log.isMissingClockOut) "Missing Out" else log.date,
+                                            containerColor = if (log.isMissingClockOut) StatusErrorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = if (log.isMissingClockOut) StatusError else MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = "${log.roleLabel} · ${log.branch.displayName} · ${log.date}",
