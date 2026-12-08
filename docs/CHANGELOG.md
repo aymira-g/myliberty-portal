@@ -243,5 +243,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Staff Punctuality Tracking (`StaffPunctualityCalculator.kt`, `AttendanceScreen.kt`):**
   - Adopted the SPA's 100% on-device Staff Punctuality engine (\$0 Spark Plan, zero extra Firestore reads): enforces MyLiberty's **15-minute pre-class cutoff** for Instructors with scheduled classes and **08:00 WITA** branch shift cutoff for general staff.
   - Displays live **`On Time`** / **`Late +Xm`** pill badges on every Staff Timecard and live **On-Time %** inside `Attendance → Summary`, verified with new unit test (`staffPunctuality_enforces15MinInstructorPreClassCutoffAndBranchShiftCutoff`) and synced in `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Open Batches & Marketing Outreach (`BatchOutreachFormatter.kt`, `OpenBatchesOutreachScreen.kt`):**
+  - Added a 100% on-device (**\$0** extra Firestore reads) **`Open Batches`** screen in the **`☰`** Pop-Out Sidebar for Marketing (`Division Marketing`, `Social Media Marketing`), `Front Office`, `Operational Leader`, `Division Manager`, and Executives — prioritizing under-quorum Class Batches with live seat fill bars and 1-tap **Share WhatsApp / Social Promo** messages; verified with new unit test (`openBatchesOutreach_prioritizesUnderQuorumAndFormatsPromoMessage`) and synced in `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
 
 

@@ -134,6 +134,14 @@ enum class UserRole(
     /** Teaching Materials & Study Links: Owner, Instructor Leader (all 6 branches/'ALL'), and Instructor (assigned branch). */
     val canManageTeachingMaterials: Boolean
         get() = this in setOf(OWNER, INSTRUCTOR_LEADER, INSTRUCTOR)
+
+    /** Open Batches & Marketing Outreach: Marketing, Front Office, Operational Leader, Division Manager & Executives. */
+    val canViewOpenBatchesOutreach: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE,
+            DIVISION_MARKETING, SOCIAL_MEDIA_MARKETING
+        )
 }
 
 data class RoleAssignment(
@@ -183,6 +191,7 @@ data class PortalUser(
     val canAccessStaffLeave: Boolean get() = isEmployee
     val canManageTeachingMaterials: Boolean get() = allRoles.any { it.canManageTeachingMaterials }
     val canPublishAllBranchMaterials: Boolean get() = isOwner || UserRole.INSTRUCTOR_LEADER in allRoles
+    val canViewOpenBatchesOutreach: Boolean get() = allRoles.any { it.canViewOpenBatchesOutreach }
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String

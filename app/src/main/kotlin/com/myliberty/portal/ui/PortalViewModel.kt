@@ -79,6 +79,7 @@ data class PortalUiState(
     val isStaffTasksOpen: Boolean = false,
     val isStaffLeaveOpen: Boolean = false,
     val isTeachingMaterialsOpen: Boolean = false,
+    val isOpenBatchesOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -275,6 +276,7 @@ class PortalViewModel(
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
+                isOpenBatchesOpen = false,
                 loginError = null,
                 loginNotice = null,
                 bannerMessage = banner,
@@ -472,6 +474,7 @@ class PortalViewModel(
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
+                isOpenBatchesOpen = false,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -507,6 +510,7 @@ class PortalViewModel(
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
                 isTeachingMaterialsOpen = false,
+                isOpenBatchesOpen = false,
                 aiResponse = null,
                 aiError = null,
                 lastKioskConfirmation = null,
@@ -1976,6 +1980,10 @@ class PortalViewModel(
         _uiState.update { it.copy(isTeachingMaterialsOpen = open) }
     }
 
+    fun setOpenBatchesOpen(open: Boolean) {
+        _uiState.update { it.copy(isOpenBatchesOpen = open) }
+    }
+
     fun closeAllOverlays() {
         _uiState.update {
             it.copy(
@@ -1986,7 +1994,8 @@ class PortalViewModel(
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
-                isTeachingMaterialsOpen = false
+                isTeachingMaterialsOpen = false,
+                isOpenBatchesOpen = false
             )
         }
     }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Class
 import androidx.compose.material.icons.filled.Close
@@ -104,6 +105,7 @@ import com.myliberty.portal.ui.screens.HomeScreen
 import com.myliberty.portal.ui.screens.IdAndKioskScreen
 import com.myliberty.portal.ui.screens.InstructorAiScreen
 import com.myliberty.portal.ui.screens.LoginScreen
+import com.myliberty.portal.ui.screens.OpenBatchesOutreachScreen
 import com.myliberty.portal.ui.screens.StaffLeaveScreen
 import com.myliberty.portal.ui.screens.StaffTasksScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
@@ -254,6 +256,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 viewModel.setTeachingMaterialsOpen(false)
             }
 
+            BackHandler(enabled = !drawerState.isOpen && state.isOpenBatchesOpen) {
+                viewModel.setOpenBatchesOpen(false)
+            }
+
             BackHandler(
                 enabled = !drawerState.isOpen &&
                     !state.isInstructorAiOpen &&
@@ -264,6 +270,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     !state.isStaffTasksOpen &&
                     !state.isStaffLeaveOpen &&
                     !state.isTeachingMaterialsOpen &&
+                    !state.isOpenBatchesOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -358,12 +365,14 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
 
             val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
                 state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen ||
-                state.isStaffTasksOpen || state.isStaffLeaveOpen || state.isTeachingMaterialsOpen
+                state.isStaffTasksOpen || state.isStaffLeaveOpen || state.isTeachingMaterialsOpen ||
+                state.isOpenBatchesOpen
 
             val currentScreenTitle = when {
                 state.isStaffTasksOpen -> "Tasks & Directives"
                 state.isStaffLeaveOpen -> "Staff Leave"
                 state.isTeachingMaterialsOpen -> "Teaching Materials"
+                state.isOpenBatchesOpen -> "Open Batches"
                 state.isClassManagementOpen -> "Class Batches"
                 state.isStudentIntakeOpen -> "Student Intake"
                 state.isTuitionOpen -> "Tuition & Receipts"
@@ -514,6 +523,15 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         } else null,
                                         selected = state.isClassManagementOpen,
                                         onClick = { openOverlay { viewModel.setClassManagementOpen(true) } },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
+                                if (user.canViewOpenBatchesOutreach) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Open Batches") },
+                                        icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
+                                        selected = state.isOpenBatchesOpen,
+                                        onClick = { openOverlay { viewModel.setOpenBatchesOpen(true) } },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -747,6 +765,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         state.isStaffTasksOpen -> "overlay_tasks"
                                         state.isStaffLeaveOpen -> "overlay_leave"
                                         state.isTeachingMaterialsOpen -> "overlay_materials"
+                                        state.isOpenBatchesOpen -> "overlay_open_batches"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -824,6 +843,11 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onBack = { viewModel.setTeachingMaterialsOpen(false) },
                                                 onAddMaterial = viewModel::addTeachingMaterial,
                                                 onDeleteMaterial = viewModel::deleteTeachingMaterial
+                                            )
+                                            "overlay_open_batches" -> OpenBatchesOutreachScreen(
+                                                user = user,
+                                                timetables = state.timetable,
+                                                onBack = { viewModel.setOpenBatchesOpen(false) }
                                             )
                                             "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                                 state = state,

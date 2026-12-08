@@ -5,6 +5,7 @@ import com.myliberty.portal.data.CloudSnapshot
 import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.BatchOutreachFormatter
 import com.myliberty.portal.export.ClassScheduleAnalyzer
 import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
 import com.myliberty.portal.export.PayrollSummaryCalculator
@@ -1482,5 +1483,44 @@ class PortalGovernanceAuditTest {
         assertEquals(1, summary.onTimeCount)
         assertEquals(1, summary.lateCount)
         assertEquals(50, summary.onTimeRatePercent)
+    }
+
+    @Test
+    fun openBatchesOutreach_prioritizesUnderQuorumAndFormatsPromoMessage() {
+        val repo = PortalRepository()
+        val underQuorum = com.myliberty.portal.model.TimetableEntry(
+            id = "tt_outreach_1",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Warrior Afternoon Batch",
+            room = "Room 102",
+            instructorName = "Rina Suleman",
+            dayOfWeek = "Tue",
+            startTime = "15:00",
+            endTime = "16:30",
+            academicLevel = AcademicLevel.WARRIOR,
+            enrolledStudentIds = listOf("stu_1"),
+            maxCapacity = 10,
+            minQuorum = 4,
+            status = ClassBatchStatus.OPEN
+        )
+        val fullBatch = underQuorum.copy(
+            id = "tt_outreach_full",
+            className = "Full Class",
+            enrolledStudentIds = (1..10).map { "stu_$it" },
+            status = ClassBatchStatus.FULL
+        )
+        val summary = BatchOutreachFormatter.summarizeOpenBatches(listOf(fullBatch, underQuorum))
+        assertEquals(1, summary.openBatches.size)
+        assertEquals(1, summary.needsQuorumCount)
+        assertEquals(9, summary.totalOpenSeats)
+
+        val promo = BatchOutreachFormatter.buildPromoMessage(underQuorum)
+        assertTrue(promo.contains("MY LIBERTY INTERNATIONAL ENGLISH SCHOOL"))
+        assertTrue(promo.contains("Warrior Afternoon Batch"))
+        assertTrue(promo.contains("3 more student(s) needed to launch"))
+        assertTrue(UserRole.DIVISION_MARKETING.canViewOpenBatchesOutreach)
+        assertTrue(UserRole.SOCIAL_MEDIA_MARKETING.canViewOpenBatchesOutreach)
+        assertFalse(UserRole.STUDENT.canViewOpenBatchesOutreach)
     }
 }
