@@ -163,6 +163,70 @@
       "notes": "Already live with strict No Self-Approval if a staff member is also a parent.",
       "x": 1140,
       "y": 590
+    },
+    {
+      "id": "STAFF_LEAVE_REQUEST",
+      "title": "Staff Leave Request — Sakit/Izin/Cuti/Dinas Luar (Already Live)",
+      "domain": "staff",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": ["Any Staff"],
+      "checkers": ["Owner", "Director", "Vice Director", "Division Manager", "Operational Leader", "Operational Admin", "Instructor Leader"],
+      "description": "Already built! Staff submit Sakit, Izin, Cuti, or Dinas Luar leave requests; a different leader approves or rejects.",
+      "onApprove": "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry.",
+      "notes": "Already live with strict Maker-Checker No Self-Approval in firestore.rules.",
+      "x": 60,
+      "y": 850
+    },
+    {
+      "id": "DAILY_CASH_CLOSE_VERIFY",
+      "title": "Front Office Daily Cash Close Verification (Already Live)",
+      "domain": "finance",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": ["Front Office", "Owner"],
+      "checkers": ["Owner", "Director", "Vice Director"],
+      "description": "Already built! Front Office counts end-of-day cash drawer against today's Cash Tuition receipts (note required on discrepancy); a different Executive verifies.",
+      "onApprove": "Marks Daily Cash Close VERIFIED in /dailyCashCloses and logs an Audit Trail entry.",
+      "notes": "Already live! Operational Admin is explicitly excluded from /dailyCashCloses.",
+      "x": 420,
+      "y": 850
+    },
+    {
+      "id": "SUBSTITUTE_INSTRUCTOR_ASSIGN",
+      "title": "Temporary Substitute Instructor Coverage",
+      "domain": "classes",
+      "phase": "phase2",
+      "mode": "logged",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": ["Front Office", "Operational Leader", "Instructor Leader"],
+      "checkers": ["Owner", "Instructor Leader", "Vice Director"],
+      "description": "Temporary substitute assigned to cover a Class Batch while the permanent instructor is on leave (feature already live on /timetables).",
+      "onApprove": "Logs coverage approval in the Approval Inbox & Audit Trail without overwriting the permanent teacher.",
+      "notes": "Toggle to Phase 1 if you want every substitute assignment routed through Approval Inbox, or keep Off/Logged for fast coverage.",
+      "x": 780,
+      "y": 850
+    },
+    {
+      "id": "BRANCH_HOLIDAY_SUSPENSION",
+      "title": "Branch Holiday / Classes Suspended Event",
+      "domain": "classes",
+      "phase": "phase2",
+      "mode": "logged",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": ["Front Office", "Operational Leader", "Division Manager"],
+      "checkers": ["Owner", "Director", "Vice Director"],
+      "description": "Posting a branch event that suspends classes ('No Classes' flag in Events & Holidays).",
+      "onApprove": "Confirms class suspension across the branch calendar and notifies leadership.",
+      "notes": "Events & Holidays screen is already live — switch to Phase 1 if you want No-Classes days to require Executive approval first.",
+      "x": 1140,
+      "y": 850
     }
   ],
   "connections": [
@@ -171,6 +235,18 @@
       "from": "STUDENT_INTAKE_APPROVAL",
       "to": "PLACEMENT_LEVEL_OVERRIDE",
       "label": "If special placement needed"
+    },
+    {
+      "id": "conn_leave_to_sub",
+      "from": "STAFF_LEAVE_REQUEST",
+      "to": "SUBSTITUTE_INSTRUCTOR_ASSIGN",
+      "label": "If teacher needs class cover"
+    },
+    {
+      "id": "conn_cash_to_void",
+      "from": "DAILY_CASH_CLOSE_VERIFY",
+      "to": "TUITION_VOID_OR_REFUND",
+      "label": "If receipt typo caused variance"
     }
   ],
   "stickyNotes": [

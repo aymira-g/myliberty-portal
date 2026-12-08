@@ -254,5 +254,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Spark \$0 Storage Health & Year-End Log Archive Card (`StorageHealthCalculator.kt`, `ExecutiveBranchCockpit.kt`):**
   - Completed the **100% SPA operational feature adoption** with a collapsible **Spark \$0 Storage Health** card inside the Executive 6-Branch Cockpit (`Owner`, `Director`, `Vice Director`) displaying live record counts, estimated usage vs. the 1 GB Free Spark Plan limit, 1-year archive-eligible attendance/timecard counts, and 1-tap **Backup Attendance** / **Backup Timecards** CSV exports.
   - Added unit test #43 (`storageHealthCalculator_countsLoadedRecordsAndIdentifiesOverOneYearArchiveLogs`), verified **8/8 Automated Audit PASS** (11 docs, 43 unit tests, 20 live Firestore Rules Emulator tests, 5 full-stack E2E flows), and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Synced Visual Maker-Checker Workflow Designer Schema (`docs/maker-checker-schema.json`):**
+  - Updated the pre-loaded visual workflow board to **14 cards** and **3 flow arrows**, adding the newly built **Staff Leave Request** (`Already Live`), **Front Office Daily Cash Close Verification** (`Already Live`), **Temporary Substitute Instructor Coverage** (`Phase 2`), and **Branch Holiday / Classes Suspended Event** (`Phase 2`).
 
 
