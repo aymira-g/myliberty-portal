@@ -65,6 +65,7 @@ import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
@@ -83,16 +84,22 @@ private data class BranchOption(
 @Composable
 internal fun ManagePeopleSection(
     state: PortalUiState,
-    currentUserUid: String,
-    isOwner: Boolean,
-    defaultBranch: Branch,
+    currentUser: PortalUser,
     onAddPerson: (String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
     onImportRoster: (List<ParsedRosterRow>) -> Unit,
     onUpdatePerson: (String, String, String, List<UserRole>, List<Branch>, Division?, AgeGroup?, AcademicLevel?) -> Unit,
     onSetPersonActive: (String, Boolean) -> Unit,
     onPromoteStudent: (String) -> Unit,
-    onReissueUserBadge: (String) -> Unit
+    onReissueUserBadge: (String) -> Unit,
+    onLoadMoreUsers: () -> Unit = {}
 ) {
+    val currentUserUid = currentUser.uid
+    val isOwner = currentUser.isOwner
+    val defaultBranch = currentUser.primaryBranch
+    val adminBranches = remember(currentUser) {
+        if (currentUser.isOwner) Branch.entries else currentUser.allBranches
+    }
+
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var selectedRoles by remember { mutableStateOf(listOf(UserRole.STUDENT)) }
@@ -115,13 +122,12 @@ internal fun ManagePeopleSection(
         it in setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR, UserRole.INSTRUCTOR_LEADER)
     }
 
-    val branchOptions = remember(isOwner, defaultBranch, supportsAllBranches) {
+    val branchOptions = remember(isOwner, adminBranches, supportsAllBranches) {
         buildList {
             if (isOwner && supportsAllBranches) {
                 add(BranchOption("All 6 Gorontalo Branches", Branch.entries))
             }
-            val singleBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
-            singleBranches.forEach { b -> add(BranchOption(b.displayName, listOf(b))) }
+            adminBranches.forEach { b -> add(BranchOption(b.displayName, listOf(b))) }
         }
     }
     var selectedBranchOption by remember(branchOptions) {
@@ -137,7 +143,7 @@ internal fun ManagePeopleSection(
             OutlinedTextField(
                 value = name,
                 onValueChange = {
-                    name = it
+                    name = it.take(100)
                     formFeedback = null
                 },
                 label = { Text("Full Name") },
@@ -147,7 +153,7 @@ internal fun ManagePeopleSection(
             OutlinedTextField(
                 value = email,
                 onValueChange = {
-                    email = it
+                    email = it.take(254)
                     formFeedback = null
                 },
                 label = { Text("Email Address (e.g. name@myliberty.sch.id)") },
@@ -208,16 +214,18 @@ internal fun ManagePeopleSection(
                     }
                 )
 
-                val ageOptions = AgeGroup.entries.filter {
-                    it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                if (selectedDivision.hasAgeGroups) {
+                    val ageOptions = AgeGroup.entries.filter {
+                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    }
+                    LibertyDropdown(
+                        label = "Age Grouping",
+                        selectedText = "${selectedAgeGroup.displayName} (${selectedAgeGroup.ageOrGradeHint})",
+                        options = ageOptions,
+                        optionLabel = { "${it.displayName} (${it.ageOrGradeHint})" },
+                        onSelect = { selectedAgeGroup = it }
+                    )
                 }
-                LibertyDropdown(
-                    label = "Age Grouping",
-                    selectedText = "${selectedAgeGroup.displayName} (${selectedAgeGroup.ageOrGradeHint})",
-                    options = ageOptions,
-                    optionLabel = { "${it.displayName} (${it.ageOrGradeHint})" },
-                    onSelect = { selectedAgeGroup = it }
-                )
 
                 if (selectedDivision.hasAcademicLevels) {
                     LibertyDropdown(
@@ -242,15 +250,19 @@ internal fun ManagePeopleSection(
             Button(
                 onClick = {
                     val cleanName = name.trim()
-                    val cleanEmail = email.trim()
+                    val cleanEmail = email.trim().lowercase()
                     when {
                         cleanName.isEmpty() -> {
                             formIsError = true
                             formFeedback = "Please enter the person's Full Name first."
                         }
-                        cleanEmail.isEmpty() || !cleanEmail.contains("@") || !cleanEmail.contains(".") -> {
+                        !StudentApplication.isValidEmail(cleanEmail) -> {
                             formIsError = true
                             formFeedback = "Please enter a valid Email Address (for example: name@myliberty.sch.id)."
+                        }
+                        state.demoUsers.any { it.email.trim().lowercase() == cleanEmail } -> {
+                            formIsError = true
+                            formFeedback = "A profile with $cleanEmail already exists in the directory."
                         }
                         else -> {
                             onAddPerson(
@@ -259,11 +271,11 @@ internal fun ManagePeopleSection(
                                 selectedRoles,
                                 selectedBranchOption.branches,
                                 if (UserRole.STUDENT in selectedRoles) selectedDivision else null,
-                                if (UserRole.STUDENT in selectedRoles) selectedAgeGroup else null,
+                                if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAgeGroups) selectedAgeGroup else null,
                                 if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
                             )
                             formIsError = false
-                            formFeedback = "Created profile for $cleanName (${selectedBranchOption.label}) — see Directory below!"
+                            formFeedback = "Submitted profile for $cleanName (${selectedBranchOption.label})."
                             name = ""
                             email = ""
                         }
@@ -279,10 +291,16 @@ internal fun ManagePeopleSection(
     HorizontalDivider()
     var searchQuery by remember { mutableStateOf("") }
     var directoryFilter by remember { mutableStateOf("All") }
+    var directoryBranchFilter by remember(currentUserUid) { mutableStateOf<Branch?>(null) }
     val filterOptions = listOf("All", "Students", "Staff", "Parents", "Inactive")
-    val filteredUsers = remember(state.demoUsers, searchQuery, directoryFilter) {
+    val filteredUsers = remember(state.demoUsers, searchQuery, directoryFilter, directoryBranchFilter, isOwner, adminBranches) {
         val q = searchQuery.trim().lowercase()
         state.demoUsers.filter { u ->
+            val matchesBranchScope = if (isOwner) {
+                directoryBranchFilter == null || directoryBranchFilter in u.allBranches
+            } else {
+                u.allBranches.any { it in adminBranches }
+            }
             val matchesRoleFilter = when (directoryFilter) {
                 "Students" -> u.badgeActive && UserRole.STUDENT in u.allRoles
                 "Staff" -> u.badgeActive && u.isEmployee
@@ -297,15 +315,25 @@ internal fun ManagePeopleSection(
                 u.rolesSummary.lowercase().contains(q) ||
                 u.allBranches.any { it.displayName.lowercase().contains(q) } ||
                 (u.academicLevel?.displayName?.lowercase()?.contains(q) == true)
-            matchesRoleFilter && matchesQuery
+            matchesBranchScope && matchesRoleFilter && matchesQuery
         }
     }
 
     Text(
-        text = "Directory (${filteredUsers.size} of ${state.demoUsers.size} People)",
+        text = "Directory (${filteredUsers.size} of ${state.demoUsers.size} Loaded People)",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold
     )
+    if (isOwner) {
+        val dirBranchOptions: List<Branch?> = listOf(null) + Branch.entries
+        LibertyDropdown(
+            label = "Filter Directory by Branch",
+            selectedText = directoryBranchFilter?.displayName ?: "All 6 Branches",
+            options = dirBranchOptions,
+            optionLabel = { it?.displayName ?: "All 6 Branches" },
+            onSelect = { directoryBranchFilter = it }
+        )
+    }
     LibertySearchField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
@@ -330,9 +358,11 @@ internal fun ManagePeopleSection(
     var pendingImportResult by remember { mutableStateOf<RosterImportParseResult?>(null) }
     var editingUser by remember { mutableStateOf<PortalUser?>(null) }
     var pendingDeactivateUser by remember { mutableStateOf<PortalUser?>(null) }
+    var pendingPromoteUser by remember { mutableStateOf<Pair<PortalUser, AcademicLevel>?>(null) }
+    var pendingReissueUser by remember { mutableStateOf<PortalUser?>(null) }
 
-    val allowedImportBranches = remember(isOwner, defaultBranch) {
-        if (isOwner) Branch.entries else listOf(defaultBranch)
+    val allowedImportBranches = remember(isOwner, adminBranches) {
+        if (isOwner) Branch.entries else adminBranches
     }
 
     val csvPickerLauncher = rememberLauncherForActivityResult(
@@ -490,12 +520,58 @@ internal fun ManagePeopleSection(
         EditPersonDialog(
             target = target,
             isOwner = isOwner,
-            defaultBranch = defaultBranch,
+            allowedBranches = adminBranches,
             allowedRoles = allowedRoles,
             onDismiss = { editingUser = null },
             onSave = { name, email, roles, branches, div, age, lvl ->
                 onUpdatePerson(target.uid, name, email, roles, branches, div, age, lvl)
                 editingUser = null
+            }
+        )
+    }
+
+    pendingPromoteUser?.let { (student, nextLvl) ->
+        AlertDialog(
+            onDismissRequest = { pendingPromoteUser = null },
+            title = { Text("Promote ${student.displayName}?") },
+            text = {
+                Text(
+                    "Promote ${student.displayName} from ${student.academicLevel?.displayName ?: "current level"} to ${nextLvl.displayName}? This will be recorded in the Audit Log."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onPromoteStudent(student.uid)
+                        pendingPromoteUser = null
+                    }
+                ) { Text("Confirm Promotion") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPromoteUser = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingReissueUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingReissueUser = null },
+            title = { Text("Reissue QR Badge for ${target.displayName}?") },
+            text = {
+                Text(
+                    "This generates a brand-new QR badge code and immediately invalidates their current printed badge (${target.badgeToken}) at the Kiosk."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReissueUserBadge(target.uid)
+                        pendingReissueUser = null
+                    }
+                ) { Text("Reissue Badge") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingReissueUser = null }) { Text("Cancel") }
             }
         )
     }
@@ -629,7 +705,7 @@ internal fun ManagePeopleSection(
                 )
                 if (nextLevel != null) {
                     Button(
-                        onClick = { onPromoteStudent(u.uid) },
+                        onClick = { pendingPromoteUser = u to nextLevel },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Promote Level: ${u.academicLevel?.displayName} → ${nextLevel.displayName}")
@@ -650,7 +726,7 @@ internal fun ManagePeopleSection(
                         Text("Print Badge")
                     }
                     OutlinedButton(
-                        onClick = { onReissueUserBadge(u.uid) },
+                        onClick = { pendingReissueUser = u },
                         enabled = u.badgeActive,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -684,6 +760,16 @@ internal fun ManagePeopleSection(
             }
         }
     }
+
+    if (state.isLiveFirebaseSession && state.hasMoreDirectoryUsers) {
+        OutlinedButton(
+            onClick = onLoadMoreUsers,
+            enabled = !state.isLoadingMoreUsers,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (state.isLoadingMoreUsers) "Loading more profiles..." else "Load More Profiles (+200 from Firebase)")
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -691,7 +777,7 @@ internal fun ManagePeopleSection(
 private fun EditPersonDialog(
     target: PortalUser,
     isOwner: Boolean,
-    defaultBranch: Branch,
+    allowedBranches: List<Branch>,
     allowedRoles: List<UserRole>,
     onDismiss: () -> Unit,
     onSave: (
@@ -724,13 +810,13 @@ private fun EditPersonDialog(
         UserRole.INSTRUCTOR_LEADER
     )
     val canAssignAllBranches = isOwner && selectedRoles.any { it in allBranchRoles }
-    val branchOptions = remember(isOwner, canAssignAllBranches, defaultBranch) {
+    val defaultBranch = allowedBranches.firstOrNull() ?: Branch.KOTA_GORONTALO
+    val branchOptions = remember(isOwner, canAssignAllBranches, allowedBranches) {
         val list = mutableListOf<BranchOption>()
         if (canAssignAllBranches) {
             list.add(BranchOption("All 6 Gorontalo Branches", Branch.entries))
         }
-        val singleBranches = if (isOwner) Branch.entries else listOf(defaultBranch)
-        singleBranches.forEach { b -> list.add(BranchOption(b.displayName, listOf(b))) }
+        allowedBranches.forEach { b -> list.add(BranchOption(b.displayName, listOf(b))) }
         list
     }
     val selectedBranchLabel = if (selectedBranches.size == Branch.entries.size && canAssignAllBranches) {
@@ -752,7 +838,7 @@ private fun EditPersonDialog(
                 OutlinedTextField(
                     value = fullName,
                     onValueChange = {
-                        fullName = it
+                        fullName = it.take(100)
                         validationError = null
                     },
                     label = { Text("Full Name") },
@@ -762,7 +848,7 @@ private fun EditPersonDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = {
-                        email = it
+                        email = it.take(254)
                         validationError = null
                     },
                     label = { Text("Email Address") },
@@ -824,16 +910,18 @@ private fun EditPersonDialog(
                             selectedAgeGroup = if (div == Division.KIDS_DIVISION) AgeGroup.PLAYGROUP else AgeGroup.FRESHMAN
                         }
                     )
-                    val ageOptions = AgeGroup.entries.filter {
-                        it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                    if (selectedDivision.hasAgeGroups) {
+                        val ageOptions = AgeGroup.entries.filter {
+                            it.isKidsDivision == (selectedDivision == Division.KIDS_DIVISION)
+                        }
+                        LibertyDropdown(
+                            label = "Age Grouping",
+                            selectedText = selectedAgeGroup.displayName,
+                            options = ageOptions,
+                            optionLabel = { it.displayName },
+                            onSelect = { selectedAgeGroup = it }
+                        )
                     }
-                    LibertyDropdown(
-                        label = "Age Grouping",
-                        selectedText = selectedAgeGroup.displayName,
-                        options = ageOptions,
-                        optionLabel = { it.displayName },
-                        onSelect = { selectedAgeGroup = it }
-                    )
                     if (selectedDivision.hasAcademicLevels) {
                         LibertyDropdown(
                             label = "Academic Level (Course)",
@@ -854,17 +942,17 @@ private fun EditPersonDialog(
             Button(
                 onClick = {
                     val trimmedName = fullName.trim()
-                    val trimmedEmail = email.trim()
+                    val trimmedEmail = email.trim().lowercase()
                     when {
                         trimmedName.isEmpty() -> validationError = "Full Name cannot be empty."
-                        !trimmedEmail.contains("@") -> validationError = "Please enter a valid Email address."
+                        !StudentApplication.isValidEmail(trimmedEmail) -> validationError = "Please enter a valid Email address."
                         else -> onSave(
                             trimmedName,
                             trimmedEmail,
                             selectedRoles.toList(),
                             selectedBranches,
                             if (UserRole.STUDENT in selectedRoles) selectedDivision else null,
-                            if (UserRole.STUDENT in selectedRoles) selectedAgeGroup else null,
+                            if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAgeGroups) selectedAgeGroup else null,
                             if (UserRole.STUDENT in selectedRoles && selectedDivision.hasAcademicLevels) selectedLevel else null
                         )
                     }

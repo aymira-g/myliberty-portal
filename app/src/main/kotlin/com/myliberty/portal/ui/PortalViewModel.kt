@@ -81,6 +81,8 @@ data class PortalUiState(
     val currentUser: PortalUser? = null,
     val isLiveFirebaseSession: Boolean = false,
     val isCloudSyncing: Boolean = false,
+    val hasMoreDirectoryUsers: Boolean = false,
+    val isLoadingMoreUsers: Boolean = false,
     val activeAssignmentIndex: Int = 0,
     val selectedTab: PortalTab = PortalTab.HOME,
     val selectedDay: String = WitaClock.todayTimetableDay(),
@@ -1053,45 +1055,100 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
-        val targetBranches = branches.distinct().ifEmpty { listOf(user.primaryBranch) }
-        val actor = "${user.displayName} (${user.rolesSummary})"
-        val created = repository.addPerson(
-            displayName = displayName,
-            email = email,
-            roles = roles,
-            branches = targetBranches,
-            studentDivision = studentDivision,
-            ageGroup = ageGroup,
-            academicLevel = academicLevel,
-            actorName = actor
-        )
-        val latestAudit = repository.auditLogs.firstOrNull()
-        val primaryBranchId = targetBranches.first().id
-        _uiState.update {
-            it.copy(
-                demoUsers = repository.demoUsers.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (state.isLiveFirebaseSession) {
-                    "Saving ${created.displayName} (${created.badgeToken}) to Firebase..."
-                } else {
-                    "Added ${created.displayName} · Badge QR: ${created.badgeToken}"
-                }
-            )
+        val cleanName = displayName.trim().take(100)
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.isEmpty() || !StudentApplication.isValidEmail(cleanEmail)) {
+            _uiState.update { it.copy(bannerMessage = "Please enter a valid full name and email address.") }
+            return
         }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.syncUserProfile(created)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, primaryBranchId) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Add Person): ${err?.localizedMessage ?: "rejected by Firebase"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Saved ${created.displayName} (${created.badgeToken}) to Firebase!")
-                    }
+        val executiveRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
+        if (!user.isOwner && roles.any { it in executiveRoles }) {
+            _uiState.update { it.copy(bannerMessage = "Permission blocked: only Owner can grant Executive roles.") }
+            return
+        }
+        val targetBranches = branches.distinct().ifEmpty { listOf(user.primaryBranch) }
+        if (!user.isOwner && targetBranches.any { it !in user.allBranches }) {
+            _uiState.update { it.copy(bannerMessage = "Permission blocked: Operational Admin can only add people in their assigned branch.") }
+            return
+        }
+        if (repository.demoUsers.any { it.email.trim().lowercase() == cleanEmail }) {
+            _uiState.update { it.copy(bannerMessage = "A profile with email $cleanEmail already exists in the directory.") }
+            return
+        }
+        val effectiveDiv = if (UserRole.STUDENT in roles) studentDivision else null
+        val effectiveAge = if (effectiveDiv != null && effectiveDiv.hasAgeGroups) ageGroup else null
+        val effectiveLevel = if (effectiveDiv != null && effectiveDiv.hasAcademicLevels) academicLevel else null
+        val actor = "${user.displayName} (${user.rolesSummary})"
+
+        if (!state.isLiveFirebaseSession) {
+            val created = repository.addPerson(
+                displayName = cleanName,
+                email = cleanEmail,
+                roles = roles,
+                branches = targetBranches,
+                studentDivision = effectiveDiv,
+                ageGroup = effectiveAge,
+                academicLevel = effectiveLevel,
+                actorName = actor
+            )
+            _uiState.update {
+                it.copy(
+                    demoUsers = repository.demoUsers.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Added ${created.displayName} · Badge QR: ${created.badgeToken}"
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(bannerMessage = "Checking directory & saving $cleanName to Firebase...") }
+        viewModelScope.launch {
+            val existsRes = firebaseSync.userEmailExistsInCloud(cleanEmail)
+            if (existsRes.isSuccess && existsRes.getOrDefault(false)) {
+                _uiState.update {
+                    it.copy(bannerMessage = "Email $cleanEmail already exists in Firebase directory — profile not created.")
                 }
+                return@launch
+            }
+            val created = repository.addPerson(
+                displayName = cleanName,
+                email = cleanEmail,
+                roles = roles,
+                branches = targetBranches,
+                studentDivision = effectiveDiv,
+                ageGroup = effectiveAge,
+                academicLevel = effectiveLevel,
+                actorName = actor
+            )
+            val latestAudit = repository.auditLogs.firstOrNull()
+            val primaryBranchId = targetBranches.first().id
+            _uiState.update {
+                it.copy(
+                    demoUsers = repository.demoUsers.toList(),
+                    auditLogs = repository.auditLogs.toList()
+                )
+            }
+            val res = firebaseSync.syncUserProfile(created)
+            if (res.isFailure) {
+                repository.rollbackAddedPerson(created.uid, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        demoUsers = repository.demoUsers.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save profile to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                    )
+                }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, primaryBranchId) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Saved ${created.displayName} (${created.badgeToken}), but audit log failed to sync."
+                    } else {
+                        "Saved ${created.displayName} (${created.badgeToken}) to Firebase!"
+                    }
+                )
             }
         }
     }
@@ -1100,6 +1157,21 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        if (parentUid == studentUid) return
+        val previousParent = repository.demoUsers.firstOrNull { it.uid == parentUid } ?: return
+        val student = repository.demoUsers.firstOrNull { it.uid == studentUid } ?: return
+        if (!previousParent.badgeActive || !student.badgeActive) {
+            _uiState.update { it.copy(bannerMessage = "Both Parent and Student must be active to create a guardian link.") }
+            return
+        }
+        if (!user.isOwner && (previousParent.allBranches.none { it in user.allBranches } || student.allBranches.none { it in user.allBranches })) {
+            _uiState.update { it.copy(bannerMessage = "Operational Admin can only link Parents and Students in their assigned branch.") }
+            return
+        }
+        if (student.uid in previousParent.linkedStudentIds) {
+            _uiState.update { it.copy(bannerMessage = "${previousParent.displayName} is already linked to ${student.displayName}.") }
+            return
+        }
         val actor = "${user.displayName} (${user.rolesSummary})"
         val linked = repository.linkGuardianToStudent(
             parentUid = parentUid,
@@ -1112,19 +1184,36 @@ class PortalViewModel(
             it.copy(
                 demoUsers = repository.demoUsers.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Linked ${linked.first.displayName} → ${linked.second.displayName}"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving verified link ${linked.first.displayName} → ${linked.second.displayName}..."
+                } else {
+                    "Linked ${linked.first.displayName} → ${linked.second.displayName}"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                val userRes = firebaseSync.syncUserProfile(linked.first)
-                val linkRes = firebaseSync.syncGuardianLink(linked.first.uid, linked.second.uid, branchId)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
-                if (userRes.isFailure || linkRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: linkRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                val res = firebaseSync.linkGuardianAtomic(linked.first, linked.second.uid, branchId)
+                if (res.isFailure) {
+                    repository.rollbackUpdatedPerson(previousParent, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Guardian Link): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save guardian link to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
                     }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "Linked ${linked.first.displayName} → ${linked.second.displayName}, but audit log failed to sync."
+                        } else {
+                            "Linked ${linked.first.displayName} → ${linked.second.displayName} in Firebase!"
+                        }
+                    )
                 }
             }
         }
@@ -1134,6 +1223,7 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previousParent = repository.demoUsers.firstOrNull { it.uid == parentUid } ?: return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val unlinked = repository.unlinkGuardianFromStudent(
             parentUid = parentUid,
@@ -1147,19 +1237,37 @@ class PortalViewModel(
                 currentUser = if (it.currentUser?.uid == parentUid) unlinked.first else it.currentUser,
                 demoUsers = repository.demoUsers.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Unlinked ${unlinked.first.displayName} from ${unlinked.second.displayName}"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Removing guardian link in Firebase..."
+                } else {
+                    "Unlinked ${unlinked.first.displayName} from ${unlinked.second.displayName}"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
-                val userRes = firebaseSync.syncUserProfile(unlinked.first)
-                val linkRes = firebaseSync.deleteGuardianLink(unlinked.first.uid, unlinked.second.uid)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
-                if (userRes.isFailure || linkRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: linkRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                val res = firebaseSync.unlinkGuardianAtomic(unlinked.first, unlinked.second.uid)
+                if (res.isFailure) {
+                    repository.rollbackUpdatedPerson(previousParent, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud remove failed (Guardian Link): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            currentUser = if (it.currentUser?.uid == parentUid) previousParent else it.currentUser,
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not remove guardian link in Firebase — restored: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
                     }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branchId) } ?: Result.success(Unit)
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "Unlinked ${unlinked.first.displayName} from ${unlinked.second.displayName}, but audit log failed to sync."
+                        } else {
+                            "Unlinked ${unlinked.first.displayName} from ${unlinked.second.displayName}"
+                        }
+                    )
                 }
             }
         }
@@ -1179,7 +1287,8 @@ class PortalViewModel(
     ) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageClasses) return
+        if (!user.isOwner && branch !in user.allBranches) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val entry = repository.addTimetableEntry(
             branch = branch,
@@ -1190,8 +1299,8 @@ class PortalViewModel(
             dayOfWeek = dayOfWeek,
             startTime = startTime,
             endTime = endTime,
-            ageGroup = ageGroup,
-            academicLevel = academicLevel,
+            ageGroup = if (division.hasAgeGroups) ageGroup else null,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
             actorName = actor
         )
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -1199,19 +1308,70 @@ class PortalViewModel(
             it.copy(
                 timetable = repository.timetableEntries.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Added '${entry.className}' to ${entry.dayOfWeek} Timetable"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving '${entry.className}' to Firebase..."
+                } else {
+                    "Added '${entry.className}' to ${entry.dayOfWeek} Timetable"
+                }
             )
         }
-        persistOfflineCache()
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.syncTimetableEntry(entry)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
+        if (!state.isLiveFirebaseSession) {
+            persistOfflineCache()
+            return
+        }
+        viewModelScope.launch {
+            val res = firebaseSync.syncTimetableEntry(entry)
+            if (res.isFailure) {
+                repository.rollbackCreatedTimetable(entry.id, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        timetable = repository.timetableEntries.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save timetable to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                    )
+                }
+                persistOfflineCache()
+                return@launch
+            }
+            persistOfflineCache()
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Added '${entry.className}', but audit log failed to sync."
+                    } else {
+                        "Added '${entry.className}' to ${entry.dayOfWeek} Timetable!"
                     }
+                )
+            }
+        }
+    }
+
+    fun loadMoreDirectoryUsers() {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!state.isLiveFirebaseSession || !user.canManageDirectory || state.isLoadingMoreUsers || !state.hasMoreDirectoryUsers) return
+        val lastUid = repository.demoUsers.maxOfOrNull { it.uid } ?: return
+        _uiState.update { it.copy(isLoadingMoreUsers = true) }
+        viewModelScope.launch {
+            val res = firebaseSync.fetchMoreUsers(user, afterUid = lastUid, pageSize = 200L)
+            if (res.isSuccess) {
+                val extra = res.getOrThrow()
+                val added = repository.mergeMoreUsers(extra)
+                _uiState.update {
+                    it.copy(
+                        isLoadingMoreUsers = false,
+                        hasMoreDirectoryUsers = extra.size >= 200,
+                        demoUsers = repository.demoUsers.toList(),
+                        bannerMessage = if (added > 0) "Loaded $added more profiles from Firebase." else "All profiles are loaded."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isLoadingMoreUsers = false,
+                        bannerMessage = "Could not load more profiles: ${res.exceptionOrNull()?.localizedMessage ?: "network error"}"
+                    )
                 }
             }
         }
@@ -1234,6 +1394,7 @@ class PortalViewModel(
                 _uiState.update {
                     it.copy(
                         isCloudSyncing = false,
+                        hasMoreDirectoryUsers = snapshot.hasMoreUsers,
                         demoUsers = repository.demoUsers.toList(),
                         timetable = repository.timetableEntries.toList(),
                         studentAttendance = repository.studentAttendance.toList(),
@@ -1397,6 +1558,8 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previous = repository.demoUsers.firstOrNull { it.uid == studentUid } ?: return
+        if (!user.isOwner && previous.allBranches.none { it in user.allBranches }) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val promoted = repository.promoteStudentLevel(studentUid, actor) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -1416,16 +1579,26 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val userRes = firebaseSync.syncUserProfile(promoted)
+                if (userRes.isFailure) {
+                    repository.rollbackUpdatedPerson(previous, latestAudit?.id)
+                    _uiState.update {
+                        it.copy(
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save promotion to Firebase — reverted: ${userRes.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, promoted.primaryBranch.id) } ?: Result.success(Unit)
-                if (userRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Promote Level): ${err?.localizedMessage ?: "rejected"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Promoted ${promoted.displayName} to $newLevelLabel (Saved to Firebase!)")
-                    }
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "Promoted ${promoted.displayName} to $newLevelLabel, but audit log failed to sync."
+                        } else {
+                            "Promoted ${promoted.displayName} to $newLevelLabel (Saved to Firebase!)"
+                        }
+                    )
                 }
             }
         }
@@ -1435,6 +1608,8 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previous = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        if (!user.isOwner && (previous.canViewAllBranches || previous.allBranches.none { it in user.allBranches })) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val newToken = repository.reissueBadge(targetUid, actor) ?: return
         val updatedTarget = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
@@ -1445,18 +1620,37 @@ class PortalViewModel(
                 currentUser = if (it.currentUser?.uid == targetUid) updatedTarget else it.currentUser,
                 demoUsers = repository.demoUsers.toList(),
                 auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Reissued badge for ${updatedTarget.displayName}: $newToken"
+                bannerMessage = if (state.isLiveFirebaseSession) {
+                    "Saving new badge $newToken for ${updatedTarget.displayName}..."
+                } else {
+                    "Reissued badge for ${updatedTarget.displayName}: $newToken"
+                }
             )
         }
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val userRes = firebaseSync.syncUserProfile(updatedTarget)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updatedTarget.primaryBranch.id) } ?: Result.success(Unit)
-                if (userRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (userRes.isFailure) {
+                    repository.rollbackUpdatedPerson(previous, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Reissue Badge): ${err?.localizedMessage ?: "rejected"}")
+                        it.copy(
+                            currentUser = if (it.currentUser?.uid == targetUid) previous else it.currentUser,
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not reissue badge in Firebase — reverted: ${userRes.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
                     }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updatedTarget.primaryBranch.id) } ?: Result.success(Unit)
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "Reissued badge $newToken for ${updatedTarget.displayName}, but audit log failed to sync."
+                        } else {
+                            "Reissued badge for ${updatedTarget.displayName}: $newToken"
+                        }
+                    )
                 }
             }
         }
@@ -1536,16 +1730,30 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previous = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        val cleanName = displayName.trim().take(100)
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.isEmpty() || !StudentApplication.isValidEmail(cleanEmail)) {
+            _uiState.update { it.copy(bannerMessage = "Please enter a valid full name and email address.") }
+            return
+        }
+        if (!user.isOwner && branches.any { it !in user.allBranches }) {
+            _uiState.update { it.copy(bannerMessage = "Operational Admin can only assign users to their own branch.") }
+            return
+        }
+        val effectiveDiv = if (UserRole.STUDENT in roles) studentDivision else null
+        val effectiveAge = if (effectiveDiv != null && effectiveDiv.hasAgeGroups) ageGroup else null
+        val effectiveLevel = if (effectiveDiv != null && effectiveDiv.hasAcademicLevels) academicLevel else null
         val actor = "${user.displayName} (${user.rolesSummary})"
         val updated = repository.updatePerson(
             targetUid = targetUid,
-            displayName = displayName,
-            email = email,
+            displayName = cleanName,
+            email = cleanEmail,
             roles = roles,
             branches = branches,
-            studentDivision = studentDivision,
-            ageGroup = ageGroup,
-            academicLevel = academicLevel,
+            studentDivision = effectiveDiv,
+            ageGroup = effectiveAge,
+            academicLevel = effectiveLevel,
             actorUid = user.uid,
             actorIsOwner = user.isOwner,
             actorName = actor
@@ -1572,16 +1780,27 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val userRes = firebaseSync.syncUserProfile(updated)
+                if (userRes.isFailure) {
+                    repository.rollbackUpdatedPerson(previous, latestAudit?.id)
+                    _uiState.update {
+                        it.copy(
+                            currentUser = if (it.currentUser?.uid == targetUid) previous else it.currentUser,
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save profile changes to Firebase — reverted: ${userRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.primaryBranch.id) } ?: Result.success(Unit)
-                if (userRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Edit Person): ${err?.localizedMessage ?: "rejected by Firebase"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Saved changes for ${updated.displayName} to Firebase!")
-                    }
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "Saved changes for ${updated.displayName}, but audit log failed to sync."
+                        } else {
+                            "Saved changes for ${updated.displayName} to Firebase!"
+                        }
+                    )
                 }
             }
         }
@@ -1591,6 +1810,8 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previous = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        if (!user.isOwner && previous.allBranches.none { it in user.allBranches }) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val updated = repository.setPersonActiveStatus(
             targetUid = targetUid,
@@ -1621,16 +1842,26 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val userRes = firebaseSync.syncUserProfile(updated)
+                if (userRes.isFailure) {
+                    repository.rollbackUpdatedPerson(previous, latestAudit?.id)
+                    _uiState.update {
+                        it.copy(
+                            demoUsers = repository.demoUsers.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save $verb status to Firebase — reverted: ${userRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
                 val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.primaryBranch.id) } ?: Result.success(Unit)
-                if (userRes.isFailure || auditRes.isFailure) {
-                    val err = userRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed ($verb): ${err?.localizedMessage ?: "rejected by Firebase"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "$verb ${updated.displayName} (Saved to Firebase!)")
-                    }
+                _uiState.update {
+                    it.copy(
+                        bannerMessage = if (auditRes.isFailure) {
+                            "$verb ${updated.displayName}, but audit log failed to sync."
+                        } else {
+                            "$verb ${updated.displayName} (Saved to Firebase!)"
+                        }
+                    )
                 }
             }
         }
@@ -1651,7 +1882,9 @@ class PortalViewModel(
     ) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageClasses) return
+        if (!user.isOwner && branch !in user.allBranches) return
+        val previous = repository.timetableEntries.firstOrNull { it.id == entryId } ?: return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val updated = repository.updateTimetableEntry(
             entryId = entryId,
@@ -1663,8 +1896,8 @@ class PortalViewModel(
             dayOfWeek = dayOfWeek,
             startTime = startTime,
             endTime = endTime,
-            ageGroup = ageGroup,
-            academicLevel = academicLevel,
+            ageGroup = if (division.hasAgeGroups) ageGroup else null,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
             actorName = actor
         ) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -1679,21 +1912,34 @@ class PortalViewModel(
                 }
             )
         }
-        persistOfflineCache()
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.syncTimetableEntry(updated)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Edit Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Updated '${updated.className}' in Firebase!")
-                    }
+        if (!state.isLiveFirebaseSession) {
+            persistOfflineCache()
+            return
+        }
+        viewModelScope.launch {
+            val res = firebaseSync.syncTimetableEntry(updated)
+            if (res.isFailure) {
+                repository.rollbackUpdatedTimetable(previous, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        timetable = repository.timetableEntries.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save timetable edit to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                    )
                 }
+                persistOfflineCache()
+                return@launch
+            }
+            persistOfflineCache()
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Updated '${updated.className}', but audit log failed to sync."
+                    } else {
+                        "Updated '${updated.className}' in Firebase!"
+                    }
+                )
             }
         }
     }
@@ -1701,7 +1947,11 @@ class PortalViewModel(
     fun deleteTimetableEntry(entryId: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageClasses) return
+        val originalIndex = repository.timetableEntries.indexOfFirst { it.id == entryId }
+        if (originalIndex < 0) return
+        val existing = repository.timetableEntries[originalIndex]
+        if (!user.isOwner && existing.branch !in user.allBranches) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val removed = repository.deleteTimetableEntry(entryId, actor) ?: return
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -1716,21 +1966,34 @@ class PortalViewModel(
                 }
             )
         }
-        persistOfflineCache()
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.deleteTimetableEntry(entryId)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud delete failed (Timetable): ${err?.localizedMessage ?: "rejected by Firebase"}")
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Removed '${removed.className}' from Firebase & Audit Log")
-                    }
+        if (!state.isLiveFirebaseSession) {
+            persistOfflineCache()
+            return
+        }
+        viewModelScope.launch {
+            val res = firebaseSync.deleteTimetableEntry(entryId)
+            if (res.isFailure) {
+                repository.rollbackDeletedTimetable(removed, originalIndex, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        timetable = repository.timetableEntries.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not delete timetable in Firebase — restored: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                    )
                 }
+                persistOfflineCache()
+                return@launch
+            }
+            persistOfflineCache()
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Removed '${removed.className}', but audit log failed to sync."
+                    } else {
+                        "Removed '${removed.className}' from Firebase & Audit Log"
+                    }
+                )
             }
         }
     }
@@ -1856,17 +2119,24 @@ class PortalViewModel(
                         savedCount++
                     } else {
                         failedCount++
+                        repository.rollbackAddedPerson(created.uid, null)
                         if (firstError == null) firstError = res.exceptionOrNull()?.localizedMessage
                     }
                 }
-                latestAudit?.let { firebaseSync.syncAuditLog(it, user.primaryBranch.id) }
+                if (savedCount > 0) {
+                    latestAudit?.let { firebaseSync.syncAuditLog(it, user.primaryBranch.id) }
+                } else if (latestAudit != null) {
+                    repository.auditLogs.removeAll { it.id == latestAudit.id }
+                }
                 _uiState.update {
                     it.copy(
                         isCloudSyncing = false,
+                        demoUsers = repository.demoUsers.toList(),
+                        auditLogs = repository.auditLogs.toList(),
                         bannerMessage = if (failedCount == 0) {
                             "Imported $savedCount people to Firebase with unique QR badges!"
                         } else {
-                            "Imported $savedCount people ($failedCount failed: ${firstError ?: "rejected by Firebase"})"
+                            "Imported $savedCount people ($failedCount failed & reverted: ${firstError ?: "rejected by Firebase"})"
                         }
                     )
                 }

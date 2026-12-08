@@ -67,22 +67,39 @@ import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.qr.BadgeCardExporter
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
+import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 
 
 @Composable
 internal fun ManageGuardiansSection(
     state: PortalUiState,
+    currentUser: PortalUser,
     onLinkGuardian: (String, String) -> Unit,
     onUnlinkGuardian: (String, String) -> Unit
 ) {
-    val parents = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.PARENT } }
-    val students = state.demoUsers.filter { u -> u.assignments.any { it.role == UserRole.STUDENT } }
+    val isOwner = currentUser.isOwner
+    val parents = remember(state.demoUsers, currentUser) {
+        state.demoUsers.filter { u ->
+            u.badgeActive &&
+                u.assignments.any { it.role == UserRole.PARENT } &&
+                (isOwner || u.allBranches.any { it in currentUser.allBranches })
+        }.sortedBy { it.displayName }
+    }
+    val students = remember(state.demoUsers, currentUser) {
+        state.demoUsers.filter { u ->
+            u.badgeActive &&
+                u.assignments.any { it.role == UserRole.STUDENT } &&
+                (isOwner || u.allBranches.any { it in currentUser.allBranches })
+        }.sortedBy { it.displayName }
+    }
     val studentsByUid = remember(state.demoUsers) { state.demoUsers.associateBy { it.uid } }
 
     var selectedParent by remember(parents) { mutableStateOf(parents.firstOrNull()) }
     var selectedStudent by remember(students) { mutableStateOf(students.firstOrNull()) }
+    var linkSearch by remember { mutableStateOf("") }
     var linkFeedback by remember { mutableStateOf<String?>(null) }
+    var linkFeedbackIsError by remember { mutableStateOf(false) }
     var pendingUnlink by remember { mutableStateOf<Pair<PortalUser, PortalUser>?>(null) }
 
     pendingUnlink?.let { (parent, child) ->
@@ -137,29 +154,54 @@ internal fun ManageGuardiansSection(
                     label = "Select Parent / Guardian",
                     selectedText = selectedParent?.displayName ?: "Choose Parent",
                     options = parents,
-                    optionLabel = { "${it.displayName} (${it.email})" },
-                    onSelect = { selectedParent = it }
+                    optionLabel = { p ->
+                        if (isOwner) "${p.displayName} (${p.primaryBranch.displayName})" else "${p.displayName} (${p.email})"
+                    },
+                    onSelect = { selectedParent = it; linkFeedback = null }
                 )
 
                 LibertyDropdown(
                     label = "Select Student",
                     selectedText = selectedStudent?.displayName ?: "Choose Student",
                     options = students,
-                    optionLabel = { "${it.displayName} (${it.studentDivision?.displayName ?: "Student"})" },
-                    onSelect = { selectedStudent = it }
+                    optionLabel = { s ->
+                        val div = s.studentDivision?.displayName ?: "Student"
+                        if (isOwner) "${s.displayName} ($div · ${s.primaryBranch.displayName})" else "${s.displayName} ($div)"
+                    },
+                    onSelect = { selectedStudent = it; linkFeedback = null }
                 )
 
                 linkFeedback?.let { msg ->
-                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (linkFeedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
                 }
 
                 Button(
                     onClick = {
                         val p = selectedParent
                         val s = selectedStudent
-                        if (p != null && s != null) {
-                            onLinkGuardian(p.uid, s.uid)
-                            linkFeedback = "Linked ${p.displayName} -> ${s.displayName}!"
+                        when {
+                            p == null || s == null -> Unit
+                            p.uid == s.uid -> {
+                                linkFeedbackIsError = true
+                                linkFeedback = "A user cannot be linked as their own guardian."
+                            }
+                            s.uid in p.linkedStudentIds -> {
+                                linkFeedbackIsError = true
+                                linkFeedback = "${p.displayName} is already linked to ${s.displayName}."
+                            }
+                            p.allBranches.none { it in s.allBranches } -> {
+                                linkFeedbackIsError = true
+                                linkFeedback = "Parent and Student must share an assigned branch (${s.primaryBranch.displayName})."
+                            }
+                            else -> {
+                                onLinkGuardian(p.uid, s.uid)
+                                linkFeedbackIsError = false
+                                linkFeedback = "Saving verified link: ${p.displayName} → ${s.displayName}..."
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -170,16 +212,25 @@ internal fun ManageGuardiansSection(
         }
     }
 
-    val existingLinks = remember(state.demoUsers, studentsByUid) {
+    val existingLinks = remember(state.demoUsers, studentsByUid, currentUser, linkSearch) {
+        val q = linkSearch.trim().lowercase()
         val studentsByClaimedUid = state.demoUsers
             .filter { it.claimedFromUid != null }
             .associateBy { it.claimedFromUid!! }
-        state.demoUsers.flatMap { parent ->
-            parent.linkedStudentIds.mapNotNull { stuUid ->
-                val child = studentsByUid[stuUid] ?: studentsByClaimedUid[stuUid]
-                child?.let { parent to it }
+        state.demoUsers
+            .filter { isOwner || it.allBranches.any { b -> b in currentUser.allBranches } }
+            .flatMap { parent ->
+                parent.linkedStudentIds.mapNotNull { stuUid ->
+                    val child = studentsByUid[stuUid] ?: studentsByClaimedUid[stuUid]
+                    child?.let { parent to it }
+                }
             }
-        }
+            .filter { (parent, child) ->
+                q.isEmpty() ||
+                    parent.displayName.lowercase().contains(q) ||
+                    child.displayName.lowercase().contains(q) ||
+                    child.primaryBranch.displayName.lowercase().contains(q)
+            }
     }
 
     HorizontalDivider()
@@ -187,6 +238,11 @@ internal fun ManageGuardiansSection(
         text = "Verified Parent–Child Links (${existingLinks.size})",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold
+    )
+    LibertySearchField(
+        value = linkSearch,
+        onValueChange = { linkSearch = it },
+        placeholder = "Search parent, student, or branch..."
     )
     if (existingLinks.isEmpty()) {
         Text(

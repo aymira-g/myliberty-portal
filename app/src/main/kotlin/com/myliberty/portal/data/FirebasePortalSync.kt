@@ -69,7 +69,8 @@ data class CloudSnapshot(
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
     val teachingMaterials: List<TeachingMaterial> = emptyList(),
-    val branchEvents: List<BranchEvent> = emptyList()
+    val branchEvents: List<BranchEvent> = emptyList(),
+    val hasMoreUsers: Boolean = false
 )
 
 /**
@@ -231,9 +232,14 @@ class FirebasePortalSync(
         val users = runCatching {
             when {
                 user.canViewAllBranches ->
-                    db.collection("users").limit(200).get().await().documents.map { parsePortalUser(it) }
+                    db.collection("users")
+                        .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                        .limit(200).get().await().documents.map { parsePortalUser(it) }
                 user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
-                    db.collection("users").whereArrayContainsAny("branchIds", branchIds.take(10)).limit(200).get().await()
+                    db.collection("users")
+                        .whereArrayContainsAny("branchIds", branchIds.take(10))
+                        .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                        .limit(200).get().await()
                         .documents.map { parsePortalUser(it) }
                 user.linkedStudentIds.isNotEmpty() -> {
                     val linkedChildren = user.linkedStudentIds.take(10).mapNotNull { childId ->
@@ -566,8 +572,51 @@ class FirebasePortalSync(
             staffLeaveRequests = staffLeaveRequests,
             dailyCashCloses = dailyCashCloses,
             teachingMaterials = teachingMaterials,
-            branchEvents = branchEvents
+            branchEvents = branchEvents,
+            hasMoreUsers = users.size >= 200
         )
+    }
+
+    /**
+     * On-demand cursor pagination for directories exceeding 200 profiles ($0 on Spark).
+     * Zero extra reads on normal logins; only called when Owner / Op Admin taps "Load More Profiles".
+     */
+    suspend fun fetchMoreUsers(
+        user: PortalUser,
+        afterUid: String,
+        pageSize: Long = 200L
+    ): Result<List<PortalUser>> = runCatching {
+        if (auth.currentUser == null) error("Sign in first.")
+        val branchIds = user.assignments.map { it.branch.id }.distinct().ifEmpty { listOf(user.primaryBranch.id) }
+        val snap = when {
+            user.canViewAllBranches ->
+                db.collection("users")
+                    .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                    .startAfter(afterUid)
+                    .limit(pageSize)
+                    .get().await()
+            user.canManageDirectory ->
+                db.collection("users")
+                    .whereArrayContainsAny("branchIds", branchIds.take(10))
+                    .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                    .startAfter(afterUid)
+                    .limit(pageSize)
+                    .get().await()
+            else -> return@runCatching emptyList()
+        }
+        snap.documents.map { parsePortalUser(it) }
+    }
+
+    /** 1-read cloud duplicate-email check across the full /users collection. */
+    suspend fun userEmailExistsInCloud(email: String): Result<Boolean> = runCatching {
+        if (auth.currentUser == null) return@runCatching false
+        val normalized = email.trim().lowercase()
+        val snap = db.collection("users")
+            .whereEqualTo("email", normalized)
+            .limit(1)
+            .get()
+            .await()
+        !snap.isEmpty
     }
 
     /**
@@ -794,6 +843,40 @@ class FirebasePortalSync(
         if (auth.currentUser == null) return@runCatching
         val docId = "${parentUid}_${studentUid}"
         db.collection("guardianLinks").document(docId).delete().await()
+    }
+
+    /** Atomically updates parent.linkedStudentIds AND creates /guardianLinks/{parent}_{student} in one WriteBatch ($0). */
+    suspend fun linkGuardianAtomic(
+        parent: PortalUser,
+        studentUid: String,
+        branchId: String
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val docId = "${parent.uid}_${studentUid}"
+        val linkPayload = hashMapOf(
+            "parentUid" to parent.uid,
+            "studentUid" to studentUid,
+            "branchId" to branchId,
+            "verifiedByUid" to actorUid,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        val batch = db.batch()
+        batch.set(db.collection("users").document(parent.uid), userProfilePayload(parent))
+        batch.set(db.collection("guardianLinks").document(docId), linkPayload)
+        batch.commit().await()
+    }
+
+    /** Atomically updates parent.linkedStudentIds AND deletes /guardianLinks/{parent}_{student} in one WriteBatch ($0). */
+    suspend fun unlinkGuardianAtomic(
+        parent: PortalUser,
+        studentUid: String
+    ): Result<Unit> = runCatching {
+        if (auth.currentUser == null) error("Sign in first.")
+        val docId = "${parent.uid}_${studentUid}"
+        val batch = db.batch()
+        batch.set(db.collection("users").document(parent.uid), userProfilePayload(parent))
+        batch.delete(db.collection("guardianLinks").document(docId))
+        batch.commit().await()
     }
 
     private fun timetablePayload(entry: TimetableEntry): HashMap<String, Any?> = hashMapOf(

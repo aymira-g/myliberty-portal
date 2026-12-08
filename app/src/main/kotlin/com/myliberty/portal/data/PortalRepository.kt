@@ -2158,6 +2158,47 @@ class PortalRepository {
         return updated
     }
 
+    fun mergeMoreUsers(extraUsers: List<PortalUser>): Int {
+        val existingIds = demoUsers.map { it.uid }.toMutableSet()
+        var added = 0
+        extraUsers.forEach { u ->
+            if (existingIds.add(u.uid)) {
+                demoUsers.add(u)
+                added++
+            }
+        }
+        return added
+    }
+
+    fun rollbackAddedPerson(uid: String, auditId: String?) {
+        demoUsers.removeAll { it.uid == uid }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackUpdatedPerson(previous: PortalUser, auditId: String?) {
+        val idx = demoUsers.indexOfFirst { it.uid == previous.uid }
+        if (idx >= 0) demoUsers[idx] = previous
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackCreatedTimetable(entryId: String, auditId: String?) {
+        timetableEntries.removeAll { it.id == entryId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackUpdatedTimetable(previous: TimetableEntry, auditId: String?) {
+        val idx = timetableEntries.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) timetableEntries[idx] = previous
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackDeletedTimetable(removed: TimetableEntry, originalIndex: Int, auditId: String?) {
+        if (timetableEntries.none { it.id == removed.id }) {
+            timetableEntries.add(originalIndex.coerceIn(0, timetableEntries.size), removed)
+        }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
     private fun uniqueId(prefix: String): String =
         "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
 

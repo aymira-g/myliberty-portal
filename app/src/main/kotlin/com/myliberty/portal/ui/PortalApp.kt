@@ -899,7 +899,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onRestoreApplication = viewModel::restoreStudentApplication,
                                                 onRunCloudSetup = viewModel::runKotaGorontaloCloudSetup,
                                                 onPromoteStudent = viewModel::promoteStudentLevel,
-                                                onReissueUserBadge = viewModel::reissueUserBadgeByAdmin
+                                                onReissueUserBadge = viewModel::reissueUserBadgeByAdmin,
+                                                onLoadMoreUsers = viewModel::loadMoreDirectoryUsers
                                             )
                                         }
                                     }

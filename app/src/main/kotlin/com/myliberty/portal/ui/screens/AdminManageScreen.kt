@@ -147,7 +147,8 @@ fun AdminManageScreen(
     onRestoreApplication: (applicationId: String) -> Unit,
     onRunCloudSetup: () -> Unit,
     onPromoteStudent: (studentUid: String) -> Unit,
-    onReissueUserBadge: (targetUid: String) -> Unit
+    onReissueUserBadge: (targetUid: String) -> Unit,
+    onLoadMoreUsers: () -> Unit = {}
 ) {
     val user = state.currentUser ?: return
     if (!user.canManageDirectory) {
@@ -159,7 +160,7 @@ fun AdminManageScreen(
                 color = MaterialTheme.colorScheme.error
             )
             Text(
-                text = "Only Owner and Operational Admin can manage people, guardian links, and timetables.",
+                text = "Only Owner and branch-scoped Operational Admin can manage the directory, guardian links, and student intake.",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -167,7 +168,12 @@ fun AdminManageScreen(
     }
 
     val isOwner = user.isOwner
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=People, 1=Guardians, 2=Timetables, 3=Intake
+    val showTimetablesTab = user.canManageClasses
+    val sections = remember(showTimetablesTab) {
+        if (showTimetablesTab) listOf("People", "Guardians", "Timetables", "Intake")
+        else listOf("People", "Guardians", "Intake")
+    }
+    var selectedSection by remember(showTimetablesTab) { mutableIntStateOf(0) }
     var isCloudSetupExpanded by remember { mutableStateOf(false) }
 
     Column(
@@ -279,7 +285,6 @@ fun AdminManageScreen(
             }
         }
 
-        val sections = listOf("People", "Guardians", "Timetables", "Intake")
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -304,33 +309,34 @@ fun AdminManageScreen(
             }
         }
 
-        when (selectedSection) {
-            0 -> ManagePeopleSection(
+        val activeLabel = sections.getOrElse(selectedSection) { "People" }
+        when (activeLabel) {
+            "People" -> ManagePeopleSection(
                 state = state,
-                currentUserUid = user.uid,
-                isOwner = isOwner,
-                defaultBranch = user.primaryBranch,
+                currentUser = user,
                 onAddPerson = onAddPerson,
                 onImportRoster = onImportRoster,
                 onUpdatePerson = onUpdatePerson,
                 onSetPersonActive = onSetPersonActive,
                 onPromoteStudent = onPromoteStudent,
-                onReissueUserBadge = onReissueUserBadge
+                onReissueUserBadge = onReissueUserBadge,
+                onLoadMoreUsers = onLoadMoreUsers
             )
-            1 -> ManageGuardiansSection(
+            "Guardians" -> ManageGuardiansSection(
                 state = state,
+                currentUser = user,
                 onLinkGuardian = onLinkGuardian,
                 onUnlinkGuardian = onUnlinkGuardian
             )
-            2 -> ManageTimetablesSection(
+            "Timetables" -> ManageTimetablesSection(
                 state = state,
                 isOwner = isOwner,
-                defaultBranch = user.primaryBranch,
+                allowedBranches = if (isOwner) Branch.entries else user.allBranches,
                 onAddTimetable = onAddTimetable,
                 onUpdateTimetable = onUpdateTimetable,
                 onDeleteTimetable = onDeleteTimetable
             )
-            3 -> StudentIntakeCockpit(
+            "Intake" -> StudentIntakeCockpit(
                 state = state,
                 onSubmitApplication = onSubmitApplication,
                 onApproveApplication = onApproveApplication,

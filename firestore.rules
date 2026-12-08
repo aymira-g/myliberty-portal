@@ -35,8 +35,8 @@ rules_version = '2';
 // Collection: guardianLinks
 // Document ID: linkId
 // Fields:
-//   - parentUid: string (required, 1..128 chars, immutable)
-//   - studentUid: string (required, 1..128 chars, != parentUid, immutable)
+//   - parentUid: string (required, 1..128 chars, immutable; must reference an active parent in branchId)
+//   - studentUid: string (required, 1..128 chars, != parentUid, immutable; must reference an active student in branchId)
 //   - branchId: string (required, 1..64 chars)
 //   - verifiedByUid: string (required, 1..128 chars, == request.auth.uid on create)
 //   - createdAt: timestamp (required, == request.time on create, immutable)
@@ -1234,6 +1234,15 @@ service cloud.firestore {
              'branchIds' in s && s.branchIds is list && branchId in s.branchIds;
     }
 
+    function isActiveParentInBranch(parentUid, branchId) {
+      let parentExists = exists(/databases/$(database)/documents/users/$(parentUid));
+      let p = parentExists ? get(/databases/$(database)/documents/users/$(parentUid)).data : {};
+      return parentExists &&
+             (!('badgeActive' in p) || p.badgeActive != false) &&
+             'roles' in p && p.roles is list && 'parent' in p.roles &&
+             'branchIds' in p && p.branchIds is list && branchId in p.branchIds;
+    }
+
     function isValidStaffTask(data, taskId) {
       return data.keys().hasOnly([
                'id', 'branchId', 'title', 'details', 'taskType', 'priority',
@@ -1887,13 +1896,17 @@ service cloud.firestore {
                       (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
       allow create: if isValidGuardianLink(request.resource.data) &&
+                       request.resource.data.parentUid != request.resource.data.studentUid &&
                        request.resource.data.verifiedByUid == request.auth.uid &&
                        request.resource.data.createdAt == request.time &&
                        isDirectoryManager() &&
                        (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId)));
+                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId))) &&
+                       isActiveParentInBranch(request.resource.data.parentUid, request.resource.data.branchId) &&
+                       isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
       allow update: if isValidGuardianLink(request.resource.data) &&
+                       request.resource.data.parentUid != request.resource.data.studentUid &&
                        areImmutableFieldsUnchanged(['parentUid', 'studentUid', 'createdAt']) &&
                        (request.resource.data.verifiedByUid == request.auth.uid ||
                         areImmutableFieldsUnchanged(['verifiedByUid'])) &&
@@ -1901,7 +1914,9 @@ service cloud.firestore {
                        (isOwnerRole() ||
                         (isStrictOperationalAdmin() &&
                          isAssignedToBranch(resource.data.branchId) &&
-                         isAssignedToBranch(request.resource.data.branchId)));
+                         isAssignedToBranch(request.resource.data.branchId))) &&
+                       isActiveParentInBranch(request.resource.data.parentUid, request.resource.data.branchId) &&
+                       isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
       allow delete: if isDirectoryManager() &&
                        (isOwnerRole() ||

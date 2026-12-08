@@ -2588,4 +2588,87 @@ class PortalGovernanceAuditTest {
         repo.rollbackCreatedStaffLeave(halfDayOk.id, null)
         assertFalse(repo.staffLeaveRequests.any { it.id == halfDayOk.id })
     }
+
+    @Test
+    fun manageDirectoryAuditUpgrades_enforceClassAuthorityPaginationMergeAndRollbacks() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val pureOpAdmin = repo.addPerson(
+            displayName = "Pure Op Admin",
+            email = "pure.opadmin@myliberty.sch.id",
+            roles = listOf(UserRole.OPERATIONAL_ADMIN),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+
+        // 1. Pure Operational Admin manages Directory, NOT Timetables/Classes
+        assertTrue(pureOpAdmin.canManageDirectory)
+        assertFalse("Pure Op Admin must NOT see or mutate Timetables", pureOpAdmin.canManageClasses)
+
+        // 2. Directory cursor pagination merge deduplicates by UID
+        val extra = repo.addPerson(
+            displayName = "Paginated User 201",
+            email = "user201@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KAB_GORONTALO),
+            studentDivision = Division.TOEFL,
+            ageGroup = null,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        repo.rollbackAddedPerson(extra.uid, repo.auditLogs.firstOrNull()?.id)
+        assertFalse(repo.demoUsers.any { it.uid == extra.uid })
+        assertEquals(1, repo.mergeMoreUsers(listOf(extra, owner)))
+        assertEquals("Duplicate UID must not be merged twice", 0, repo.mergeMoreUsers(listOf(extra)))
+        assertTrue(repo.demoUsers.any { it.uid == extra.uid })
+
+        // 3. Updated person & timetable rollbacks cleanly restore prior state
+        val promoted = repo.promoteStudentLevel(extra.uid, owner.displayName)
+        assertEquals(AcademicLevel.ELITE, promoted?.academicLevel)
+        repo.rollbackUpdatedPerson(extra, repo.auditLogs.firstOrNull()?.id)
+        assertEquals(AcademicLevel.WARRIOR, repo.demoUsers.first { it.uid == extra.uid }.academicLevel)
+
+        val tt = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Rollback Test Class",
+            room = "Room 5",
+            instructorName = "Ms. Rina",
+            dayOfWeek = "Sat",
+            startTime = "09:00",
+            endTime = "10:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        val updatedTt = repo.updateTimetableEntry(
+            entryId = tt.id,
+            branch = tt.branch,
+            division = tt.division,
+            className = "Renamed Class",
+            room = tt.room,
+            instructorName = tt.instructorName,
+            dayOfWeek = tt.dayOfWeek,
+            startTime = tt.startTime,
+            endTime = tt.endTime,
+            ageGroup = tt.ageGroup,
+            academicLevel = tt.academicLevel,
+            actorName = owner.displayName
+        )
+        assertEquals("Renamed Class", updatedTt?.className)
+        repo.rollbackUpdatedTimetable(tt, repo.auditLogs.firstOrNull()?.id)
+        assertEquals("Rollback Test Class", repo.timetableEntries.first { it.id == tt.id }.className)
+
+        val idxBeforeDelete = repo.timetableEntries.indexOfFirst { it.id == tt.id }
+        val removed = repo.deleteTimetableEntry(tt.id, owner.displayName)
+        assertTrue(removed != null && repo.timetableEntries.none { it.id == tt.id })
+        repo.rollbackDeletedTimetable(removed!!, idxBeforeDelete, repo.auditLogs.firstOrNull()?.id)
+        assertTrue(repo.timetableEntries.any { it.id == tt.id })
+
+        repo.rollbackCreatedTimetable(tt.id, null)
+        assertFalse(repo.timetableEntries.any { it.id == tt.id })
+    }
 }
