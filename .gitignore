@@ -22,3 +22,6 @@ rules-tests/node_modules/
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local workflow designer backup
+docs/maker-checker-schema.json.bak

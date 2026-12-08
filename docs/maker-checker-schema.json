@@ -1,8 +1,19 @@
 {
   "schemaVersion": 1,
   "project": "MyLiberty Portal (Android — 6 Equal Gorontalo Branches)",
-  "updatedAt": "2026-12-08T23:18:00+08:00",
+  "updatedAt": "2026-12-09T00:05:00+08:00",
   "ownerSummaryNote": "Edit, drag, connect, or toggle any rule below, then click 'Save to Project'. All 6 Gorontalo branches are equal.",
+  "governanceDefaults": {
+    "allowedTransitions": [
+      "PENDING -> APPROVED (authorized Checker != Maker; decision permanently locked)",
+      "PENDING -> REJECTED (authorized Checker != Maker; rejection reason required; decision permanently locked)",
+      "PENDING -> WITHDRAWN (Maker only while still PENDING, or Owner)"
+    ],
+    "identitySeparationRule": "Whenever separationRequired is true, Checker identity must never match Maker identity across both live UID and pre-created claimedFromUid (enforced in Kotlin and firestore.rules).",
+    "onRejectDefault": "Requires a short rejection reason, leaves the underlying business record untouched, and logs an immutable Audit Trail entry.",
+    "makerCanWithdrawWhilePending": true,
+    "stalePendingPolicy": "Never auto-approves. Pending requests older than 48 hours are highlighted as Overdue in the Approval Inbox for Executive follow-up."
+  },
   "workflows": [
     {
       "id": "TUITION_VOID_OR_REFUND",
@@ -15,8 +26,8 @@
       "makers": ["Front Office"],
       "checkers": ["Owner", "Director", "Vice Director"],
       "description": "Request to void a recorded tuition receipt, issue a refund, or apply a special discount.",
-      "onApprove": "Marks the tuition receipt as voided/adjusted and logs a permanent entry in the Audit Trail.",
-      "notes": "Replaces manual Owner-only receipt deletion with a clean Maker-Checker trail.",
+      "onApprove": "Creates a separate immutable Refund / Adjustment record linked to the original receipt number (keeping the original /tuitionPayments receipt untouched) and logs a permanent entry in the Audit Trail.",
+      "notes": "Original /tuitionPayments receipts stay strictly immutable (allow update: if false); adjustments/refunds are tracked as linked contra-entries.",
       "x": 60,
       "y": 70
     },
@@ -157,8 +168,8 @@
       "scope": "same_branch",
       "separationRequired": true,
       "makers": ["Parent / Guardian"],
-      "checkers": ["Owner", "Director", "Vice Director", "Division Manager", "Operational Leader", "Operational Admin", "Front Office"],
-      "description": "Already built! Verified linked parents submit absence/sick notes; a different authorized staff member approves or rejects.",
+      "checkers": ["Owner", "Operational Admin"],
+      "description": "Already built! Verified linked parents submit absence/sick notes; Owner or branch-scoped Operational Admin approves or rejects.",
       "onApprove": "Marks excuse note approved and surfaces it during Classroom Roll Call.",
       "notes": "Already live with strict No Self-Approval if a staff member is also a parent.",
       "x": 1140,

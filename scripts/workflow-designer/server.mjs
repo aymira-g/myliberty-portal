@@ -56,8 +56,39 @@ const server = http.createServer((req, res) => {
     req.on("end", () => {
       try {
         const parsed = JSON.parse(body);
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.workflows)) {
+          sendJson(res, 400, { ok: false, error: "Schema must include a 'workflows' array." });
+          return;
+        }
+        const ids = new Set();
+        for (const wf of parsed.workflows) {
+          if (!wf || typeof wf.id !== "string" || !wf.id.trim() || typeof wf.title !== "string" || !wf.title.trim()) {
+            sendJson(res, 400, { ok: false, error: "Every workflow must have a non-empty string 'id' and 'title'." });
+            return;
+          }
+          if (ids.has(wf.id)) {
+            sendJson(res, 400, { ok: false, error: `Duplicate workflow id: ${wf.id}` });
+            return;
+          }
+          ids.add(wf.id);
+          if (!Array.isArray(wf.makers) || !Array.isArray(wf.checkers)) {
+            sendJson(res, 400, { ok: false, error: `Workflow '${wf.id}' must have 'makers' and 'checkers' arrays.` });
+            return;
+          }
+        }
+        if (Array.isArray(parsed.connections)) {
+          for (const c of parsed.connections) {
+            if (!c || !ids.has(c.from) || !ids.has(c.to)) {
+              sendJson(res, 400, { ok: false, error: "Every connection must reference valid workflow IDs." });
+              return;
+            }
+          }
+        }
         parsed.updatedAt = new Date().toISOString();
         fs.mkdirSync(path.dirname(SCHEMA_PATH), { recursive: true });
+        if (fs.existsSync(SCHEMA_PATH)) {
+          fs.copyFileSync(SCHEMA_PATH, SCHEMA_PATH + ".bak");
+        }
         fs.writeFileSync(SCHEMA_PATH, JSON.stringify(parsed, null, 2) + "\n", "utf8");
         sendJson(res, 200, { ok: true, savedTo: "docs/maker-checker-schema.json", updatedAt: parsed.updatedAt });
       } catch (err) {

@@ -1164,13 +1164,26 @@
 
     document.getElementById("btnCopySummary").onclick = async () => {
       const lines = ["# MyLiberty Maker-Checker Workflow Plan\n"];
+      if (schema.governanceDefaults) {
+        const g = schema.governanceDefaults;
+        lines.push("## Shared Lifecycle & Identity Defaults");
+        if (Array.isArray(g.allowedTransitions)) {
+          lines.push(`- **Transitions:** ${g.allowedTransitions.join(" | ")}`);
+        }
+        if (g.identitySeparationRule) lines.push(`- **No Self-Approval:** ${g.identitySeparationRule}`);
+        if (g.onRejectDefault) lines.push(`- **On Reject:** ${g.onRejectDefault}`);
+        if (g.stalePendingPolicy) lines.push(`- **Stale Pending:** ${g.stalePendingPolicy}`);
+        lines.push("");
+      }
       ["phase1", "phase2", "existing"].forEach(p => {
         const list = schema.workflows.filter(w => w.phase === p);
         if (!list.length) return;
         lines.push(`## ${PHASE_LABELS[p]}`);
         list.forEach(w => {
-          lines.push(`- **${w.title}** (${DOMAIN_LABELS[w.domain]}, ${w.mode}, ${w.scope === "all_branches" ? "All 6 Branches" : "Same Branch"})`);
+          const sep = w.separationRequired ? "No Self-Approval (UID + claimedFromUid)" : "Self-Approval Allowed";
+          lines.push(`- **${w.title}** (${DOMAIN_LABELS[w.domain]}, ${w.mode}, ${w.scope === "all_branches" ? "All 6 Branches" : "Same Branch"}, ${sep})`);
           lines.push(`  - Maker: ${(w.makers || []).join(", ")} -> Checker: ${(w.checkers || []).join(", ")}`);
+          if (w.onApprove) lines.push(`  - On Approve: ${w.onApprove}`);
           if (w.notes) lines.push(`  - Note: ${w.notes}`);
         });
         lines.push("");
