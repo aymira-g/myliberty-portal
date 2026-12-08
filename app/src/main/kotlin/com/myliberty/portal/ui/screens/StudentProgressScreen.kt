@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -35,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.AtRiskStudentAlert
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
@@ -85,6 +88,7 @@ fun StudentProgressScreen(
     allUsers: List<PortalUser>,
     attendanceRecords: List<StudentAttendanceRecord>,
     progressReports: List<StudentProgressReport>,
+    parentIndonesianMode: Boolean = false,
     onRecordReport: (
         studentUid: String,
         termLabel: String,
@@ -94,38 +98,53 @@ fun StudentProgressScreen(
         writing: Int,
         teacherNote: String
     ) -> Unit,
+    onDeleteReport: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val isParentId = currentUser.isParent && !currentUser.isEmployee && parentIndonesianMode
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var showRecordDialog by remember { mutableStateOf(false) }
+    var deletingReport by remember { mutableStateOf<StudentProgressReport?>(null) }
+
+    val branchFilterOptions = remember(currentUser.uid, currentUser.hasProvinceWideAcademicScope, currentUser.allBranches) {
+        when {
+            currentUser.hasProvinceWideAcademicScope -> listOf<Branch?>(null) + Branch.entries
+            currentUser.canViewAtRiskAlerts && currentUser.allBranches.size > 1 -> listOf<Branch?>(null) + currentUser.allBranches
+            else -> emptyList()
+        }
+    }
+    var selectedBranchFilter by remember(currentUser.uid) { mutableStateOf<Branch?>(null) }
 
     val linkedChildUids = remember(currentUser, allUsers) {
         currentUser.resolvedLinkedStudentUids(allUsers)
     }
 
-    val visibleStudents = remember(allUsers, currentUser) {
+    val visibleStudents = remember(allUsers, currentUser, selectedBranchFilter) {
         allUsers.filter { u ->
-            u.badgeActive && UserRole.STUDENT in u.allRoles && when {
-                currentUser.hasProvinceWideAcademicScope -> true
-                currentUser.canViewAtRiskAlerts -> u.primaryBranch in currentUser.allBranches
-                currentUser.isParent -> currentUser.isLinkedToStudent(u)
-                else -> currentUser.matchesUid(u.uid)
-            }
+            u.badgeActive && UserRole.STUDENT in u.allRoles &&
+                (selectedBranchFilter == null || u.primaryBranch == selectedBranchFilter) &&
+                when {
+                    currentUser.hasProvinceWideAcademicScope -> true
+                    currentUser.canViewAtRiskAlerts -> u.primaryBranch in currentUser.allBranches
+                    currentUser.isParent -> currentUser.isLinkedToStudent(u)
+                    else -> currentUser.matchesUid(u.uid)
+                }
         }
     }
 
-    val visibleReports = remember(progressReports, currentUser, linkedChildUids) {
+    val visibleReports = remember(progressReports, currentUser, linkedChildUids, selectedBranchFilter) {
         progressReports.filter { r ->
-            when {
-                currentUser.hasProvinceWideAcademicScope -> true
-                currentUser.canViewAtRiskAlerts -> r.branch in currentUser.allBranches
-                currentUser.isParent && UserRole.STUDENT in currentUser.allRoles ->
-                    currentUser.matchesUid(r.studentUid) || r.studentUid in linkedChildUids
-                currentUser.isParent -> r.studentUid in linkedChildUids
-                else -> currentUser.matchesUid(r.studentUid)
-            }
+            (selectedBranchFilter == null || r.branch == selectedBranchFilter) &&
+                when {
+                    currentUser.hasProvinceWideAcademicScope -> true
+                    currentUser.canViewAtRiskAlerts -> r.branch in currentUser.allBranches
+                    currentUser.isParent && UserRole.STUDENT in currentUser.allRoles ->
+                        currentUser.matchesUid(r.studentUid) || r.studentUid in linkedChildUids
+                    currentUser.isParent -> r.studentUid in linkedChildUids
+                    else -> currentUser.matchesUid(r.studentUid)
+                }
         }
     }
 
@@ -150,7 +169,10 @@ fun StudentProgressScreen(
         }
     }
 
-    val promotionReadyCount = visibleReports.count { it.promotionReady }
+    val promotionReadyCount = remember(visibleReports) {
+        StudentProgressAnalyzer.countPromotionReadyStudents(visibleReports)
+    }
+    val hitSparkQueryWindow = progressReports.size >= 150 || attendanceRecords.size >= 200
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -181,14 +203,37 @@ fun StudentProgressScreen(
 
         item {
             LibertyHeroBanner(
-                badgeText = if (currentUser.hasProvinceWideAcademicScope) "All 6 Gorontalo Branches" else currentUser.primaryBranch.displayName,
-                title = "Academic Progress & Alerts",
-                subtitle = if (currentUser.canViewAtRiskAlerts) {
-                    "4-skill English evaluations (Speaking, Listening, Reading, Writing) and automatic At-Risk student alerts."
-                } else {
-                    "Track Speaking, Listening, Reading & Writing scores, teacher feedback, and level promotion readiness."
+                badgeText = selectedBranchFilter?.displayName
+                    ?: if (currentUser.hasProvinceWideAcademicScope) "All 6 Gorontalo Branches" else currentUser.primaryBranch.displayName,
+                title = if (isParentId) "Rapor & Perkembangan Anak" else "Academic Progress & Alerts",
+                subtitle = when {
+                    currentUser.canViewAtRiskAlerts -> "4-skill English evaluations (Speaking, Listening, Reading, Writing) and automatic At-Risk student alerts."
+                    isParentId -> "Pantau nilai Speaking, Listening, Reading, Writing, catatan guru, dan kesiapan naik level."
+                    else -> "Track Speaking, Listening, Reading & Writing scores, teacher feedback, and level promotion readiness."
                 }
             )
+        }
+
+        if (branchFilterOptions.size > 1) {
+            item {
+                LibertyDropdown(
+                    label = "Branch Scope",
+                    selectedText = selectedBranchFilter?.displayName ?: "All 6 Gorontalo Branches",
+                    options = branchFilterOptions,
+                    optionLabel = { it?.displayName ?: "All 6 Gorontalo Branches" },
+                    onSelect = { selectedBranchFilter = it }
+                )
+            }
+        }
+
+        if (hitSparkQueryWindow && currentUser.canViewAtRiskAlerts) {
+            item {
+                Text(
+                    text = "Showing the latest 150 progress reports & 200 attendance check-ins (Spark \$0 quota window).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         item {
@@ -198,16 +243,17 @@ fun StudentProgressScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     LibertyMetricCard(
-                        label = "Reports",
+                        label = if (isParentId) "Rapor" else "Reports",
                         value = visibleReports.size.toString(),
-                        caption = "Logged evaluations",
+                        caption = if (isParentId) "Evaluasi tercatat" else "Logged evaluations",
                         icon = Icons.Rounded.Assessment,
+                        onClick = if (currentUser.canViewAtRiskAlerts) { { selectedTab = 0 } } else null,
                         modifier = Modifier.weight(1f)
                     )
                     LibertyMetricCard(
-                        label = "Promo Ready",
+                        label = if (isParentId) "Siap Naik" else "Promo Ready",
                         value = promotionReadyCount.toString(),
-                        caption = "70%+ Course avg",
+                        caption = if (isParentId) "Rata-rata 70%+" else "Latest 70%+ avg",
                         icon = Icons.Rounded.CheckCircle,
                         modifier = Modifier.weight(1f)
                     )
@@ -217,12 +263,13 @@ fun StudentProgressScreen(
                         label = "At-Risk Students",
                         value = atRiskAlerts.size.toString(),
                         caption = if (atRiskAlerts.isNotEmpty()) {
-                            "Needs instructor or branch follow-up"
+                            "Tap to review students needing follow-up"
                         } else {
                             "All monitored students on track"
                         },
                         isAlert = atRiskAlerts.isNotEmpty(),
                         icon = Icons.Rounded.WarningAmber,
+                        onClick = { selectedTab = 1 },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -261,11 +308,11 @@ fun StudentProgressScreen(
                 item {
                     LibertyEmptyStateCard(
                         icon = Icons.Rounded.School,
-                        title = "No Progress Reports Yet",
-                        subtitle = if (currentUser.canRecordProgressReport) {
-                            "Tap 'Record Report' above to log Speaking, Listening, Reading & Writing scores."
-                        } else {
-                            "Progress reports recorded by instructors will appear here automatically."
+                        title = if (isParentId) "Belum Ada Rapor" else "No Progress Reports Yet",
+                        subtitle = when {
+                            currentUser.canRecordProgressReport -> "Tap 'Record Report' above to log Speaking, Listening, Reading & Writing scores."
+                            isParentId -> "Rapor perkembangan dari guru akan tampil di sini secara otomatis."
+                            else -> "Progress reports recorded by instructors will appear here automatically."
                         }
                     )
                 }
@@ -273,6 +320,9 @@ fun StudentProgressScreen(
                 items(filteredReports, key = { it.id }) { report ->
                     ProgressReportCard(
                         report = report,
+                        isParentId = isParentId,
+                        canDelete = currentUser.isOwner,
+                        onDelete = { deletingReport = report },
                         onShare = {
                             val text = StudentProgressAnalyzer.buildParentShareMessage(report)
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -312,11 +362,34 @@ fun StudentProgressScreen(
             }
         )
     }
+
+    deletingReport?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingReport = null },
+            title = { Text("Delete Progress Report?") },
+            text = { Text("Remove ${target.studentName}'s ${target.termLabel} report (${target.overallScore}%)? Owner-only deletion will be recorded in the Audit Log.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteReport(target.id)
+                        deletingReport = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingReport = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
 private fun ProgressReportCard(
     report: StudentProgressReport,
+    isParentId: Boolean = false,
+    canDelete: Boolean = false,
+    onDelete: () -> Unit = {},
     onShare: () -> Unit
 ) {
     val isLowScore = report.overallScore < StudentProgressAnalyzer.AT_RISK_SCORE_THRESHOLD
@@ -409,14 +482,29 @@ private fun ProgressReportCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(
-                    onClick = onShare,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share Report", style = MaterialTheme.typography.labelMedium)
+                    if (canDelete) {
+                        IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Delete report",
+                                tint = StatusError.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onShare,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isParentId) "Bagikan Rapor" else "Share Report", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
@@ -609,6 +697,14 @@ private fun RecordProgressReportDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (!validScores) {
+                    Text(
+                        text = "All 4 skill scores must be whole numbers between 0 and 100.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusError
                     )
                 }
 

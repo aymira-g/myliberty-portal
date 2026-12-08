@@ -782,7 +782,9 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 allUsers = state.demoUsers,
                                                 attendanceRecords = state.studentAttendance,
                                                 progressReports = state.progressReports,
+                                                parentIndonesianMode = state.parentIndonesianMode,
                                                 onRecordReport = viewModel::recordProgressReport,
+                                                onDeleteReport = viewModel::deleteProgressReport,
                                                 onBack = viewModel::closeAllOverlays
                                             )
                                             "overlay_${PortalOverlay.CLASS_MANAGEMENT.name}" -> ClassManagementScreen(

@@ -2046,4 +2046,29 @@ class PortalGovernanceAuditTest {
             repo.setSubstituteInstructor(courseBatch.id, instructor.uid, instructor.displayName, owner) == null
         )
     }
+
+    @Test
+    fun progressAuditUpgrades_enforceActiveStudentOwnerDeleteAndUniquePromoReadyCount() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val instructor = repo.demoUsers.first { UserRole.INSTRUCTOR in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+
+        // 1. Non-student or deactivated student rejected by recordProgressReport
+        assertTrue(
+            "Cannot record progress report for a non-student account",
+            repo.recordProgressReport(frontOffice.uid, "Term 1", 80, 80, 80, 80, "", owner) == null
+        )
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles && it.studentDivision == Division.ENGLISH_COURSE }
+        val r1 = repo.recordProgressReport(student.uid, "Term 1", 80, 80, 80, 80, "Good", instructor)
+        val r2 = repo.recordProgressReport(student.uid, "Term 2", 85, 85, 85, 85, "Great", instructor)
+        assertTrue(r1 != null && r2 != null)
+
+        // 2. countPromotionReadyStudents counts unique students by latest report (not 2 historical reports!)
+        assertEquals(1, StudentProgressAnalyzer.countPromotionReadyStudents(listOf(r1!!, r2!!)))
+
+        // 3. Delete progress report is strictly Owner-only
+        assertTrue("Instructor must NOT delete progress reports", repo.deleteProgressReport(r2.id, instructor) == null)
+        assertTrue("Owner CAN delete progress report entered in error", repo.deleteProgressReport(r2.id, owner) != null)
+    }
 }

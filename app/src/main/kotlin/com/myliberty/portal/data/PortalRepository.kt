@@ -1334,13 +1334,14 @@ class PortalRepository {
         actor: PortalUser
     ): StudentProgressReport? {
         if (!actor.canRecordProgressReport) return null
-        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
         val hasProvinceAcademicWrite = actor.isOwner || UserRole.INSTRUCTOR_LEADER in actor.allRoles
-        if (!hasProvinceAcademicWrite && student.primaryBranch !in actor.allBranches) return null
+        if (!hasProvinceAcademicWrite && student.allBranches.none { it in actor.allBranches }) return null
         if (listOf(speakingScore, listeningScore, readingScore, writingScore).any { it !in 0..100 }) {
             return null
         }
-        val cleanTerm = termLabel.trim().ifBlank { "Term · ${today.take(7)}" }
+        val cleanTerm = termLabel.trim().ifBlank { "Term · ${today.take(7)}" }.take(80)
         val overall = StudentProgressAnalyzer.calculateOverallScore(
             speakingScore, listeningScore, readingScore, writingScore
         )
@@ -1362,7 +1363,7 @@ class PortalRepository {
             writingScore = writingScore,
             overallScore = overall,
             promotionReady = promotionReady,
-            teacherNote = teacherNote.trim(),
+            teacherNote = teacherNote.trim().take(500),
             instructorUid = actor.uid,
             instructorName = actorLabel,
             createdAtLabel = WitaClock.nowDateTimeLabelWita(),
@@ -1376,6 +1377,21 @@ class PortalRepository {
             reason = "Student academic evaluation"
         )
         return created
+    }
+
+    /** Strictly Owner-only removal of a progress report entered in error (matches firestore.rules). */
+    fun deleteProgressReport(reportId: String, actor: PortalUser): StudentProgressReport? {
+        if (!actor.isOwner) return null
+        val idx = progressReports.indexOfFirst { it.id == reportId }
+        if (idx < 0) return null
+        val removed = progressReports.removeAt(idx)
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Progress Report Deleted",
+            detail = "${removed.studentName} (${removed.termLabel}, ${removed.overallScore}%)",
+            reason = "Owner removed report entered in error"
+        )
+        return removed
     }
 
     /**

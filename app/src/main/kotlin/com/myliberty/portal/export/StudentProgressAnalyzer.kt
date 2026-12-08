@@ -25,6 +25,21 @@ object StudentProgressAnalyzer {
         return ((speaking + listening + reading + writing) / 4.0 + 0.5).toInt().coerceIn(0, 100)
     }
 
+    /** Counts unique students whose latest progress report is marked Promotion Ready (avoids double-counting old terms). */
+    fun countPromotionReadyStudents(reports: List<StudentProgressReport>): Int {
+        return reports
+            .groupBy { it.studentUid }
+            .values
+            .count { studentReports ->
+                val latest = if (studentReports.any { it.createdAtMillis > 0L }) {
+                    studentReports.maxByOrNull { it.createdAtMillis }
+                } else {
+                    studentReports.firstOrNull()
+                }
+                latest?.promotionReady == true
+            }
+    }
+
     fun evaluateAtRiskStudents(
         users: List<PortalUser>,
         attendanceRecords: List<StudentAttendanceRecord>,
@@ -52,7 +67,8 @@ object StudentProgressAnalyzer {
                 false
             }
 
-            // 2. Attendance risk (< 75% rate with >= 2 records, OR 2+ unexcused absences, OR 14+ days since last check-in)
+            // 2. Attendance risk (< 75% rate with >= 2 records, OR 2+ unexcused absences, OR 14+ days since last check-in).
+            // Policy: brand-new students with 0 attendance records yet are intentionally NOT flagged as At-Risk before their first class.
             val studentAttendance = attendanceRecords.filter { student.matchesUid(it.studentUid) }
             var attendanceRate: Int? = null
             var hasAttendanceRisk = false

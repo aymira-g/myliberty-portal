@@ -187,7 +187,7 @@ rules_version = '2';
 // Collection: progressReports (IMMUTABLE ACADEMIC REPORTS — CREATE & OWNER DELETE ONLY)
 // Document ID: reportId
 // Fields:
-//   - studentUid: string (required, 1..128 chars, immutable)
+//   - studentUid: string (required, 1..128 chars, immutable; must reference an active student in branchId on create)
 //   - studentName: string (required, 1..100 chars)
 //   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
 //   - divisionId: string (required, valid Division ID)
@@ -197,8 +197,8 @@ rules_version = '2';
 //   - listeningScore: int (required, 0..100)
 //   - readingScore: int (required, 0..100)
 //   - writingScore: int (required, 0..100)
-//   - overallScore: int (required, 0..100)
-//   - promotionReady: bool (required)
+//   - overallScore: int (required, 0..100, == int((speaking + listening + reading + writing + 2) / 4))
+//   - promotionReady: bool (required, == (divisionId in ['english_course', 'toefl'] && overallScore >= 70))
 //   - instructorUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
 //   - instructorName: string (optional/nullable, 1..100 chars)
 //   - teacherNote: string (optional/nullable, 0..600 chars)
@@ -1181,7 +1181,9 @@ service cloud.firestore {
              data.overallScore is int &&
              data.overallScore >= 0 &&
              data.overallScore <= 100 &&
+             data.overallScore == int((data.speakingScore + data.listeningScore + data.readingScore + data.writingScore + 2) / 4) &&
              data.promotionReady is bool &&
+             data.promotionReady == (data.divisionId in ['english_course', 'toefl'] && data.overallScore >= 70) &&
              data.instructorUid is string &&
              data.instructorUid.size() >= 1 &&
              data.instructorUid.size() <= 128 &&
@@ -1204,6 +1206,15 @@ service cloud.firestore {
              ('owner' in roles ||
               'instructor_leader' in roles ||
               ('instructor' in roles && branchId in branches));
+    }
+
+    function isActiveStudentInBranch(studentUid, branchId) {
+      let studentExists = exists(/databases/$(database)/documents/users/$(studentUid));
+      let s = studentExists ? get(/databases/$(database)/documents/users/$(studentUid)).data : {};
+      return studentExists &&
+             ('badgeActive' in s ? s.badgeActive : true) == true &&
+             'roles' in s && s.roles is list && 'student' in s.roles &&
+             'branchIds' in s && s.branchIds is list && branchId in s.branchIds;
     }
 
     function isValidStaffTask(data, taskId) {
@@ -2146,7 +2157,8 @@ service cloud.firestore {
                        isValidProgressReport(request.resource.data) &&
                        request.resource.data.instructorUid == request.auth.uid &&
                        request.resource.data.createdAt == request.time &&
-                       canCreateProgressReport(request.resource.data.branchId);
+                       canCreateProgressReport(request.resource.data.branchId) &&
+                       isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
       // Immutable official academic reports — issue a new report or Owner deletes if entered in error.
       allow update: if false;

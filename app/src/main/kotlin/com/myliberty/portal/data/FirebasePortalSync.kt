@@ -956,6 +956,11 @@ class FirebasePortalSync(
         db.collection("progressReports").document(report.id).set(payload).await()
     }
 
+    suspend fun deleteProgressReport(reportId: String): Result<Unit> = runCatching {
+        if (auth.currentUser == null) return@runCatching
+        db.collection("progressReports").document(reportId).delete().await()
+    }
+
     // --- Firestore Document Parsers ---
     private fun parsePortalUser(doc: DocumentSnapshot, fallbackEmail: String = ""): PortalUser {
         val uid = doc.id

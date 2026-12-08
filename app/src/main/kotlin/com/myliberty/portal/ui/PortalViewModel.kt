@@ -2118,15 +2118,62 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.createProgressReport(created)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (res.isFailure) {
+                    repository.progressReports.removeAll { it.id == created.id }
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Progress): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            progressReports = repository.progressReports.toList(),
+                            bannerMessage = "Cloud save failed (Progress): ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Progress report saved, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 } else {
                     _uiState.update {
                         it.copy(bannerMessage = "Saved progress report for ${created.studentName} to Firebase!")
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteProgressReport(reportId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (!user.isOwner) return
+        val removed = repository.deleteProgressReport(reportId, user) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                progressReports = repository.progressReports.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Removed progress report for ${removed.studentName} (${removed.termLabel})"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteProgressReport(removed.id)
+                if (res.isFailure) {
+                    if (repository.progressReports.none { it.id == removed.id }) {
+                        repository.progressReports.add(0, removed)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            progressReports = repository.progressReports.toList(),
+                            bannerMessage = "Cloud delete failed (Progress): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, removed.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Report deleted, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 }
             }
