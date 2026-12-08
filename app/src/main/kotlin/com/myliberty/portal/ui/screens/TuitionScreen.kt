@@ -83,6 +83,7 @@ fun TuitionScreen(
     onVerifyCashClose: (closeId: String, verifyNote: String) -> Unit = { _, _ -> }
 ) {
     val user = state.currentUser ?: return
+    val isParentId = user.isParent && !user.isEmployee && state.parentIndonesianMode
     val context = LocalContext.current
     var showRecordDialog by remember { mutableStateOf(false) }
     var sectionTab by remember { mutableIntStateOf(0) } // 0=Receipts, 1=Daily Cash Close
@@ -157,15 +158,15 @@ fun TuitionScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Tuition & Digital Receipts",
+                text = if (isParentId) "Pembayaran & Kuitansi Digital" else "Tuition & Digital Receipts",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = if (user.canManageTuition) {
-                    "Owner & Front Office · Record payments & send WhatsApp receipts"
-                } else {
-                    "Official electronic payment receipts"
+                text = when {
+                    user.canManageTuition -> "Owner & Front Office · Record payments & send WhatsApp receipts"
+                    isParentId -> "Kuitansi pembayaran resmi elektronik"
+                    else -> "Official electronic payment receipts"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -225,31 +226,6 @@ fun TuitionScreen(
                 }
             }
             if (user.canViewTuitionDashboard) {
-            val sectionLabels = listOf("Receipts", "Daily Cash Close")
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                sectionLabels.forEachIndexed { idx, label ->
-                    SegmentedButton(
-                        selected = sectionTab == idx,
-                        onClick = { sectionTab = idx },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = sectionLabels.size),
-                        label = { Text(label, maxLines = 1) }
-                    )
-                }
-            }
-        }
-
-        if (user.canViewTuitionDashboard && sectionTab == 1) {
-            DailyCashCloseSection(
-                user = user,
-                tuitionPayments = state.tuitionPayments,
-                cashCloses = state.dailyCashCloses,
-                onSubmitCashClose = onSubmitCashClose,
-                onVerifyCashClose = onVerifyCashClose
-            )
-            return
-        }
-
-        if (user.canViewTuitionDashboard) {
                 OutlinedButton(
                     onClick = {
                         val csv = TuitionReceiptFormatter.buildTuitionPaymentsCsv(filteredPayments)
@@ -276,7 +252,11 @@ fun TuitionScreen(
             Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
 
-        val filterLabels = listOf("All", "Paid", "Partial", "Due")
+        val filterLabels = if (isParentId) {
+            listOf("Semua", "Lunas", "Cicilan", "Belum")
+        } else {
+            listOf("All", "Paid", "Partial", "Due")
+        }
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             filterLabels.forEachIndexed { idx, label ->
                 SegmentedButton(
@@ -291,17 +271,21 @@ fun TuitionScreen(
         LibertySearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = "Search student, receipt no., or period..."
+            placeholder = if (isParentId) {
+                "Cari nama siswa, no. kuitansi, atau periode..."
+            } else {
+                "Search student, receipt no., or period..."
+            }
         )
 
         if (filteredPayments.isEmpty()) {
             LibertyEmptyStateCard(
                 icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                title = "No Tuition Receipts Found",
-                subtitle = if (user.canManageTuition) {
-                    "Tap '+ Record Payment' to log a student tuition payment and send a WhatsApp receipt."
-                } else {
-                    "No official payment receipts match this filter yet."
+                title = if (isParentId) "Belum Ada Kuitansi Pembayaran" else "No Tuition Receipts Found",
+                subtitle = when {
+                    user.canManageTuition -> "Tap '+ Record Payment' to log a student tuition payment and send a WhatsApp receipt."
+                    isParentId -> "Belum ada kuitansi resmi yang sesuai filter ini."
+                    else -> "No official payment receipts match this filter yet."
                 }
             )
         } else {
@@ -340,8 +324,12 @@ fun TuitionScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Paid: ${TuitionReceiptFormatter.formatIdr(p.amountPaidIdr)}" +
-                                if (remaining > 0L) "  |  Remaining: ${TuitionReceiptFormatter.formatIdr(remaining)}" else "",
+                            text = (if (isParentId) "Dibayar: " else "Paid: ") +
+                                TuitionReceiptFormatter.formatIdr(p.amountPaidIdr) +
+                                if (remaining > 0L) {
+                                    (if (isParentId) "  |  Sisa: " else "  |  Remaining: ") +
+                                        TuitionReceiptFormatter.formatIdr(remaining)
+                                } else "",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -352,7 +340,7 @@ fun TuitionScreen(
                         )
                         if (p.note.isNotBlank()) {
                             Text(
-                                text = "Note: ${p.note}",
+                                text = (if (isParentId) "Catatan: " else "Note: ") + p.note,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

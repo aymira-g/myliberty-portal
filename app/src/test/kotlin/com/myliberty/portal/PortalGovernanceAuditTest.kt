@@ -1664,4 +1664,33 @@ class PortalGovernanceAuditTest {
         assertEquals(1, summary.archiveEligibleAttendanceCount)
         assertEquals(1, StorageHealthCalculator.filterArchiveEligibleAttendance(state.studentAttendance, "2026-12-08").size)
     }
+
+    @Test
+    fun offlinePortalCache_roundTripsEventsAndTasks_andProtectsStaffOnlyTasks() {
+        val repo = PortalRepository()
+        val serializedEvents = OfflinePortalCache.serializeBranchEvents(repo.branchEvents)
+        val restoredEvents = OfflinePortalCache.deserializeBranchEvents(serializedEvents)
+        assertEquals(repo.branchEvents.size, restoredEvents.size)
+        assertEquals(repo.branchEvents.first().title, restoredEvents.first().title)
+        assertEquals(repo.branchEvents.first().classesSuspended, restoredEvents.first().classesSuspended)
+
+        val serializedTasks = OfflinePortalCache.serializeStaffTasks(repo.staffTasks)
+        val restoredTasks = OfflinePortalCache.deserializeStaffTasks(serializedTasks)
+        assertEquals(repo.staffTasks.size, restoredTasks.size)
+        assertEquals(repo.staffTasks.first().title, restoredTasks.first().title)
+        assertEquals(repo.staffTasks.first().isPinned, restoredTasks.first().isPinned)
+
+        // Privacy guard: a Parent or Student signing in on a shared tablet must NOT see cached Staff Tasks
+        val nonEmployee = repo.demoUsers.first { !it.isEmployee }
+        repo.clearForLiveSession(
+            user = nonEmployee,
+            cachedBranchEvents = restoredEvents,
+            cachedStaffTasks = restoredTasks
+        )
+        assertTrue("Non-employee must never receive cached staff tasks", repo.staffTasks.isEmpty())
+        assertTrue(
+            "Non-employee must only receive public branch events",
+            repo.branchEvents.all { it.audience == BranchEventAudience.ALL_USERS }
+        )
+    }
 }

@@ -177,6 +177,14 @@ class PortalViewModel(
                 repository.announcements.clear()
                 repository.announcements.addAll(cached.announcements)
             }
+            if (cached.branchEvents.isNotEmpty()) {
+                repository.branchEvents.clear()
+                repository.branchEvents.addAll(cached.branchEvents)
+            }
+            if (cached.staffTasks.isNotEmpty()) {
+                repository.staffTasks.clear()
+                repository.staffTasks.addAll(cached.staffTasks)
+            }
         }
         _uiState.update {
             it.copy(
@@ -186,6 +194,8 @@ class PortalViewModel(
                 parentIndonesianMode = savedParentId,
                 timetable = repository.timetableEntries.toList(),
                 announcements = repository.announcements.toList(),
+                branchEvents = repository.branchEvents.toList(),
+                staffTasks = repository.staffTasks.toList(),
                 lastOfflineCacheLabel = cached?.savedAtLabel ?: it.lastOfflineCacheLabel
             )
         }
@@ -211,10 +221,13 @@ class PortalViewModel(
 
     internal fun persistOfflineCache() {
         val ctx = appContext ?: return
+        val currentUser = _uiState.value.currentUser
         val savedAt = OfflinePortalCache.save(
             context = ctx,
             timetables = repository.timetableEntries.toList(),
-            announcements = repository.announcements.toList()
+            announcements = repository.announcements.toList(),
+            branchEvents = repository.branchEvents.toList(),
+            staffTasks = if (currentUser?.isEmployee == true) repository.staffTasks.toList() else emptyList()
         )
         _uiState.update { it.copy(lastOfflineCacheLabel = savedAt) }
     }
@@ -276,7 +289,9 @@ class PortalViewModel(
         repository.clearForLiveSession(
             user = user,
             cachedTimetables = cached?.timetables.orEmpty(),
-            cachedAnnouncements = cached?.announcements.orEmpty()
+            cachedAnnouncements = cached?.announcements.orEmpty(),
+            cachedBranchEvents = cached?.branchEvents.orEmpty(),
+            cachedStaffTasks = cached?.staffTasks.orEmpty()
         )
         _uiState.update {
             it.copy(

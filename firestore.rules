@@ -751,9 +751,9 @@ service cloud.firestore {
     function canManageClassBatch(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              ('owner' in roles ||
               (roles.hasAny(['front_office', 'operational_leader']) &&
@@ -763,9 +763,9 @@ service cloud.firestore {
     function canUpdateTimetableEntry(existing, incoming) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let canManageExistingAndIncoming =
         'owner' in roles ||
         (roles.hasAny(['front_office', 'operational_leader']) &&
@@ -854,10 +854,10 @@ service cloud.firestore {
     function canUpdateStaffTimeLog(existing, incoming) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
-      let claimedFromUid = user != null && 'claimedFromUid' in user && user.claimedFromUid is string
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let claimedFromUid = 'claimedFromUid' in user && user.claimedFromUid is string
         ? user.claimedFromUid : null;
       let isSelf = request.auth != null &&
         (request.auth.uid == existing.staffUid ||
@@ -1017,9 +1017,9 @@ service cloud.firestore {
     function canCreateStudentApplication(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner']) ||
               (roles.hasAny(['operational_admin', 'front_office', 'division_marketing']) &&
@@ -1029,9 +1029,9 @@ service cloud.firestore {
     function canUpdateStudentApplication(existing, incoming) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       let sameBranches = existing.branchId in branches && incoming.branchId in branches;
       return userExists &&
              (
@@ -1108,9 +1108,9 @@ service cloud.firestore {
     function canManageTuitionPayment(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              ('owner' in roles ||
               ('front_office' in roles && branchId in branches));
@@ -1181,9 +1181,9 @@ service cloud.firestore {
     function canCreateProgressReport(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              ('owner' in roles ||
               'instructor_leader' in roles ||
@@ -1266,9 +1266,9 @@ service cloud.firestore {
     function canReadStaffTask(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner', 'director', 'vice_director']) ||
               (roles.hasAny([
@@ -1282,9 +1282,9 @@ service cloud.firestore {
     function canManageStaffTask(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner', 'director', 'vice_director']) ||
               (roles.hasAny([
@@ -1298,9 +1298,9 @@ service cloud.firestore {
     function canUpdateStaffTask(existing, incoming) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = user != null && 'roles' in user && user.roles is list ? user.roles : [];
-      let branches = user != null && 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
+      let user = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in user && user.roles is list ? user.roles : [];
+      let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isLeaderForBranch = roles.hasAny([
         'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
@@ -1395,9 +1395,9 @@ service cloud.firestore {
     function canReadStaffLeaveRequest(data) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isReviewer = roles.hasAny([
         'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
@@ -1407,7 +1407,7 @@ service cloud.firestore {
       ]);
       let isSelf = request.auth != null &&
         (data.staffUid == request.auth.uid ||
-         (u != null && 'claimedFromUid' in u && u.claimedFromUid is string && u.claimedFromUid == data.staffUid));
+         ('claimedFromUid' in u && u.claimedFromUid is string && u.claimedFromUid == data.staffUid));
       return userExists &&
              isEmployee &&
              (isExec ||
@@ -1418,9 +1418,9 @@ service cloud.firestore {
     function canCreateStaffLeaveRequest(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isEmployee = isExec || roles.hasAny([
         'division_manager', 'operational_leader', 'front_office',
@@ -1434,16 +1434,16 @@ service cloud.firestore {
     function canReviewStaffLeaveRequest(existing) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isBranchReviewer = roles.hasAny([
         'division_manager', 'operational_leader', 'operational_admin', 'instructor_leader'
       ]) && existing.branchId in branches;
       let isNotSelf = request.auth != null &&
         request.auth.uid != existing.staffUid &&
-        (u == null || !('claimedFromUid' in u) || u.claimedFromUid != existing.staffUid);
+        (!('claimedFromUid' in u) || u.claimedFromUid != existing.staffUid);
       return userExists &&
              isNotSelf &&
              (isExec || isBranchReviewer);
@@ -1452,8 +1452,8 @@ service cloud.firestore {
     function canDeleteStaffLeaveRequest(existing) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
       let isEmployee = roles.hasAny([
         'owner', 'director', 'vice_director',
         'division_manager', 'operational_leader', 'front_office',
@@ -1532,9 +1532,9 @@ service cloud.firestore {
     function canReadDailyCashClose(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner', 'director', 'vice_director']) ||
               ('front_office' in roles && branchId in branches));
@@ -1543,9 +1543,9 @@ service cloud.firestore {
     function canCreateDailyCashClose(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       return userExists &&
              ('owner' in roles ||
               ('front_office' in roles && branchId in branches));
@@ -1554,12 +1554,12 @@ service cloud.firestore {
     function canVerifyDailyCashClose(existing) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isNotSelf = request.auth != null &&
         request.auth.uid != existing.submittedByUid &&
-        (u == null || !('claimedFromUid' in u) || u.claimedFromUid != existing.submittedByUid);
+        (!('claimedFromUid' in u) || u.claimedFromUid != existing.submittedByUid);
       return userExists && isExec && isNotSelf;
     }
 
@@ -1606,9 +1606,9 @@ service cloud.firestore {
     function canReadTeachingMaterial(branchId, audience) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let isProvinceAcademicReader = roles.hasAny([
         'owner', 'director', 'vice_director', 'instructor_leader'
       ]);
@@ -1627,9 +1627,9 @@ service cloud.firestore {
     function canCreateTeachingMaterial(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner', 'instructor_leader']) ||
               ('instructor' in roles &&
@@ -1640,8 +1640,8 @@ service cloud.firestore {
     function canDeleteTeachingMaterial(existing) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
       return userExists &&
              (roles.hasAny(['owner', 'instructor_leader']) ||
               ('instructor' in roles &&
@@ -1691,9 +1691,9 @@ service cloud.firestore {
     function canReadBranchEvent(branchId, audience) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
       let isOtherEmployee = roles.hasAny([
         'division_manager', 'operational_leader', 'front_office',
@@ -1710,9 +1710,9 @@ service cloud.firestore {
     function canManageBranchEvent(branchId) {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
-      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
-      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
-      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner', 'director', 'vice_director']) ||
               (roles.hasAny(['division_manager', 'operational_leader', 'front_office']) &&

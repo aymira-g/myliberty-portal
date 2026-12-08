@@ -89,6 +89,7 @@ fun AttendanceScreen(
     onReviewExcuseNote: (requestId: String, approve: Boolean) -> Unit
 ) {
     val user = state.currentUser ?: return
+    val isParentId = user.isParent && !user.isEmployee && state.parentIndonesianMode
     val context = LocalContext.current
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
@@ -172,12 +173,16 @@ fun AttendanceScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Attendance & Payroll",
+                text = if (isParentId) "Kehadiran & Surat Izin" else "Attendance & Payroll",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${user.rolesSummary} · ${selectedPeriod.label} (Gorontalo WITA)",
+                text = if (isParentId) {
+                    "Pantau kehadiran anak & kirim surat izin (Gorontalo WITA)"
+                } else {
+                    "${user.rolesSummary} · ${selectedPeriod.label} (Gorontalo WITA)"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -190,6 +195,15 @@ fun AttendanceScreen(
                     .testTag("attendance_section_tabs")
             ) {
                 availableSections.forEachIndexed { index, section ->
+                    val tabLabel = if (isParentId) {
+                        when (section) {
+                            AttendanceSection.STUDENTS -> "Kehadiran"
+                            AttendanceSection.EXCUSES -> "Surat Izin"
+                            else -> section.label
+                        }
+                    } else {
+                        section.label
+                    }
                     SegmentedButton(
                         selected = selectedSection == section,
                         onClick = { selectedSection = section },
@@ -199,7 +213,7 @@ fun AttendanceScreen(
                         ),
                         label = {
                             Text(
-                                text = section.label,
+                                text = tabLabel,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium
@@ -643,14 +657,14 @@ fun AttendanceScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Submit Absence / Excuse Note (Parent)",
+                                text = if (isParentId) "Kirim Surat Izin / Tidak Hadir" else "Submit Absence / Excuse Note (Parent)",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             if (linkedChildren.isNotEmpty()) {
                                 val selectedChild = linkedChildren.firstOrNull { it.uid == selectedChildUid } ?: linkedChildren.first()
                                 LibertyDropdown(
-                                    label = "Student / Child",
+                                    label = if (isParentId) "Anak / Siswa" else "Student / Child",
                                     selectedText = selectedChild.displayName,
                                     options = linkedChildren,
                                     optionLabel = { it.displayName },
@@ -660,14 +674,22 @@ fun AttendanceScreen(
                             OutlinedTextField(
                                 value = excuseDate,
                                 onValueChange = { excuseDate = it },
-                                label = { Text("Date (YYYY-MM-DD, WITA)") },
+                                label = { Text(if (isParentId) "Tanggal (YYYY-MM-DD, WITA)" else "Date (YYYY-MM-DD, WITA)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = excuseReason,
                                 onValueChange = { excuseReason = it },
-                                label = { Text("Reason (e.g. Clinic visit / family matter)") },
+                                label = {
+                                    Text(
+                                        if (isParentId) {
+                                            "Alasan (mis. Periksa ke dokter / acara keluarga)"
+                                        } else {
+                                            "Reason (e.g. Clinic visit / family matter)"
+                                        }
+                                    )
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Button(
@@ -680,7 +702,7 @@ fun AttendanceScreen(
                                 enabled = excuseReason.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Send Excuse Note for Admin Approval")
+                                Text(if (isParentId) "Kirim Surat Izin ke Admin" else "Send Excuse Note for Admin Approval")
                             }
                         }
                     }
@@ -693,15 +715,23 @@ fun AttendanceScreen(
                     else -> emptyList()
                 }
                 Text(
-                    text = if (user.canManageDirectory) "Parent Excuse Notes (Approval Queue)" else "My Submitted Excuse Notes",
+                    text = when {
+                        user.canManageDirectory -> "Parent Excuse Notes (Approval Queue)"
+                        isParentId -> "Riwayat Surat Izin Saya"
+                        else -> "My Submitted Excuse Notes"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (visibleExcuses.isEmpty()) {
                     LibertyEmptyStateCard(
                         icon = Icons.Filled.MailOutline,
-                        title = "No excuse notes right now",
-                        subtitle = "Parent absence notes submitted for review will appear here."
+                        title = if (isParentId) "Belum ada surat izin" else "No excuse notes right now",
+                        subtitle = if (isParentId) {
+                            "Surat izin ketidakhadiran yang Anda kirim akan tampil di sini."
+                        } else {
+                            "Parent absence notes submitted for review will appear here."
+                        }
                     )
                 } else {
                     visibleExcuses.forEach { req ->

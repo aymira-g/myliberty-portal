@@ -57,6 +57,7 @@ fun PortalViewModel.createStaffTask(
             bannerMessage = "Posted ${created.taskType.label.lowercase()}: ${created.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.pushStaffTask(created)
@@ -83,6 +84,7 @@ fun PortalViewModel.toggleStaffTaskComplete(taskId: String) {
             bannerMessage = if (updated.completed) "Completed: ${updated.title}" else "Reopened: ${updated.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.updateStaffTaskCompletion(updated)
@@ -109,6 +111,7 @@ fun PortalViewModel.toggleStaffTaskPin(taskId: String) {
             bannerMessage = if (updated.isPinned) "Pinned to Corkboard: ${updated.title}" else "Unpinned: ${updated.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.updateStaffTaskPin(updated)
@@ -135,6 +138,7 @@ fun PortalViewModel.deleteStaffTask(taskId: String) {
             bannerMessage = "Removed ${removed.taskType.label.lowercase()}: ${removed.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.deleteStaffTask(removed.id)
@@ -395,6 +399,7 @@ fun PortalViewModel.addBranchEvent(
             bannerMessage = "Posted event: ${created.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.pushBranchEvent(created)
@@ -421,6 +426,7 @@ fun PortalViewModel.deleteBranchEvent(eventId: String) {
             bannerMessage = "Removed event: ${removed.title}"
         )
     }
+    persistOfflineCache()
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.deleteBranchEvent(removed.id)

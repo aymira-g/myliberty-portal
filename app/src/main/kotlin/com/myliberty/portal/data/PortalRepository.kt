@@ -87,7 +87,9 @@ class PortalRepository {
     fun clearForLiveSession(
         user: PortalUser,
         cachedTimetables: List<TimetableEntry> = emptyList(),
-        cachedAnnouncements: List<BranchAnnouncement> = emptyList()
+        cachedAnnouncements: List<BranchAnnouncement> = emptyList(),
+        cachedBranchEvents: List<BranchEvent> = emptyList(),
+        cachedStaffTasks: List<StaffTask> = emptyList()
     ) {
         lastScanMillisByToken.clear()
         demoUsers.clear()
@@ -104,10 +106,14 @@ class PortalRepository {
         tuitionPayments.clear()
         progressReports.clear()
         staffTasks.clear()
+        if (user.isEmployee) {
+            staffTasks.addAll(cachedStaffTasks.filter { it.isVisibleTo(user) })
+        }
         staffLeaveRequests.clear()
         dailyCashCloses.clear()
         teachingMaterials.clear()
         branchEvents.clear()
+        branchEvents.addAll(cachedBranchEvents.filter { it.isVisibleTo(user) })
     }
 
     /**
