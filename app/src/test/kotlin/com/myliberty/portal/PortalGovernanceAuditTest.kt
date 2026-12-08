@@ -13,6 +13,7 @@ import com.myliberty.portal.export.PunctualityStatus
 import com.myliberty.portal.export.ReportPeriod
 import com.myliberty.portal.export.RosterCsvImporter
 import com.myliberty.portal.export.StaffPunctualityCalculator
+import com.myliberty.portal.export.StorageHealthCalculator
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
@@ -1633,5 +1634,34 @@ class PortalGovernanceAuditTest {
         val cleared = repo.setSubstituteInstructor(targetBatch.id, null, null, frontOffice)
         assertTrue(cleared != null && !cleared.hasSubstitute)
         assertEquals(originalInstructor, cleared!!.effectiveInstructorName)
+    }
+
+    @Test
+    fun storageHealthCalculator_countsLoadedRecordsAndIdentifiesOverOneYearArchiveLogs() {
+        val repo = PortalRepository()
+        val oldAtt = StudentAttendanceRecord(
+            id = "att_old_2025",
+            studentUid = "stu_nadia",
+            studentName = "Nadia Yunus",
+            branch = Branch.KOTA_GORONTALO,
+            className = "Old Class",
+            date = "2025-01-15",
+            timeLabel = "08:00 WITA",
+            status = AttendanceStatus.PRESENT,
+            scope = CheckInScope.BRANCH_ARRIVAL,
+            recordedBy = "Front Office"
+        )
+        val state = com.myliberty.portal.ui.PortalUiState(
+            demoUsers = repo.demoUsers,
+            timetable = repo.timetableEntries,
+            studentAttendance = repo.studentAttendance + oldAtt,
+            staffTimeLogs = repo.staffTimeLogs,
+            auditLogs = repo.auditLogs
+        )
+        val summary = StorageHealthCalculator.evaluate(state, todayYmd = "2026-12-08")
+        assertTrue("Total document count must include loaded collections", summary.totalDocuments > 0)
+        assertTrue("Spark free quota label must reference 1 GB Free Spark", summary.sparkFreeQuotaPercentLabel.contains("1 GB Free Spark"))
+        assertEquals(1, summary.archiveEligibleAttendanceCount)
+        assertEquals(1, StorageHealthCalculator.filterArchiveEligibleAttendance(state.studentAttendance, "2026-12-08").size)
     }
 }

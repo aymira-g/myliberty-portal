@@ -20,17 +20,25 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.BranchHealthSnapshot
 import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
+import com.myliberty.portal.export.StorageHealthCalculator
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.ui.PortalTab
 import com.myliberty.portal.ui.PortalUiState
@@ -195,6 +203,94 @@ fun ExecutiveBranchCockpit(
                             snapshot = snap,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+            }
+
+            // Collapsible Spark $0 Storage Health & Year-End Log Archive Card
+            val context = LocalContext.current
+            var showStorageHealth by remember { mutableStateOf(false) }
+            var archiveExportNotice by remember { mutableStateOf<String?>(null) }
+            val storageHealth = remember(state) { StorageHealthCalculator.evaluate(state) }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Spark \$0 Storage Health (${storageHealth.totalDocuments} records)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "~${storageHealth.estimatedKb} KB · ${storageHealth.sparkFreeQuotaPercentLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusSuccess
+                    )
+                }
+                TextButton(onClick = { showStorageHealth = !showStorageHealth }) {
+                    Text(if (showStorageHealth) "Hide" else "Details")
+                }
+            }
+
+            if (showStorageHealth) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = storageHealth.breakdownLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val totalArchivable = storageHealth.archiveEligibleAttendanceCount + storageHealth.archiveEligibleTimecardCount
+                    Text(
+                        text = if (totalArchivable > 0) {
+                            "$totalArchivable log(s) older than 1 year ready for CSV backup (Audit Logs stay permanently protected)."
+                        } else {
+                            "All loaded logs are within the active 1-year retention window. Audit Logs (${storageHealth.auditLogCount}) are append-only."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val csv = AttendanceCsvExporter.buildStudentAttendanceCsv(state.studentAttendance)
+                                val res = AttendanceCsvExporter.shareCsvFile(
+                                    context = context,
+                                    filePrefix = "myliberty_archive_attendance",
+                                    csvContent = csv,
+                                    title = "Export Attendance Archive CSV"
+                                )
+                                archiveExportNotice = if (res.isSuccess) {
+                                    "Opened share sheet for Attendance Archive CSV (${state.studentAttendance.size} rows)."
+                                } else {
+                                    "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Backup Attendance", style = MaterialTheme.typography.labelSmall) }
+                        OutlinedButton(
+                            onClick = {
+                                val csv = AttendanceCsvExporter.buildStaffTimecardsCsv(state.staffTimeLogs)
+                                val res = AttendanceCsvExporter.shareCsvFile(
+                                    context = context,
+                                    filePrefix = "myliberty_archive_timecards",
+                                    csvContent = csv,
+                                    title = "Export Staff Timecards Archive CSV"
+                                )
+                                archiveExportNotice = if (res.isSuccess) {
+                                    "Opened share sheet for Timecards Archive CSV (${state.staffTimeLogs.size} rows)."
+                                } else {
+                                    "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Backup Timecards", style = MaterialTheme.typography.labelSmall) }
+                    }
+                    archiveExportNotice?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
