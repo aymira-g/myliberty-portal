@@ -1006,3 +1006,86 @@ test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin exc
     }),
   );
 });
+
+test('18. Teaching Materials (/teachingMaterials): HTTPS links, audience privacy & academic write roles', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_student_kota'), {
+      displayName: 'Nadia Yunus',
+      email: 'nadia@student.myliberty.sch.id',
+      roles: ['student'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-2S3T-4U5V',
+      badgeActive: true,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const instrLeaderDb = testEnv.authenticatedContext('uid_instr_leader').firestore();
+  const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const studentDb = testEnv.authenticatedContext('uid_student_kota').firestore();
+
+  const nowMs = Date.now();
+  const makeMat = (id, branchId, audience, url, createdByUid, createdByName) => ({
+    id,
+    title: 'Warrior Unit 1 Slides',
+    description: 'Lesson deck',
+    url,
+    materialType: 'SLIDES',
+    divisionId: 'english_course',
+    academicLevel: 'warrior',
+    branchId,
+    audience,
+    createdByUid,
+    createdByName,
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+  });
+
+  // Instructor Leader CAN publish ALL-6-branches study link for Students & Parents
+  await assertSucceeds(
+    setDoc(
+      doc(instrLeaderDb, 'teachingMaterials', 'mat_all_pub'),
+      makeMat('mat_all_pub', 'ALL', 'STUDENTS_AND_PARENTS', 'https://docs.google.com/presentation/d/abc', 'uid_instr_leader', 'Lead Instructor'),
+    ),
+  );
+
+  // Non-HTTPS URL MUST be denied
+  await assertFails(
+    setDoc(
+      doc(ownerDb, 'teachingMaterials', 'mat_bad_url'),
+      makeMat('mat_bad_url', 'ALL', 'STUDENTS_AND_PARENTS', 'http://example.com/bad', 'uid_owner', 'Owner'),
+    ),
+  );
+
+  // Front Office CANNOT create teaching materials
+  await assertFails(
+    setDoc(
+      doc(foDb, 'teachingMaterials', 'mat_fo'),
+      makeMat('mat_fo', 'kota_gorontalo', 'STUDENTS_AND_PARENTS', 'https://drive.google.com/file/d/1', 'uid_fo_kota', 'Front Office'),
+    ),
+  );
+
+  // Regular Instructor CANNOT publish ALL-branches, CAN publish branch INSTRUCTORS_ONLY
+  await assertFails(
+    setDoc(
+      doc(instrDb, 'teachingMaterials', 'mat_instr_all'),
+      makeMat('mat_instr_all', 'ALL', 'INSTRUCTORS_ONLY', 'https://drive.google.com/file/d/2', 'uid_instr_kota', 'Rina Suleman'),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(instrDb, 'teachingMaterials', 'mat_instr_key'),
+      makeMat('mat_instr_key', 'kota_gorontalo', 'INSTRUCTORS_ONLY', 'https://drive.google.com/file/d/3', 'uid_instr_kota', 'Rina Suleman'),
+    ),
+  );
+
+  // Student CAN read STUDENTS_AND_PARENTS material, DENIED INSTRUCTORS_ONLY material
+  await assertSucceeds(getDoc(doc(studentDb, 'teachingMaterials', 'mat_all_pub')));
+  await assertFails(getDoc(doc(studentDb, 'teachingMaterials', 'mat_instr_key')));
+
+  // Instructor CAN delete own material, DENIED deleting Instructor Leader's material
+  await assertSucceeds(deleteDoc(doc(instrDb, 'teachingMaterials', 'mat_instr_key')));
+  await assertFails(deleteDoc(doc(instrDb, 'teachingMaterials', 'mat_all_pub')));
+});

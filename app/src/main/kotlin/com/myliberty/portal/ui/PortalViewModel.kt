@@ -24,6 +24,8 @@ import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
+import com.myliberty.portal.model.MaterialAudience
+import com.myliberty.portal.model.MaterialType
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -39,6 +41,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.TeachingMaterial
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.UserRole
@@ -75,6 +78,7 @@ data class PortalUiState(
     val isClassManagementOpen: Boolean = false,
     val isStaffTasksOpen: Boolean = false,
     val isStaffLeaveOpen: Boolean = false,
+    val isTeachingMaterialsOpen: Boolean = false,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -100,6 +104,7 @@ data class PortalUiState(
     val staffTasks: List<StaffTask> = emptyList(),
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
+    val teachingMaterials: List<TeachingMaterial> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -129,7 +134,8 @@ class PortalViewModel(
             progressReports = repository.progressReports.toList(),
             staffTasks = repository.staffTasks.toList(),
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
-            dailyCashCloses = repository.dailyCashCloses.toList()
+            dailyCashCloses = repository.dailyCashCloses.toList(),
+            teachingMaterials = repository.teachingMaterials.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -268,6 +274,7 @@ class PortalViewModel(
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
+                isTeachingMaterialsOpen = false,
                 loginError = null,
                 loginNotice = null,
                 bannerMessage = banner,
@@ -283,7 +290,8 @@ class PortalViewModel(
                 progressReports = repository.progressReports.toList(),
                 staffTasks = repository.staffTasks.toList(),
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
-                dailyCashCloses = repository.dailyCashCloses.toList()
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                teachingMaterials = repository.teachingMaterials.toList()
             )
         }
     }
@@ -463,6 +471,7 @@ class PortalViewModel(
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
+                isTeachingMaterialsOpen = false,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -497,6 +506,7 @@ class PortalViewModel(
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
                 isStaffLeaveOpen = false,
+                isTeachingMaterialsOpen = false,
                 aiResponse = null,
                 aiError = null,
                 lastKioskConfirmation = null,
@@ -513,7 +523,8 @@ class PortalViewModel(
                 progressReports = repository.progressReports.toList(),
                 staffTasks = repository.staffTasks.toList(),
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
-                dailyCashCloses = repository.dailyCashCloses.toList()
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                teachingMaterials = repository.teachingMaterials.toList()
             )
         }
     }
@@ -1068,6 +1079,7 @@ class PortalViewModel(
                         staffTasks = repository.staffTasks.toList(),
                         staffLeaveRequests = repository.staffLeaveRequests.toList(),
                         dailyCashCloses = repository.dailyCashCloses.toList(),
+                        teachingMaterials = repository.teachingMaterials.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -1960,6 +1972,10 @@ class PortalViewModel(
         _uiState.update { it.copy(isStaffLeaveOpen = open) }
     }
 
+    fun setTeachingMaterialsOpen(open: Boolean) {
+        _uiState.update { it.copy(isTeachingMaterialsOpen = open) }
+    }
+
     fun closeAllOverlays() {
         _uiState.update {
             it.copy(
@@ -1969,7 +1985,8 @@ class PortalViewModel(
                 isProgressOpen = false,
                 isClassManagementOpen = false,
                 isStaffTasksOpen = false,
-                isStaffLeaveOpen = false
+                isStaffLeaveOpen = false,
+                isTeachingMaterialsOpen = false
             )
         }
     }
@@ -2465,6 +2482,77 @@ class PortalViewModel(
                 if (res.isFailure) {
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud verify failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun addTeachingMaterial(
+        title: String,
+        description: String,
+        url: String,
+        materialType: MaterialType,
+        division: Division,
+        academicLevel: AcademicLevel?,
+        branch: Branch?,
+        audience: MaterialAudience
+    ) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val created = repository.addTeachingMaterial(
+            actor = user,
+            title = title,
+            description = description,
+            url = url,
+            materialType = materialType,
+            division = division,
+            academicLevel = academicLevel,
+            branch = branch,
+            audience = audience
+        ) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                teachingMaterials = repository.teachingMaterials.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Added material link: ${created.title}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.pushTeachingMaterial(created)
+                val auditBranch = created.branch?.id ?: user.primaryBranch.id
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteTeachingMaterial(materialId: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val removed = repository.deleteTeachingMaterial(user, materialId) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                teachingMaterials = repository.teachingMaterials.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Removed material: ${removed.title}"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.deleteTeachingMaterial(removed.id)
+                val auditBranch = removed.branch?.id ?: user.primaryBranch.id
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud delete failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 }
             }

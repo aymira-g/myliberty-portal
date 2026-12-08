@@ -130,6 +130,10 @@ enum class UserRole(
             OWNER, DIRECTOR, VICE_DIRECTOR,
             DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, INSTRUCTOR_LEADER
         )
+
+    /** Teaching Materials & Study Links: Owner, Instructor Leader (all 6 branches/'ALL'), and Instructor (assigned branch). */
+    val canManageTeachingMaterials: Boolean
+        get() = this in setOf(OWNER, INSTRUCTOR_LEADER, INSTRUCTOR)
 }
 
 data class RoleAssignment(
@@ -177,6 +181,8 @@ data class PortalUser(
     val canViewStaffTasks: Boolean get() = isEmployee
     val canReviewStaffLeave: Boolean get() = allRoles.any { it.canReviewStaffLeave }
     val canAccessStaffLeave: Boolean get() = isEmployee
+    val canManageTeachingMaterials: Boolean get() = allRoles.any { it.canManageTeachingMaterials }
+    val canPublishAllBranchMaterials: Boolean get() = isOwner || UserRole.INSTRUCTOR_LEADER in allRoles
     val isParent: Boolean get() = UserRole.PARENT in allRoles || linkedStudentIds.isNotEmpty()
     val rolesSummary: String get() = assignments.map { it.role.displayName }.distinct().joinToString(" · ")
     val initials: String
@@ -591,5 +597,50 @@ data class DailyCashClose(
         if (status != CashCloseStatus.SUBMITTED) return false
         if (!user.canViewAllBranches) return false
         return !user.matchesUid(submittedByUid)
+    }
+}
+
+enum class MaterialType(val id: String, val label: String) {
+    SLIDES("SLIDES", "Slides"),
+    PDF_DOC("PDF_DOC", "PDF / Doc"),
+    VIDEO("VIDEO", "Video"),
+    WORKSHEET("WORKSHEET", "Worksheet"),
+    LINK("LINK", "Web Link")
+}
+
+enum class MaterialAudience(val id: String, val label: String) {
+    INSTRUCTORS_ONLY("INSTRUCTORS_ONLY", "Instructors Only"),
+    STUDENTS_AND_PARENTS("STUDENTS_AND_PARENTS", "Students & Parents")
+}
+
+data class TeachingMaterial(
+    val id: String,
+    val title: String,
+    val description: String = "",
+    val url: String,
+    val materialType: MaterialType = MaterialType.LINK,
+    val division: Division = Division.ENGLISH_COURSE,
+    val academicLevel: AcademicLevel? = null,
+    /** null means "ALL" (Official curriculum across all 6 equal Gorontalo branches). */
+    val branch: Branch? = null,
+    val audience: MaterialAudience = MaterialAudience.STUDENTS_AND_PARENTS,
+    val createdByUid: String,
+    val createdByName: String,
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L
+) {
+    val branchIdOrAll: String get() = branch?.id ?: "ALL"
+    val branchDisplayLabel: String get() = branch?.displayName ?: "All 6 Branches"
+
+    fun isVisibleTo(user: PortalUser): Boolean {
+        val branchOk = user.hasProvinceWideAcademicScope || branch == null || branch in user.allBranches
+        if (!branchOk) return false
+        if (user.isEmployee) return true
+        return audience == MaterialAudience.STUDENTS_AND_PARENTS
+    }
+
+    fun canBeDeletedBy(user: PortalUser): Boolean {
+        if (user.canPublishAllBranchMaterials) return true
+        return UserRole.INSTRUCTOR in user.allRoles && user.matchesUid(createdByUid)
     }
 }

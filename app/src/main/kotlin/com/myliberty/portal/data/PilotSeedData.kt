@@ -14,6 +14,8 @@ import com.myliberty.portal.model.DailyCashClose
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
+import com.myliberty.portal.model.MaterialAudience
+import com.myliberty.portal.model.MaterialType
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -30,6 +32,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.TeachingMaterial
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -507,6 +510,54 @@ internal object PilotSeedData {
             verifiedByName = "Kifry Hulalata (Owner)",
             verifyNote = "Verified against daily tuition log.",
             createdAtLabel = "$yesterday 17:15 WITA"
+        )
+    )
+
+    fun teachingMaterials(today: String): MutableList<TeachingMaterial> = mutableListOf(
+        TeachingMaterial(
+            id = "mat_pilot_1",
+            title = "Warrior Speaking Unit 1 — Everyday Introductions",
+            description = "Official Google Slides deck with conversation prompts and pronunciation guide.",
+            url = "https://docs.google.com/presentation/d/myliberty-warrior-unit-1",
+            materialType = MaterialType.SLIDES,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = null,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS,
+            createdByUid = "usr_owner",
+            createdByName = "Kifry Hulalata (Owner)",
+            createdAtLabel = "$today 08:00 WITA",
+            createdAtMillis = System.currentTimeMillis() - 4_000_000L
+        ),
+        TeachingMaterial(
+            id = "mat_pilot_2",
+            title = "Master Debate Rubric & Teacher Answer Key",
+            description = "Instructor-only grading rubric and sample model answers for Master classes.",
+            url = "https://drive.google.com/file/d/myliberty-master-rubric",
+            materialType = MaterialType.PDF_DOC,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.MASTER,
+            branch = null,
+            audience = MaterialAudience.INSTRUCTORS_ONLY,
+            createdByUid = "usr_rina",
+            createdByName = "Rina Suleman",
+            createdAtLabel = "$today 08:30 WITA",
+            createdAtMillis = System.currentTimeMillis() - 2_000_000L
+        ),
+        TeachingMaterial(
+            id = "mat_pilot_3",
+            title = "Kids Phonics Song & Flashcard Practice",
+            description = "5-minute home practice video parents can play with Kindergarten A & B learners.",
+            url = "https://www.youtube.com/watch?v=myliberty-kids-phonics",
+            materialType = MaterialType.VIDEO,
+            division = Division.KIDS_DIVISION,
+            academicLevel = null,
+            branch = Branch.KOTA_GORONTALO,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS,
+            createdByUid = "usr_rina",
+            createdByName = "Rina Suleman",
+            createdAtLabel = "$today 09:00 WITA",
+            createdAtMillis = System.currentTimeMillis() - 1_000_000L
         )
     )
 }

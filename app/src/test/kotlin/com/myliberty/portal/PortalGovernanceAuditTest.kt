@@ -23,6 +23,8 @@ import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.MaterialAudience
+import com.myliberty.portal.model.MaterialType
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.StaffLeaveDayPortion
@@ -1334,5 +1336,89 @@ class PortalGovernanceAuditTest {
         val verified = repo.verifyDailyCashClose(owner, submitted.id, "Receipt checked")
         assertTrue(verified != null && verified.status == CashCloseStatus.VERIFIED)
         assertEquals(owner.uid, verified!!.verifiedByUid)
+    }
+
+    @Test
+    fun teachingMaterials_enforcesHttpsLinksAudiencePrivacyAndAcademicWriteRoles() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val instructor = repo.demoUsers.first { UserRole.INSTRUCTOR in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+
+        // Non-HTTPS URL MUST be rejected
+        val badUrl = repo.addTeachingMaterial(
+            actor = owner,
+            title = "Bad Link",
+            description = "",
+            url = "http://insecure.example.com/file.pdf",
+            materialType = MaterialType.PDF_DOC,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = null,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS
+        )
+        assertTrue("Non-HTTPS URL must be rejected", badUrl == null)
+
+        // Front Office CANNOT publish teaching materials
+        val foAdd = repo.addTeachingMaterial(
+            actor = frontOffice,
+            title = "Front Office Material",
+            description = "",
+            url = "https://drive.google.com/file/d/test",
+            materialType = MaterialType.LINK,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = Branch.KOTA_GORONTALO,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS
+        )
+        assertTrue("Front Office must NOT publish teaching materials", foAdd == null)
+
+        // Regular Instructor CANNOT publish ALL-6-branches material, CAN publish branch material
+        val instrAll = repo.addTeachingMaterial(
+            actor = instructor,
+            title = "Province Deck",
+            description = "",
+            url = "https://docs.google.com/presentation/d/test",
+            materialType = MaterialType.SLIDES,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.ELITE,
+            branch = null,
+            audience = MaterialAudience.INSTRUCTORS_ONLY
+        )
+        assertTrue("Regular Instructor must NOT publish ALL-branches material", instrAll == null)
+
+        val instrPrivate = repo.addTeachingMaterial(
+            actor = instructor,
+            title = "Teacher Answer Key",
+            description = "Internal only",
+            url = "https://drive.google.com/file/d/answer-key",
+            materialType = MaterialType.PDF_DOC,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.ELITE,
+            branch = Branch.KOTA_GORONTALO,
+            audience = MaterialAudience.INSTRUCTORS_ONLY
+        )
+        assertTrue(instrPrivate != null)
+
+        // Student CANNOT see INSTRUCTORS_ONLY materials
+        assertFalse("Student must NOT see INSTRUCTORS_ONLY materials", instrPrivate!!.isVisibleTo(student))
+        assertTrue("Instructor CAN see INSTRUCTORS_ONLY materials", instrPrivate.isVisibleTo(instructor))
+
+        // Owner CAN publish ALL-branches student study guide -> Student CAN see it
+        val publicGuide = repo.addTeachingMaterial(
+            actor = owner,
+            title = "Warrior Study Guide",
+            description = "Public student guide",
+            url = "https://docs.google.com/document/d/warrior-guide",
+            materialType = MaterialType.WORKSHEET,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = null,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS
+        )
+        assertTrue(publicGuide != null && publicGuide.isVisibleTo(student))
+        assertTrue("Instructor can delete own material", repo.deleteTeachingMaterial(instructor, instrPrivate.id) != null)
+        assertTrue("Instructor cannot delete Owner's material", repo.deleteTeachingMaterial(instructor, publicGuide!!.id) == null)
     }
 }

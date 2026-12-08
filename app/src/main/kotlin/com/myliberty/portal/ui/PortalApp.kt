@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TaskAlt
@@ -107,6 +108,7 @@ import com.myliberty.portal.ui.screens.StaffLeaveScreen
 import com.myliberty.portal.ui.screens.StaffTasksScreen
 import com.myliberty.portal.ui.screens.StudentIntakeScreen
 import com.myliberty.portal.ui.screens.StudentProgressScreen
+import com.myliberty.portal.ui.screens.TeachingMaterialsScreen
 import com.myliberty.portal.ui.screens.TimetableScreen
 import com.myliberty.portal.ui.screens.TuitionScreen
 import com.myliberty.portal.ui.theme.AppThemeMode
@@ -248,6 +250,10 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 viewModel.setStaffLeaveOpen(false)
             }
 
+            BackHandler(enabled = !drawerState.isOpen && state.isTeachingMaterialsOpen) {
+                viewModel.setTeachingMaterialsOpen(false)
+            }
+
             BackHandler(
                 enabled = !drawerState.isOpen &&
                     !state.isInstructorAiOpen &&
@@ -257,6 +263,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     !state.isClassManagementOpen &&
                     !state.isStaffTasksOpen &&
                     !state.isStaffLeaveOpen &&
+                    !state.isTeachingMaterialsOpen &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -320,9 +327,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
             val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0 ||
                 openMyTasksCount > 0 || pendingReviewLeaveCount > 0
             val canSeeTuition = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
-            val hasWorkspaceItems = user.canViewStaffTasks || user.canAccessStaffLeave || user.canManageClasses || user.canViewAllBranches ||
-                user.canAccessStudentIntake || canSeeTuition ||
-                user.canOpenProgressReports || user.canUseInstructorAi
+            val hasWorkspaceItems = true
 
             if (showSignOutDialog) {
                 AlertDialog(
@@ -353,11 +358,12 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
 
             val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
                 state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen ||
-                state.isStaffTasksOpen || state.isStaffLeaveOpen
+                state.isStaffTasksOpen || state.isStaffLeaveOpen || state.isTeachingMaterialsOpen
 
             val currentScreenTitle = when {
                 state.isStaffTasksOpen -> "Tasks & Directives"
                 state.isStaffLeaveOpen -> "Staff Leave"
+                state.isTeachingMaterialsOpen -> "Teaching Materials"
                 state.isClassManagementOpen -> "Class Batches"
                 state.isStudentIntakeOpen -> "Student Intake"
                 state.isTuitionOpen -> "Tuition & Receipts"
@@ -553,6 +559,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
+                                NavigationDrawerItem(
+                                    label = { Text("Teaching Materials") },
+                                    icon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
+                                    selected = state.isTeachingMaterialsOpen,
+                                    onClick = { openOverlay { viewModel.setTeachingMaterialsOpen(true) } },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
                             }
 
                             // Section 3: Administration (Strictly Owner & Operational Admin)
@@ -733,6 +746,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         state.isClassManagementOpen -> "overlay_classes"
                                         state.isStaffTasksOpen -> "overlay_tasks"
                                         state.isStaffLeaveOpen -> "overlay_leave"
+                                        state.isTeachingMaterialsOpen -> "overlay_materials"
                                         else -> "tab_${state.selectedTab.name}"
                                     }
 
@@ -803,6 +817,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onSubmitLeave = viewModel::submitStaffLeaveRequest,
                                                 onReviewLeave = viewModel::reviewStaffLeaveRequest,
                                                 onCancelLeave = viewModel::cancelStaffLeaveRequest
+                                            )
+                                            "overlay_materials" -> TeachingMaterialsScreen(
+                                                user = user,
+                                                materials = state.teachingMaterials,
+                                                onBack = { viewModel.setTeachingMaterialsOpen(false) },
+                                                onAddMaterial = viewModel::addTeachingMaterial,
+                                                onDeleteMaterial = viewModel::deleteTeachingMaterial
                                             )
                                             "tab_${PortalTab.HOME.name}" -> HomeScreen(
                                                 state = state,

@@ -235,5 +235,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Front Office Daily Cash Close / Drawer Check (`DailyCashCloseSection.kt`, `TuitionScreen.kt`, `/dailyCashCloses`):**
   - Added a **`Receipts` | `Daily Cash Close`** toggle inside `Tuition & Receipts` for Executives and Front Office (`Operational Admin` explicitly excluded) using deterministic daily IDs (`{branchId}_{YYYY-MM-DD}`), automatic expected-cash calculation from today's Cash Tuition receipts, mandatory discrepancy notes, and **Maker-Checker Executive verification** (`SUBMITTED → VERIFIED`, never self).
   - Added Kotlin unit test (`dailyCashClose_enforcesStrictFinanceRoleAndMakerCheckerVerification`) and live Firestore Rules Emulator Test 17; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
+- **Teaching Materials & Study Links (`TeachingMaterialsScreen.kt`, `/teachingMaterials`):**
+  - Added a **\$0** HTTPS-only Teaching Materials & Study Links hub accessible from the **`☰`** Pop-Out Sidebar, organized by Division and `Warrior → Epic` level with `Instructors Only` privacy vs. `Students & Parents` study guides.
+  - Added Kotlin unit test (`teachingMaterials_enforcesHttpsLinksAudiencePrivacyAndAcademicWriteRoles`) and live Firestore Rules Emulator Test 18; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
 
 

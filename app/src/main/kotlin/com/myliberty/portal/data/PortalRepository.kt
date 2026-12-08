@@ -19,6 +19,8 @@ import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
 import com.myliberty.portal.model.KioskScanConfirmation
 import com.myliberty.portal.model.KioskScanOutcome
+import com.myliberty.portal.model.MaterialAudience
+import com.myliberty.portal.model.MaterialType
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -35,6 +37,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.TeachingMaterial
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -66,6 +69,7 @@ class PortalRepository {
     val staffTasks: MutableList<StaffTask> = PilotSeedData.staffTasks(today)
     val staffLeaveRequests: MutableList<StaffLeaveRequest> = PilotSeedData.staffLeaveRequests(today)
     val dailyCashCloses: MutableList<DailyCashClose> = PilotSeedData.dailyCashCloses(yesterday)
+    val teachingMaterials: MutableList<TeachingMaterial> = PilotSeedData.teachingMaterials(today)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -98,6 +102,7 @@ class PortalRepository {
         staffTasks.clear()
         staffLeaveRequests.clear()
         dailyCashCloses.clear()
+        teachingMaterials.clear()
     }
 
     /**
@@ -132,6 +137,8 @@ class PortalRepository {
         staffLeaveRequests.addAll(PilotSeedData.staffLeaveRequests(today))
         dailyCashCloses.clear()
         dailyCashCloses.addAll(PilotSeedData.dailyCashCloses(yesterday))
+        teachingMaterials.clear()
+        teachingMaterials.addAll(PilotSeedData.teachingMaterials(today))
     }
 
     /**
@@ -167,6 +174,8 @@ class PortalRepository {
         staffLeaveRequests.addAll(snapshot.staffLeaveRequests)
         dailyCashCloses.clear()
         dailyCashCloses.addAll(snapshot.dailyCashCloses)
+        teachingMaterials.clear()
+        teachingMaterials.addAll(snapshot.teachingMaterials)
     }
 
     fun scanBadgeAtKiosk(
@@ -1627,6 +1636,71 @@ class PortalRepository {
             reason = updated.verifyNote.ifBlank { "Verified by ${actor.displayName}" }
         )
         return updated
+    }
+
+    /**
+     * Teaching Materials & Study Links ($0 HTTPS links only):
+     * - Owner & Instructor Leader can publish for any branch or ALL 6 branches.
+     * - Instructor can publish for their assigned branch(es) and delete their own links.
+     */
+    fun addTeachingMaterial(
+        actor: PortalUser,
+        title: String,
+        description: String,
+        url: String,
+        materialType: MaterialType,
+        division: Division,
+        academicLevel: AcademicLevel?,
+        branch: Branch?,
+        audience: MaterialAudience
+    ): TeachingMaterial? {
+        if (!actor.canManageTeachingMaterials) return null
+        val cleanTitle = title.trim()
+        val cleanUrl = url.trim()
+        if (cleanTitle.isBlank() || !cleanUrl.startsWith("https://") || cleanUrl.length < 10) return null
+        if (branch == null && !actor.canPublishAllBranchMaterials) return null
+        if (branch != null && !actor.canPublishAllBranchMaterials && branch !in actor.allBranches) return null
+
+        val nowMillis = System.currentTimeMillis()
+        val created = TeachingMaterial(
+            id = "mat_${nowMillis}_${UUID.randomUUID().toString().take(6)}",
+            title = cleanTitle.take(160),
+            description = description.trim().take(400),
+            url = cleanUrl.take(500),
+            materialType = materialType,
+            division = division,
+            academicLevel = if (division.hasAcademicLevels) academicLevel else null,
+            branch = branch,
+            audience = audience,
+            createdByUid = actor.uid,
+            createdByName = actor.displayName,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = nowMillis
+        )
+        teachingMaterials.add(0, created)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Teaching Material Added",
+            detail = "${created.title} (${division.displayName}, ${created.branchDisplayLabel})",
+            reason = "Audience: ${audience.label}"
+        )
+        return created
+    }
+
+    fun deleteTeachingMaterial(actor: PortalUser, materialId: String): TeachingMaterial? {
+        val idx = teachingMaterials.indexOfFirst { it.id == materialId }
+        if (idx < 0) return null
+        val existing = teachingMaterials[idx]
+        if (!existing.canBeDeletedBy(actor)) return null
+
+        teachingMaterials.removeAt(idx)
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Teaching Material Deleted",
+            detail = "${existing.title} (${existing.branchDisplayLabel})",
+            reason = "Removed by ${actor.displayName}"
+        )
+        return existing
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {

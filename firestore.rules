@@ -267,6 +267,23 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //   - updatedAt: timestamp (required, == request.time on create and update)
 //
+// Collection: teachingMaterials (Teaching Materials & Study Links — $0 HTTPS links only, IMMUTABLE)
+// Document ID: materialId (must equal data.id)
+// Fields (exact 13-key schema):
+//   - id: string (required, == materialId)
+//   - title: string (required, 1..160 chars)
+//   - description: string (required, 0..400 chars)
+//   - url: string (required, 9..500 chars, MUST match ^https://.+)
+//   - materialType: string (required, SLIDES | PDF_DOC | VIDEO | WORKSHEET | LINK)
+//   - divisionId: string (required, english_course | kids_division | toefl | professional_school)
+//   - academicLevel: string | null (required key, null OR warrior | elite | master | grand_master | epic)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches OR 'ALL')
+//   - audience: string (required, INSTRUCTORS_ONLY | STUDENTS_AND_PARENTS)
+//   - createdByUid: string (required, 1..128 chars, == request.auth.uid on create)
+//   - createdByName: string (required, 1..100 chars)
+//   - createdAtMillis: int (required)
+//   - createdAt: timestamp (required, == request.time on create)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1495,6 +1512,91 @@ service cloud.firestore {
       return userExists && isExec && isNotSelf;
     }
 
+    function isValidTeachingMaterial(data, materialId) {
+      return data.keys().hasOnly([
+               'id', 'title', 'description', 'url', 'materialType',
+               'divisionId', 'academicLevel', 'branchId', 'audience',
+               'createdByUid', 'createdByName', 'createdAtMillis', 'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'title', 'description', 'url', 'materialType',
+               'divisionId', 'academicLevel', 'branchId', 'audience',
+               'createdByUid', 'createdByName', 'createdAtMillis', 'createdAt'
+             ]) &&
+             data.id is string &&
+             data.id == materialId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             data.description is string &&
+             data.description.size() <= 400 &&
+             data.url is string &&
+             data.url.size() >= 9 &&
+             data.url.size() <= 500 &&
+             data.url.matches('^https://.+') &&
+             data.materialType is string &&
+             data.materialType in ['SLIDES', 'PDF_DOC', 'VIDEO', 'WORKSHEET', 'LINK'] &&
+             isValidDivision(data.divisionId) &&
+             (data.academicLevel == null || isValidAcademicLevel(data.academicLevel)) &&
+             data.branchId is string &&
+             (data.branchId == 'ALL' || isValidBranchId(data.branchId)) &&
+             data.audience is string &&
+             data.audience in ['INSTRUCTORS_ONLY', 'STUDENTS_AND_PARENTS'] &&
+             data.createdByUid is string &&
+             data.createdByUid.size() >= 1 &&
+             data.createdByUid.size() <= 128 &&
+             data.createdByName is string &&
+             data.createdByName.size() >= 1 &&
+             data.createdByName.size() <= 100 &&
+             data.createdAtMillis is int &&
+             data.createdAt is timestamp;
+    }
+
+    function canReadTeachingMaterial(branchId, audience) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isProvinceAcademicReader = roles.hasAny([
+        'owner', 'director', 'vice_director', 'instructor_leader'
+      ]);
+      let isOtherEmployee = roles.hasAny([
+        'division_manager', 'operational_leader', 'front_office',
+        'operational_admin', 'janitor', 'instructor',
+        'division_marketing', 'social_media_marketing'
+      ]);
+      let inBranchScope = branchId == 'ALL' || branchId in branches;
+      return userExists &&
+             (isProvinceAcademicReader ||
+              (isOtherEmployee && inBranchScope) ||
+              (audience == 'STUDENTS_AND_PARENTS' && inBranchScope));
+    }
+
+    function canCreateTeachingMaterial(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'instructor_leader']) ||
+              ('instructor' in roles &&
+               branchId != 'ALL' &&
+               branchId in branches));
+    }
+
+    function canDeleteTeachingMaterial(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'instructor_leader']) ||
+              ('instructor' in roles &&
+               existing.createdByUid == request.auth.uid));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -2042,7 +2144,34 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 17. Default Deny Catch-All
+    // 17. /teachingMaterials/{materialId} (Teaching Materials & Study Links)
+    // ===============================================================
+    match /teachingMaterials/{materialId} {
+      // Executives and Instructor Leaders read all materials across all 6 equal
+      // Gorontalo branches and 'ALL' (both audiences). Other employees read
+      // both audiences for 'ALL' or their assigned branches. Students & Parents
+      // read ONLY 'STUDENTS_AND_PARENTS' materials for 'ALL' or their assigned branches.
+      allow read: if canReadTeachingMaterial(resource.data.branchId, resource.data.audience);
+
+      // STRICT: ONLY owner or instructor_leader (any of the 6 equal Gorontalo branches
+      // or 'ALL'), or branch-scoped instructor (assigned branches only, never 'ALL')
+      // may publish new HTTPS study links.
+      allow create: if isAuthenticated() &&
+                       isValidTeachingMaterial(request.resource.data, materialId) &&
+                       request.resource.data.createdByUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       canCreateTeachingMaterial(request.resource.data.branchId);
+
+      // Immutable study links — delete and re-publish if a link needs to change.
+      allow update: if false;
+
+      // Owner or Instructor Leader may delete any material; an Instructor may
+      // delete only materials they created.
+      allow delete: if canDeleteTeachingMaterial(resource.data);
+    }
+
+    // ===============================================================
+    // 18. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

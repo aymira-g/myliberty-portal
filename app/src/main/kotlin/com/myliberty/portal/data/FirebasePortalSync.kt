@@ -25,6 +25,8 @@ import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.MaterialAudience
+import com.myliberty.portal.model.MaterialType
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -41,6 +43,7 @@ import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.StudentAttendanceRecord
 import com.myliberty.portal.model.StudentProgressReport
+import com.myliberty.portal.model.TeachingMaterial
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
@@ -61,7 +64,8 @@ data class CloudSnapshot(
     val progressReports: List<StudentProgressReport> = emptyList(),
     val staffTasks: List<StaffTask> = emptyList(),
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
-    val dailyCashCloses: List<DailyCashClose> = emptyList()
+    val dailyCashCloses: List<DailyCashClose> = emptyList(),
+    val teachingMaterials: List<TeachingMaterial> = emptyList()
 )
 
 /**
@@ -470,6 +474,29 @@ class FirebasePortalSync(
                 .mapNotNull { parseDailyCashClose(it) }
         }.getOrDefault(emptyList())
 
+        // 14. Teaching Materials & Study Links ($0 HTTPS links)
+        val teachingMaterials = runCatching {
+            val allowedBranches = (branchIds + "ALL").distinct().take(10)
+            val snap = when {
+                user.hasProvinceWideAcademicScope ->
+                    db.collection("teachingMaterials")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(120).get().await()
+                user.isEmployee ->
+                    db.collection("teachingMaterials")
+                        .whereIn("branchId", allowedBranches)
+                        .limit(120).get().await()
+                else ->
+                    db.collection("teachingMaterials")
+                        .whereEqualTo("audience", MaterialAudience.STUDENTS_AND_PARENTS.id)
+                        .whereIn("branchId", allowedBranches)
+                        .limit(80).get().await()
+            }
+            snap.documents
+                .sortedByDescending { it.getLong("createdAtMillis") ?: it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                .mapNotNull { parseTeachingMaterial(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -483,7 +510,8 @@ class FirebasePortalSync(
             progressReports = progressReports,
             staffTasks = staffTasks,
             staffLeaveRequests = staffLeaveRequests,
-            dailyCashCloses = dailyCashCloses
+            dailyCashCloses = dailyCashCloses,
+            teachingMaterials = teachingMaterials
         )
     }
 
@@ -1314,6 +1342,59 @@ class FirebasePortalSync(
             verifiedByName = doc.getString("verifiedByName"),
             verifyNote = doc.getString("verifyNote").orEmpty(),
             createdAtLabel = WitaClock.formatDateTimeWita(ts)
+        )
+    }
+
+    suspend fun pushTeachingMaterial(material: TeachingMaterial): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "id" to material.id,
+            "title" to material.title,
+            "description" to material.description,
+            "url" to material.url,
+            "materialType" to material.materialType.id,
+            "divisionId" to material.division.id,
+            "academicLevel" to material.academicLevel?.id,
+            "branchId" to material.branchIdOrAll,
+            "audience" to material.audience.id,
+            "createdByUid" to actorUid,
+            "createdByName" to material.createdByName,
+            "createdAtMillis" to material.createdAtMillis,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("teachingMaterials").document(material.id).set(payload).await()
+    }
+
+    suspend fun deleteTeachingMaterial(materialId: String): Result<Unit> = runCatching {
+        db.collection("teachingMaterials").document(materialId).delete().await()
+    }
+
+    private fun parseTeachingMaterial(doc: DocumentSnapshot): TeachingMaterial? {
+        val title = doc.getString("title") ?: return null
+        val url = doc.getString("url") ?: return null
+        val branchId = doc.getString("branchId") ?: "ALL"
+        val branch = if (branchId == "ALL") null else Branch.entries.firstOrNull { it.id == branchId }
+        val division = Division.entries.firstOrNull { it.id == doc.getString("divisionId") } ?: Division.ENGLISH_COURSE
+        val level = AcademicLevel.entries.firstOrNull { it.id == doc.getString("academicLevel") }
+        val type = MaterialType.entries.firstOrNull { it.id == doc.getString("materialType") } ?: MaterialType.LINK
+        val audience = MaterialAudience.entries.firstOrNull { it.id == doc.getString("audience") }
+            ?: MaterialAudience.STUDENTS_AND_PARENTS
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        val createdAtMillis = doc.getLong("createdAtMillis") ?: ts.time
+        return TeachingMaterial(
+            id = doc.id,
+            title = title,
+            description = doc.getString("description").orEmpty(),
+            url = url,
+            materialType = type,
+            division = division,
+            academicLevel = level,
+            branch = branch,
+            audience = audience,
+            createdByUid = doc.getString("createdByUid").orEmpty(),
+            createdByName = doc.getString("createdByName") ?: "Instructor",
+            createdAtLabel = WitaClock.formatDateTimeWita(ts),
+            createdAtMillis = createdAtMillis
         )
     }
 }
