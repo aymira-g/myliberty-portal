@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
@@ -58,8 +60,6 @@ import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.components.LibertySubScreenTopBar
-import com.myliberty.portal.ui.theme.LibertyNavy
-import com.myliberty.portal.ui.theme.LibertyNavyLight
 import com.myliberty.portal.ui.theme.StatusError
 import com.myliberty.portal.ui.theme.StatusSuccess
 import com.myliberty.portal.ui.theme.StatusSuccessContainer
@@ -70,6 +70,7 @@ import com.myliberty.portal.ui.theme.StatusWarningContainer
 fun TeachingMaterialsScreen(
     user: PortalUser,
     materials: List<TeachingMaterial>,
+    parentIndonesianMode: Boolean = false,
     onBack: () -> Unit,
     onAddMaterial: (
         title: String,
@@ -83,19 +84,33 @@ fun TeachingMaterialsScreen(
     ) -> Unit,
     onDeleteMaterial: (String) -> Unit
 ) {
+    val isParentId = user.isParent && !user.isEmployee && parentIndonesianMode
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedDivision by remember { mutableStateOf<Division?>(null) }
+    var selectedLevel by remember { mutableStateOf<AcademicLevel?>(null) }
+    var linkError by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TeachingMaterial?>(null) }
+
+    val branchFilterOptions = remember(user.uid, user.canViewAllBranches, user.hasProvinceWideAcademicScope, user.allBranches) {
+        when {
+            user.canViewAllBranches || user.hasProvinceWideAcademicScope -> listOf<Branch?>(null) + Branch.entries
+            user.allBranches.size > 1 -> listOf<Branch?>(null) + user.allBranches
+            else -> emptyList()
+        }
+    }
+    var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
 
     val visibleMaterials = remember(materials, user) {
         materials.filter { it.isVisibleTo(user) }
     }
-    val filtered = remember(visibleMaterials, selectedDivision, searchQuery) {
+    val filtered = remember(visibleMaterials, selectedDivision, selectedLevel, selectedBranchFilter, searchQuery) {
         val q = searchQuery.trim().lowercase()
         visibleMaterials
+            .filter { selectedBranchFilter == null || it.branch == null || it.branch == selectedBranchFilter }
             .filter { selectedDivision == null || it.division == selectedDivision }
+            .filter { selectedLevel == null || it.academicLevel == null || it.academicLevel == selectedLevel }
             .filter { m ->
                 if (q.isBlank()) true
                 else m.title.lowercase().contains(q) ||
@@ -105,6 +120,8 @@ fun TeachingMaterialsScreen(
             }
             .sortedByDescending { it.createdAtMillis }
     }
+    val sparkLimit = if (user.isEmployee) 120 else 80
+    val hitSparkQueryWindow = materials.size >= sparkLimit
 
     Column(modifier = Modifier.fillMaxSize()) {
         LibertySubScreenTopBar(
@@ -131,12 +148,58 @@ fun TeachingMaterialsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (isParentId) {
+                item {
+                    Text(
+                        text = "Materi & Tautan Belajar",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (branchFilterOptions.size > 1) {
+                item {
+                    LibertyDropdown(
+                        label = "Branch Scope",
+                        selectedText = selectedBranchFilter?.displayName ?: "All 6 Gorontalo Branches",
+                        options = branchFilterOptions,
+                        optionLabel = { it?.displayName ?: "All 6 Gorontalo Branches" },
+                        onSelect = { selectedBranchFilter = it }
+                    )
+                }
+            }
+
             item {
                 LibertySearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = "Search lesson slides, worksheets, or Warrior–Epic levels..."
+                    placeholder = if (isParentId) {
+                        "Cari slide, lembar latihan, atau level belajar..."
+                    } else {
+                        "Search lesson slides, worksheets, or Warrior–Epic levels..."
+                    }
                 )
+            }
+
+            linkError?.let { err ->
+                item {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusError
+                    )
+                }
+            }
+
+            if (hitSparkQueryWindow) {
+                item {
+                    Text(
+                        text = "Showing the latest $sparkLimit links (Spark \$0 quota window).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             item {
@@ -148,15 +211,45 @@ fun TeachingMaterialsScreen(
                 ) {
                     FilterChip(
                         selected = selectedDivision == null,
-                        onClick = { selectedDivision = null },
-                        label = { Text("All Divisions") }
+                        onClick = {
+                            selectedDivision = null
+                            selectedLevel = null
+                        },
+                        label = { Text(if (isParentId) "Semua Divisi" else "All Divisions") }
                     )
                     Division.entries.forEach { div ->
                         FilterChip(
                             selected = selectedDivision == div,
-                            onClick = { selectedDivision = div },
+                            onClick = {
+                                selectedDivision = div
+                                if (!div.hasAcademicLevels) selectedLevel = null
+                            },
                             label = { Text(div.displayName) }
                         )
+                    }
+                }
+            }
+
+            if (selectedDivision == null || selectedDivision?.hasAcademicLevels == true) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedLevel == null,
+                            onClick = { selectedLevel = null },
+                            label = { Text(if (isParentId) "Semua Level" else "All Levels") }
+                        )
+                        AcademicLevel.entries.forEach { lvl ->
+                            FilterChip(
+                                selected = selectedLevel == lvl,
+                                onClick = { selectedLevel = lvl },
+                                label = { Text(lvl.displayName) }
+                            )
+                        }
                     }
                 }
             }
@@ -165,22 +258,38 @@ fun TeachingMaterialsScreen(
                 item {
                     LibertyEmptyStateCard(
                         icon = Icons.Rounded.MenuBook,
-                        title = "No teaching materials yet",
-                        subtitle = if (user.canManageTeachingMaterials) {
-                            "Tap '+ Add Link' to share Google Drive, Slides, PDF, or YouTube links (\$0 cost)."
-                        } else {
-                            "Study links and lesson handouts shared by your instructors will appear here."
+                        title = if (isParentId) "Belum ada materi belajar" else "No teaching materials yet",
+                        subtitle = when {
+                            user.canManageTeachingMaterials -> "Tap '+ Add Link' to share Google Drive, Slides, PDF, or YouTube links (\$0 cost)."
+                            isParentId -> "Tautan materi dan latihan yang dibagikan guru akan tampil di sini."
+                            else -> "Study links and lesson handouts shared by your instructors will appear here."
                         }
                     )
                 }
             } else {
                 items(filtered, key = { it.id }) { item ->
+                    val shareMessage = item.buildPublicShareMessage()
                     TeachingMaterialCard(
                         item = item,
+                        isParentId = isParentId,
                         canDelete = item.canBeDeletedBy(user),
                         onOpenLink = {
-                            runCatching {
+                            linkError = null
+                            val res = runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
+                            }
+                            if (res.isFailure) {
+                                linkError = "Could not open link on this device: ${item.url}"
+                            }
+                        },
+                        onShareLink = shareMessage?.let { msg ->
+                            {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, item.title)
+                                    putExtra(Intent.EXTRA_TEXT, msg)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share Study Link"))
                             }
                         },
                         onDeleteClick = { pendingDelete = item }
@@ -225,14 +334,16 @@ fun TeachingMaterialsScreen(
 @Composable
 private fun TeachingMaterialCard(
     item: TeachingMaterial,
+    isParentId: Boolean = false,
     canDelete: Boolean,
     onOpenLink: () -> Unit,
+    onShareLink: (() -> Unit)? = null,
     onDeleteClick: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,8 +360,8 @@ private fun TeachingMaterialCard(
                 ) {
                     LibertyStatusBadge(
                         text = item.materialType.label,
-                        containerColor = LibertyNavyLight,
-                        contentColor = LibertyNavy
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     item.academicLevel?.let { lvl ->
                         LibertyStatusBadge(
@@ -267,14 +378,26 @@ private fun TeachingMaterialCard(
                         )
                     }
                 }
-                if (canDelete) {
-                    IconButton(onClick = onDeleteClick, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Rounded.Delete,
-                            contentDescription = "Delete material",
-                            tint = StatusError.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onShareLink != null) {
+                        IconButton(onClick = onShareLink, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = "Share study link",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (canDelete) {
+                        IconButton(onClick = onDeleteClick, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Delete material",
+                                tint = StatusError.copy(alpha = 0.8f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -306,7 +429,7 @@ private fun TeachingMaterialCard(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Open Resource Link")
+                Text(if (isParentId) "Buka Tautan Materi" else "Open Resource Link")
             }
         }
     }
@@ -341,7 +464,7 @@ private fun AddTeachingMaterialDialog(
     }
     var selectedBranch by remember { mutableStateOf<Branch?>(branchOptions.firstOrNull()) }
 
-    val urlValid = url.trim().startsWith("https://") && url.trim().length >= 10
+    val urlValid = PortalRepository.isValidHttpsMaterialUrl(url)
 
     AlertDialog(
         onDismissRequest = onDismiss,

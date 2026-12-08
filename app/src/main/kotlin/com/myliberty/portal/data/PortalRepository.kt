@@ -1857,7 +1857,7 @@ class PortalRepository {
         if (!actor.canManageTeachingMaterials) return null
         val cleanTitle = title.trim()
         val cleanUrl = url.trim()
-        if (cleanTitle.isBlank() || !cleanUrl.startsWith("https://") || cleanUrl.length < 10) return null
+        if (cleanTitle.isBlank() || !isValidHttpsMaterialUrl(cleanUrl)) return null
         if (branch == null && !actor.canPublishAllBranchMaterials) return null
         if (branch != null && !actor.canPublishAllBranchMaterials && branch !in actor.allBranches) return null
 
@@ -2034,5 +2034,13 @@ class PortalRepository {
                 reason = reason
             )
         )
+    }
+
+    companion object {
+        private val HTTPS_URL_REGEX = Regex("""^https://[^\s/]+\.[^\s]+$""")
+        fun isValidHttpsMaterialUrl(raw: String): Boolean {
+            val clean = raw.trim()
+            return clean.length in 10..500 && HTTPS_URL_REGEX.matches(clean)
+        }
     }
 }

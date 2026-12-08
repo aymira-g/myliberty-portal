@@ -819,6 +819,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                             "overlay_${PortalOverlay.TEACHING_MATERIALS.name}" -> TeachingMaterialsScreen(
                                                 user = user,
                                                 materials = state.teachingMaterials,
+                                                parentIndonesianMode = state.parentIndonesianMode,
                                                 onBack = viewModel::closeAllOverlays,
                                                 onAddMaterial = viewModel::addTeachingMaterial,
                                                 onDeleteMaterial = viewModel::deleteTeachingMaterial

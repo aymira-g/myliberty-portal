@@ -332,11 +332,16 @@ fun PortalViewModel.addTeachingMaterial(
         viewModelScope.launch {
             val res = firebaseSync.pushTeachingMaterial(created)
             val auditBranch = created.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             if (res.isFailure) {
+                repository.teachingMaterials.removeAll { it.id == created.id }
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud save failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        teachingMaterials = repository.teachingMaterials.toList(),
+                        bannerMessage = "Cloud save failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+            } else {
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             }
         }
     }
@@ -358,11 +363,18 @@ fun PortalViewModel.deleteTeachingMaterial(materialId: String) {
         viewModelScope.launch {
             val res = firebaseSync.deleteTeachingMaterial(removed.id)
             val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud delete failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                if (repository.teachingMaterials.none { it.id == removed.id }) {
+                    repository.teachingMaterials.add(0, removed)
                 }
+                _uiState.update {
+                    it.copy(
+                        teachingMaterials = repository.teachingMaterials.toList(),
+                        bannerMessage = "Cloud delete failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
+                }
+            } else {
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             }
         }
     }

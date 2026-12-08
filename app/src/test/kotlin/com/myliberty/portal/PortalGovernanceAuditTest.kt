@@ -2071,4 +2071,41 @@ class PortalGovernanceAuditTest {
         assertTrue("Instructor must NOT delete progress reports", repo.deleteProgressReport(r2.id, instructor) == null)
         assertTrue("Owner CAN delete progress report entered in error", repo.deleteProgressReport(r2.id, owner) != null)
     }
+
+    @Test
+    fun teachingMaterialsAuditUpgrades_enforceStrictHttpsUrlAndInstructorOnlyShareGuard() {
+        assertTrue(PortalRepository.isValidHttpsMaterialUrl("https://drive.google.com/file/d/abc"))
+        assertFalse("URL with spaces must be rejected", PortalRepository.isValidHttpsMaterialUrl("https://drive.google.com/my file"))
+        assertFalse("URL without domain dot must be rejected", PortalRepository.isValidHttpsMaterialUrl("https://notadomain"))
+        assertFalse("HTTP link must be rejected", PortalRepository.isValidHttpsMaterialUrl("http://drive.google.com/a"))
+
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val internalGuide = repo.addTeachingMaterial(
+            actor = owner,
+            title = "Answer Key",
+            description = "Teachers only",
+            url = "https://docs.google.com/document/d/key1",
+            materialType = MaterialType.PDF_DOC,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = null,
+            audience = MaterialAudience.INSTRUCTORS_ONLY
+        )
+        assertTrue(internalGuide != null)
+        assertTrue("Instructors Only material must NEVER build a public share message", internalGuide!!.buildPublicShareMessage() == null)
+
+        val publicGuide = repo.addTeachingMaterial(
+            actor = owner,
+            title = "Unit 1 Study Sheet",
+            description = "Practice at home",
+            url = "https://docs.google.com/document/d/unit1",
+            materialType = MaterialType.WORKSHEET,
+            division = Division.ENGLISH_COURSE,
+            academicLevel = AcademicLevel.WARRIOR,
+            branch = null,
+            audience = MaterialAudience.STUDENTS_AND_PARENTS
+        )
+        assertTrue(publicGuide?.buildPublicShareMessage()?.contains("https://docs.google.com/document/d/unit1") == true)
+    }
 }

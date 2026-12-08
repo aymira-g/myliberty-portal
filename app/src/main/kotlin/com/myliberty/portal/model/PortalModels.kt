@@ -706,6 +706,23 @@ data class TeachingMaterial(
         if (user.canPublishAllBranchMaterials) return true
         return UserRole.INSTRUCTOR in user.allRoles && user.matchesUid(createdByUid)
     }
+
+    /**
+     * Builds a shareable WhatsApp/text message ONLY for public Students & Parents materials.
+     * Enforces privacy in logic by returning null for INSTRUCTORS_ONLY resources.
+     */
+    fun buildPublicShareMessage(): String? {
+        if (audience == MaterialAudience.INSTRUCTORS_ONLY) return null
+        return buildString {
+            appendLine("*MY LIBERTY INTERNATIONAL ENGLISH SCHOOL*")
+            appendLine("${materialType.label}: *$title*")
+            append("${division.displayName}")
+            academicLevel?.let { append(" · ${it.displayName}") }
+            appendLine()
+            if (description.isNotBlank()) appendLine(description)
+            appendLine("Link: $url")
+        }.trim()
+    }
 }
 
 enum class BranchEventType(val id: String, val label: String) {
