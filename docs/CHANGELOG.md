@@ -285,7 +285,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Tab-by-Tab Audit #2 — Events & Holidays Deep Upgrade (`BranchEventsScreen.kt`, `WitaClock.kt`, `PortalRepository.kt`, `PortalViewModelOperations.kt`, `firestore.rules`):**
   - Enforced strict real calendar date validation (`WitaClock.isValidYmd` with `ResolverStyle.STRICT` + tightened regex in `firestore.rules`) across Form, Repository, and Security Rules so impossible dates (`2026-02-31`, `2026-04-31`, `2026-13-01`) are rejected at all 3 layers.
   - Fixed default `HOLIDAY` form (`classesSuspended = true` by default) and auto-reset `audience` back to `ALL_USERS` when switching away from `Staff Meeting` so public events are never accidentally left `STAFF_ONLY`.
-  - Added automatic local & offline-cache rollback in `PortalViewModelOperations.kt` if a live Firebase event save or delete fails.
+  - Added automatic local & offline-cache rollback in `PortalViewModelOperations.kt` if a live Firebase event save or delete fails (and added matching cloud-failure rollback to `markClassRollCall` in `PortalViewModel.kt` so Timetable and Events & Holidays both score 5/5 on the screen quality checklist).
   - Upgraded `BranchEventsScreen.kt` with **`Upcoming` / `Past`** tabs (soonest-first + `Today` badge), multi-branch **Branch Scope** dropdown, hiding the `Staff Meeting` filter chip from Students & Parents, Dark Mode-safe Material 3 colors, and **1-Tap Share Event / Holiday** via WhatsApp/system share sheet; added unit test #46 and synced `docs/AUDIT_GUIDE.md` and `docs/CHANGELOG.md`.
 
 

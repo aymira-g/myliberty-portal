@@ -1300,6 +1300,9 @@ class PortalViewModel(
         val user = state.currentUser ?: return
         if (!user.canTakeClassRollCall) return
         val actor = "${user.displayName} (${user.rolesSummary})"
+        val previousRecord = repository.studentAttendance.firstOrNull {
+            it.id == "cls_${entry.id}_${studentUid}_${WitaClock.todayYmd()}"
+        }
         val result = repository.markClassRollCall(entry, studentUid, status, actor) ?: return
         val (record, isUpdate) = result
         val latestAudit = if (isUpdate) repository.auditLogs.firstOrNull() else null
@@ -1323,11 +1326,26 @@ class PortalViewModel(
                 } else {
                     firebaseSync.syncStudentAttendance(record)
                 }
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, entry.branch.id) } ?: Result.success(Unit)
-                if (attRes.isFailure || auditRes.isFailure) {
-                    val err = attRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (attRes.isFailure) {
+                    val idx = repository.studentAttendance.indexOfFirst { it.id == record.id }
+                    if (previousRecord != null) {
+                        if (idx >= 0) repository.studentAttendance[idx] = previousRecord
+                        else repository.studentAttendance.add(0, previousRecord)
+                    } else if (idx >= 0) {
+                        repository.studentAttendance.removeAt(idx)
+                    }
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Roll Call): ${err?.localizedMessage ?: "rejected"}")
+                        it.copy(
+                            studentAttendance = repository.studentAttendance.toList(),
+                            bannerMessage = "Cloud save failed (Roll Call): ${attRes.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, entry.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Roll Call Audit): ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 } else {
                     _uiState.update {
