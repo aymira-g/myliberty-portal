@@ -153,6 +153,46 @@ test('Flow 1 (Owner): Notice Board, Add/Promote/Edit/Deactivate Student, Guardia
   assert.equal((await getDoc(ttRef)).data().room, 'Room 201');
   await deleteDoc(ttRef);
   assert.equal((await getDoc(ttRef)).exists(), false);
+
+  // 1E. Staff Tasks & Teaching Materials: Owner creates ALL-6-branches directive & public study link
+  const nowMs = Date.now();
+  await setDoc(doc(db, 'staffTasks', 'tsk_e2e_owner_all'), {
+    id: 'tsk_e2e_owner_all',
+    branchId: 'ALL',
+    title: 'Verify all branch QR badges',
+    details: 'Province-wide pilot check',
+    taskType: 'DIRECTIVE',
+    priority: 'URGENT',
+    isPinned: true,
+    assigneeType: 'ALL_STAFF',
+    assigneeValue: 'all',
+    assigneeName: 'All 6 Branches Staff',
+    dueDateWita: TODAY_YMD,
+    completed: false,
+    completedByUid: null,
+    completedByName: null,
+    completedAtMillis: null,
+    createdByUid: ownerUid,
+    createdByName: 'Sandbox Owner',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'teachingMaterials', 'mat_e2e_pub'), {
+    id: 'mat_e2e_pub',
+    title: 'Warrior Unit 1 Study Slides',
+    description: 'Official student slides',
+    url: 'https://docs.google.com/presentation/d/myliberty-e2e-pub',
+    materialType: 'SLIDES',
+    divisionId: 'english_course',
+    academicLevel: 'warrior',
+    branchId: 'ALL',
+    audience: 'STUDENTS_AND_PARENTS',
+    createdByUid: ownerUid,
+    createdByName: 'Sandbox Owner',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+  });
 });
 
 test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Student Arrival', async () => {
@@ -311,6 +351,54 @@ test('Flow 2 (Front Office): Branch Notice Scope + Kiosk Employee Clock-In & Stu
   );
   await updateDoc(batchRef, { enrolledStudentIds: [] });
   await deleteDoc(batchRef);
+
+  // 2G. Staff Tasks, Staff Leave & Daily Cash Close: Front Office completes task, submits leave, and closes drawer
+  const nowMs = Date.now();
+  await updateDoc(doc(db, 'staffTasks', 'tsk_e2e_owner_all'), {
+    completed: true,
+    completedByUid: foUid,
+    completedByName: 'Sandbox Front Office',
+    completedAtMillis: nowMs,
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'staffLeaveRequests', 'lv_e2e_fo_1'), {
+    id: 'lv_e2e_fo_1',
+    staffUid: foUid,
+    staffName: 'Sandbox Front Office',
+    roleLabel: 'Front Office',
+    branchId: 'kota_gorontalo',
+    leaveType: 'IZIN',
+    startDateWita: TODAY_YMD,
+    endDateWita: TODAY_YMD,
+    dayPortion: 'HALF_DAY_PM',
+    reason: 'Clinic follow-up',
+    status: 'PENDING',
+    reviewedByUid: null,
+    reviewedByName: null,
+    reviewNote: '',
+    createdAtMillis: nowMs,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'dailyCashCloses', `kota_gorontalo_${TODAY_YMD}`), {
+    id: `kota_gorontalo_${TODAY_YMD}`,
+    branchId: 'kota_gorontalo',
+    dateWita: TODAY_YMD,
+    expectedCashIdr: 500000,
+    countedCashIdr: 500000,
+    varianceIdr: 0,
+    cashReceiptCount: 1,
+    hasDiscrepancy: false,
+    note: 'Matched drawer',
+    status: 'SUBMITTED',
+    submittedByUid: foUid,
+    submittedByName: 'Sandbox Front Office',
+    verifiedByUid: null,
+    verifiedByName: null,
+    verifyNote: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 });
 
 test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + No Self-Approval', async () => {
@@ -407,6 +495,32 @@ test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + N
   });
   await updateDoc(opsLeadBatchRef, { enrolledStudentIds: [] });
   await deleteDoc(opsLeadBatchRef);
+
+  // 3F. Staff Leave Maker-Checker (Op Leader approves Front Office's leave) + Instructors-Only Teaching Material
+  await updateDoc(doc(db, 'staffLeaveRequests', 'lv_e2e_fo_1'), {
+    status: 'APPROVED',
+    reviewedByUid: instrUid,
+    reviewedByName: 'Sandbox Instructor & Parent',
+    reviewNote: 'Approved for afternoon shift cover',
+    updatedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(doc(db, 'staffLeaveRequests', 'lv_e2e_fo_1'))).data().status, 'APPROVED');
+
+  await setDoc(doc(db, 'teachingMaterials', 'mat_e2e_priv'), {
+    id: 'mat_e2e_priv',
+    title: 'Master Answer Key (Staff Only)',
+    description: 'Internal teacher rubric',
+    url: 'https://drive.google.com/file/d/myliberty-e2e-priv',
+    materialType: 'PDF_DOC',
+    divisionId: 'english_course',
+    academicLevel: 'master',
+    branchId: 'kota_gorontalo',
+    audience: 'INSTRUCTORS_ONLY',
+    createdByUid: instrUid,
+    createdByName: 'Sandbox Instructor & Parent',
+    createdAtMillis: Date.now(),
+    createdAt: serverTimestamp(),
+  });
 });
 
 test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Checker, Audit Log & Guards', async () => {
@@ -523,6 +637,12 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
   // Audit Log is strictly append-only (update & delete must fail)
   await expectDenied(updateDoc(auditRef, { detail: 'Tampered' }), 'Updating audit log');
   await expectDenied(deleteDoc(auditRef), 'Deleting audit log');
+
+  // 4E. Operational Admin is EXPLICITLY EXCLUDED from Daily Cash Close (/dailyCashCloses)
+  await expectDenied(
+    getDoc(doc(db, 'dailyCashCloses', `kota_gorontalo_${TODAY_YMD}`)),
+    'Operational Admin reading Daily Cash Close',
+  );
 });
 
 test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Password & Write Blocks', async () => {
@@ -568,4 +688,11 @@ test('Flow 5 (Student): Read-Only Profile, Timetable, Notice Board, Forgot Passw
     deleteDoc(doc(db, 'progressReports', 'prg_e2e_1')),
     'Student deleting progress report',
   );
+
+  // 5C. Student CAN read STUDENTS_AND_PARENTS Teaching Materials, DENIED INSTRUCTORS_ONLY + Staff Tasks/Leave/Cash Close
+  assert.equal((await getDoc(doc(db, 'teachingMaterials', 'mat_e2e_pub'))).exists(), true);
+  await expectDenied(getDoc(doc(db, 'teachingMaterials', 'mat_e2e_priv')), 'Student reading Instructors-Only material');
+  await expectDenied(getDoc(doc(db, 'staffTasks', 'tsk_e2e_owner_all')), 'Student reading Staff Tasks');
+  await expectDenied(getDoc(doc(db, 'staffLeaveRequests', 'lv_e2e_fo_1')), 'Student reading Staff Leave');
+  await expectDenied(getDoc(doc(db, 'dailyCashCloses', `kota_gorontalo_${TODAY_YMD}`)), 'Student reading Daily Cash Close');
 });
