@@ -6,6 +6,7 @@ import com.myliberty.portal.data.OfflinePortalCache
 import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.BatchOutreachFormatter
+import com.myliberty.portal.export.PromoLanguage
 import com.myliberty.portal.export.ClassScheduleAnalyzer
 import com.myliberty.portal.export.ExecutiveBranchMetricsCalculator
 import com.myliberty.portal.export.PayrollSummaryCalculator
@@ -39,6 +40,7 @@ import com.myliberty.portal.model.StaffLeaveType
 import com.myliberty.portal.model.StaffTaskAssigneeType
 import com.myliberty.portal.model.StaffTaskPriority
 import com.myliberty.portal.model.StudentApplication
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.StaffTaskType
 import com.myliberty.portal.model.StaffTimeLog
 import com.myliberty.portal.model.StudentAttendanceRecord
@@ -1529,7 +1531,7 @@ class PortalGovernanceAuditTest {
         assertEquals(1, summary.needsQuorumCount)
         assertEquals(9, summary.totalOpenSeats)
 
-        val promo = BatchOutreachFormatter.buildPromoMessage(underQuorum)
+        val promo = BatchOutreachFormatter.buildPromoMessage(underQuorum, PromoLanguage.ENGLISH)
         assertTrue(promo.contains("MY LIBERTY INTERNATIONAL ENGLISH SCHOOL"))
         assertTrue(promo.contains("Warrior Afternoon Batch"))
         assertTrue(promo.contains("3 more student(s) needed to launch"))
@@ -2272,5 +2274,70 @@ class PortalGovernanceAuditTest {
         assertFalse(repo.demoUsers.any { it.uid == outcome.enrolledStudent.uid })
         assertFalse(repo.demoUsers.any { it.uid == outcome.createdParent?.uid })
         assertTrue(repo.timetableEntries.first { it.id == matchingBatch.id }.enrolledStudentIds.isEmpty())
+    }
+
+    @Test
+    fun openBatchesAuditUpgrades_excludeManuallyFullDeduplicateRosterAndFormatIdEnPromos() {
+        // 1. Manually marked FULL batch with unused capacity must stay active on Timetable
+        //    but be excluded from canEnrollMore and Open Batches outreach
+        val manuallyFull = TimetableEntry(
+            id = "tt_manual_full",
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Capped Early Batch",
+            room = "Room 104",
+            instructorName = "Ms. Rina",
+            dayOfWeek = "Tue",
+            startTime = "15:00",
+            endTime = "16:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            enrolledStudentIds = listOf("stu_1", "stu_2"),
+            maxCapacity = 10,
+            minQuorum = 4,
+            status = ClassBatchStatus.FULL
+        )
+        assertTrue("FULL class must remain active on Timetable", manuallyFull.status.isActiveBatch)
+        assertFalse("Manually FULL class must NOT allow enrollment", manuallyFull.canEnrollMore)
+
+        // 2. Duplicate student IDs in roster must NOT inflate enrolledCount or skew openSeats
+        val openWithDupIds = TimetableEntry(
+            id = "tt_open_dup",
+            branch = Branch.KAB_BONE_BOLANGO,
+            division = Division.TOEFL,
+            className = "TOEFL Intensive",
+            room = "Room 202",
+            instructorName = "Mr. Aldi",
+            dayOfWeek = "Thu",
+            startTime = "18:30",
+            endTime = "20:00",
+            ageGroup = AgeGroup.GENERAL, // TOEFL does not use age groups
+            academicLevel = AcademicLevel.ELITE,
+            enrolledStudentIds = listOf("stu_a", "stu_a", "stu_b"),
+            maxCapacity = 8,
+            minQuorum = 4,
+            status = ClassBatchStatus.OPEN
+        )
+        assertEquals("enrolledCount must deduplicate roster IDs", 2, openWithDupIds.enrolledCount)
+        assertEquals(6, BatchOutreachFormatter.openSeatsFor(openWithDupIds))
+        assertEquals(2, BatchOutreachFormatter.neededForQuorum(openWithDupIds))
+
+        val summary = BatchOutreachFormatter.summarizeOpenBatches(listOf(manuallyFull, openWithDupIds))
+        assertEquals("Manually FULL batch must be excluded from outreach", 1, summary.openBatches.size)
+        assertEquals(openWithDupIds.id, summary.openBatches.first().id)
+        assertEquals(6, summary.totalOpenSeats)
+
+        // 3. Bahasa Indonesia & English promo copy omits internal room and irrelevant TOEFL ageGroup
+        val idPromo = BatchOutreachFormatter.buildPromoMessage(openWithDupIds, PromoLanguage.INDONESIAN)
+        assertTrue(idPromo.contains("Pendaftaran Dibuka"))
+        assertTrue(idPromo.contains("butuh 2 siswa lagi"))
+        assertFalse("Public promo should omit internal room number", idPromo.contains("Room 202"))
+        assertFalse("TOEFL promo must omit Age Group", idPromo.contains("Kelompok Usia"))
+
+        val enPromo = BatchOutreachFormatter.buildPromoMessage(openWithDupIds, PromoLanguage.ENGLISH)
+        assertTrue(enPromo.contains("Open Enrollment"))
+        assertTrue(enPromo.contains("2 more student(s) needed to launch"))
+        assertFalse(enPromo.contains("Room 202"))
+        assertFalse(enPromo.contains("Age Group"))
     }
 }

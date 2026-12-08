@@ -828,7 +828,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                             "overlay_${PortalOverlay.OPEN_BATCHES.name}" -> OpenBatchesOutreachScreen(
                                                 user = user,
                                                 timetables = state.timetable,
-                                                onBack = viewModel::closeAllOverlays
+                                                onBack = viewModel::closeAllOverlays,
+                                                isLiveFirebaseSession = state.isLiveFirebaseSession
                                             )
                                             "overlay_${PortalOverlay.BRANCH_EVENTS.name}" -> BranchEventsScreen(
                                                 user = user,

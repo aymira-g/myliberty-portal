@@ -261,11 +261,11 @@ data class TimetableEntry(
     val substituteInstructorName: String? = null,
     val instructorUid: String? = null
 ) {
-    val enrolledCount: Int get() = enrolledStudentIds.size
+    val enrolledCount: Int get() = enrolledStudentIds.distinct().size
     val openSeats: Int get() = (maxCapacity - enrolledCount).coerceAtLeast(0)
     val isFull: Boolean get() = enrolledCount >= maxCapacity || status == ClassBatchStatus.FULL
     val isUnderQuorum: Boolean get() = status.isActiveBatch && enrolledCount < minQuorum
-    val canEnrollMore: Boolean get() = status.isActiveBatch && enrolledCount < maxCapacity
+    val canEnrollMore: Boolean get() = status.isActiveBatch && status != ClassBatchStatus.FULL && enrolledCount < maxCapacity
     val hasSubstitute: Boolean get() = !substituteInstructorName.isNullOrBlank()
     val effectiveInstructorName: String get() = substituteInstructorName?.takeIf { it.isNotBlank() } ?: instructorName
 
