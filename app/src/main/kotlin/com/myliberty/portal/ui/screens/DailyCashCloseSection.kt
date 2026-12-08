@@ -12,9 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,14 +41,12 @@ import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertyStatusBadge
-import com.myliberty.portal.ui.theme.LibertyNavy
-import com.myliberty.portal.ui.theme.LibertyNavyLight
-import com.myliberty.portal.ui.theme.StatusError
-import com.myliberty.portal.ui.theme.StatusErrorContainer
-import com.myliberty.portal.ui.theme.StatusSuccess
-import com.myliberty.portal.ui.theme.StatusSuccessContainer
-import com.myliberty.portal.ui.theme.StatusWarning
-import com.myliberty.portal.ui.theme.StatusWarningContainer
+
+private enum class CashCloseHistoryFilter(val label: String) {
+    ALL("All"),
+    UNVERIFIED("Unverified"),
+    DISCREPANCIES("Discrepancies")
+}
 
 @Composable
 fun DailyCashCloseSection(
@@ -56,20 +54,35 @@ fun DailyCashCloseSection(
     tuitionPayments: List<TuitionPayment>,
     cashCloses: List<DailyCashClose>,
     onSubmitCashClose: (branch: Branch, countedCashIdr: Long, note: String) -> Unit,
-    onVerifyCashClose: (closeId: String, verifyNote: String) -> Unit
+    onVerifyCashClose: (closeId: String, verifyNote: String) -> Unit,
+    isLiveFirebaseSession: Boolean = false
 ) {
     val todayYmd = remember { WitaClock.todayYmd() }
     val branchOptions = remember(user) {
         if (user.isOwner) Branch.entries else user.allBranches
     }
     var selectedBranch by remember(branchOptions) { mutableStateOf(branchOptions.firstOrNull() ?: user.primaryBranch) }
+    var historyBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
+    var historyFilter by remember { mutableStateOf(CashCloseHistoryFilter.ALL) }
     var countedInput by remember { mutableStateOf("") }
     var closeNote by remember { mutableStateOf("") }
     var verifyTarget by remember { mutableStateOf<DailyCashClose?>(null) }
 
-    val visibleCloses = remember(cashCloses, user) {
-        if (user.canViewAllBranches) cashCloses
+    val visibleCloses = remember(cashCloses, user, historyBranchFilter) {
+        val base = if (user.canViewAllBranches) cashCloses
         else cashCloses.filter { it.branch in user.allBranches }
+        if (user.canViewAllBranches && historyBranchFilter != null) {
+            base.filter { it.branch == historyBranchFilter }
+        } else {
+            base
+        }
+    }
+    val filteredCloses = remember(visibleCloses, historyFilter) {
+        when (historyFilter) {
+            CashCloseHistoryFilter.ALL -> visibleCloses
+            CashCloseHistoryFilter.UNVERIFIED -> visibleCloses.filter { it.status == CashCloseStatus.SUBMITTED }
+            CashCloseHistoryFilter.DISCREPANCIES -> visibleCloses.filter { it.hasDiscrepancy }
+        }
     }
     val alreadyClosedToday = remember(cashCloses, selectedBranch, todayYmd) {
         cashCloses.any { it.id == "${selectedBranch.id}_$todayYmd" }
@@ -90,19 +103,32 @@ fun DailyCashCloseSection(
     val discrepancyCount = visibleCloses.count { it.hasDiscrepancy }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (user.canViewAllBranches) {
+            val allBranchOptions: List<Branch?> = listOf(null) + Branch.entries
+            LibertyDropdown(
+                label = "History Branch Scope",
+                selectedText = historyBranchFilter?.displayName ?: "All 6 Branches",
+                options = allBranchOptions,
+                optionLabel = { it?.displayName ?: "All 6 Branches" },
+                onSelect = { historyBranchFilter = it }
+            )
+        }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LibertyMetricCard(
                 label = "Unverified",
                 value = "$unverifiedCount",
-                caption = if (unverifiedCount > 0) "Awaiting Executive" else "All verified",
+                caption = if (unverifiedCount > 0) "Tap to review" else "All verified",
                 isAlert = unverifiedCount > 0 && user.canViewAllBranches,
+                onClick = { historyFilter = CashCloseHistoryFilter.UNVERIFIED },
                 modifier = Modifier.weight(1f)
             )
             LibertyMetricCard(
                 label = "Discrepancies",
                 value = "$discrepancyCount",
-                caption = if (discrepancyCount > 0) "Flagged drawer(s)" else "All matched",
+                caption = if (discrepancyCount > 0) "Tap to inspect" else "All matched",
                 isAlert = discrepancyCount > 0,
+                onClick = { historyFilter = CashCloseHistoryFilter.DISCREPANCIES },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -151,20 +177,28 @@ fun DailyCashCloseSection(
                             text = TuitionReceiptFormatter.formatIdr(expectedTodayIdr),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = LibertyNavy
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (isLiveFirebaseSession) {
+                        Text(
+                            text = "Submitting automatically re-checks ALL of today's ${selectedBranch.displayName} cash receipts directly from Firebase.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     if (alreadyClosedToday) {
                         LibertyStatusBadge(
                             text = "Drawer already closed for ${selectedBranch.displayName} today",
-                            containerColor = StatusSuccessContainer,
-                            contentColor = StatusSuccess
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     } else {
                         OutlinedTextField(
                             value = countedInput,
-                            onValueChange = { countedInput = it.filter { ch -> ch.isDigit() } },
+                            onValueChange = { countedInput = it.filter { ch -> ch.isDigit() }.take(11) },
                             label = { Text("Actual Cash Counted (IDR) *") },
                             placeholder = { Text(expectedTodayIdr.toString()) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -180,16 +214,25 @@ fun DailyCashCloseSection(
                             }
                             LibertyStatusBadge(
                                 text = varianceText,
-                                containerColor = if (hasLiveDiscrepancy) StatusErrorContainer else StatusSuccessContainer,
-                                contentColor = if (hasLiveDiscrepancy) StatusError else StatusSuccess
+                                containerColor = if (hasLiveDiscrepancy) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                contentColor = if (hasLiveDiscrepancy) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                }
                             )
                         }
 
                         OutlinedTextField(
                             value = closeNote,
-                            onValueChange = { closeNote = it },
+                            onValueChange = { closeNote = it.take(400) },
                             label = { Text(if (hasLiveDiscrepancy) "Explanation Note (Required for discrepancy) *" else "Drawer Note (Optional)") },
                             placeholder = { Text("e.g., Petty cash change or bank deposit slip number") },
+                            supportingText = { Text("${closeNote.length}/400") },
                             minLines = 2,
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth()
@@ -214,26 +257,52 @@ fun DailyCashCloseSection(
             }
         }
 
-        Text(
-            text = "Recent Cash Close History",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Recent Cash Close History",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (historyFilter != CashCloseHistoryFilter.ALL) {
+                FilterChip(
+                    selected = true,
+                    onClick = { historyFilter = CashCloseHistoryFilter.ALL },
+                    label = { Text("${historyFilter.label} · Reset") }
+                )
+            }
+        }
 
-        if (visibleCloses.isEmpty()) {
+        if (filteredCloses.isEmpty()) {
             LibertyEmptyStateCard(
                 icon = Icons.Rounded.AccountBalanceWallet,
-                title = "No daily cash closes yet",
-                subtitle = "Front Office submits one end-of-day cash drawer check per branch each day."
+                title = "No matching daily cash closes",
+                subtitle = if (historyFilter == CashCloseHistoryFilter.ALL) {
+                    "Front Office submits one end-of-day cash drawer check per branch each day."
+                } else {
+                    "No cash close entries match the '${historyFilter.label}' filter."
+                }
             )
         } else {
-            visibleCloses.forEach { close ->
+            filteredCloses.forEach { close ->
                 CashCloseHistoryCard(
                     close = close,
                     user = user,
                     onVerifyClick = { verifyTarget = close }
                 )
             }
+        }
+
+        if (isLiveFirebaseSession || cashCloses.size >= 90) {
+            Text(
+                text = "Spark \$0 sync loads up to the latest 90 cash closes. Executive Maker-Checker verification confirms drawer totals against physical handover.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 
@@ -252,9 +321,10 @@ fun DailyCashCloseSection(
                     )
                     OutlinedTextField(
                         value = verifyNote,
-                        onValueChange = { verifyNote = it },
+                        onValueChange = { verifyNote = it.take(300) },
                         label = { Text("Verification Note (Optional)") },
                         placeholder = { Text("e.g., Verified against cash handover") },
+                        supportingText = { Text("${verifyNote.length}/300") },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -262,10 +332,9 @@ fun DailyCashCloseSection(
             confirmButton = {
                 Button(
                     onClick = {
-                        onVerifyCashClose(target.id, verifyNote)
+                        onVerifyCashClose(target.id, verifyNote.trim())
                         verifyTarget = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
+                    }
                 ) { Text("Verify") }
             },
             dismissButton = {
@@ -300,16 +369,24 @@ private fun CashCloseHistoryCard(
                 )
                 LibertyStatusBadge(
                     text = close.status.label,
-                    containerColor = if (close.status == CashCloseStatus.VERIFIED) StatusSuccessContainer else StatusWarningContainer,
-                    contentColor = if (close.status == CashCloseStatus.VERIFIED) StatusSuccess else StatusWarning
+                    containerColor = if (close.status == CashCloseStatus.VERIFIED) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    contentColor = if (close.status == CashCloseStatus.VERIFIED) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    }
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LibertyStatusBadge(
                     text = "Expected: ${TuitionReceiptFormatter.formatIdr(close.expectedCashIdr)}",
-                    containerColor = LibertyNavyLight,
-                    contentColor = LibertyNavy
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 LibertyStatusBadge(
                     text = if (close.hasDiscrepancy) {
@@ -318,8 +395,16 @@ private fun CashCloseHistoryCard(
                     } else {
                         "Matched"
                     },
-                    containerColor = if (close.hasDiscrepancy) StatusErrorContainer else StatusSuccessContainer,
-                    contentColor = if (close.hasDiscrepancy) StatusError else StatusSuccess
+                    containerColor = if (close.hasDiscrepancy) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = if (close.hasDiscrepancy) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    }
                 )
             }
 
@@ -343,13 +428,12 @@ private fun CashCloseHistoryCard(
                         if (close.verifyNote.isNotBlank()) append(" — \"${close.verifyNote}\"")
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = StatusSuccess,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
             } else if (close.canBeVerifiedBy(user)) {
                 Button(
                     onClick = onVerifyClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -359,7 +443,7 @@ private fun CashCloseHistoryCard(
                 Text(
                     text = "Maker-Checker: awaiting another Executive to verify",
                     style = MaterialTheme.typography.labelSmall,
-                    color = StatusWarning
+                    color = MaterialTheme.colorScheme.error
                 )
             }
         }

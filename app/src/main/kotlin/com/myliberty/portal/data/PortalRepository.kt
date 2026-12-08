@@ -1339,25 +1339,30 @@ class PortalRepository {
         actor: PortalUser
     ): TuitionPayment? {
         if (!actor.canManageTuition) return null
-        val student = demoUsers.firstOrNull { it.uid == studentUid } ?: return null
-        if (!actor.isOwner && student.primaryBranch !in actor.allBranches) return null
-        if (amountDueIdr < 0L || amountPaidIdr < 0L) return null
-        val cleanPeriod = periodLabel.trim().ifBlank { today.take(7) }
+        val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
+        if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
+        val billingBranch = if (actor.isOwner) {
+            student.primaryBranch
+        } else {
+            student.allBranches.firstOrNull { it in actor.allBranches } ?: return null
+        }
+        if (amountDueIdr !in 1L..100_000_000L || amountPaidIdr !in 0L..100_000_000L) return null
+        val cleanPeriod = periodLabel.trim().ifBlank { today.take(7) }.take(40)
         val status = when {
-            amountDueIdr > 0L && amountPaidIdr >= amountDueIdr -> TuitionStatus.PAID
+            amountPaidIdr >= amountDueIdr -> TuitionStatus.PAID
             amountPaidIdr > 0L -> TuitionStatus.PARTIAL
             else -> TuitionStatus.DUE
         }
         val ymTag = today.take(7).replace("-", "")
         val suffix = UUID.randomUUID().toString().replace("-", "").uppercase().take(4)
         val receiptNo = "MLB-RCP-$ymTag-$suffix"
-        val actorLabel = "${actor.displayName} (${actor.rolesSummary})"
+        val actorLabel = "${actor.displayName} (${actor.rolesSummary})".take(100)
         val created = TuitionPayment(
             id = "pay_${UUID.randomUUID().toString().take(8)}",
             receiptNumber = receiptNo,
             studentUid = student.uid,
-            studentName = student.displayName,
-            branch = student.primaryBranch,
+            studentName = student.displayName.take(100),
+            branch = billingBranch,
             division = student.studentDivision ?: Division.ENGLISH_COURSE,
             periodLabel = cleanPeriod,
             paymentPlan = paymentPlan,
@@ -1365,8 +1370,8 @@ class PortalRepository {
             amountDueIdr = amountDueIdr,
             amountPaidIdr = amountPaidIdr,
             status = status,
-            parentPhone = parentPhone.trim(),
-            note = note.trim(),
+            parentPhone = parentPhone.trim().take(32),
+            note = note.trim().take(300),
             recordedByUid = actor.uid,
             recordedByName = actorLabel,
             createdAtLabel = WitaClock.nowDateTimeLabelWita()
@@ -1379,6 +1384,11 @@ class PortalRepository {
             reason = "Tuition billing $cleanPeriod"
         )
         return created
+    }
+
+    fun rollbackCreatedTuitionPayment(paymentId: String, auditId: String?) {
+        tuitionPayments.removeAll { it.id == paymentId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
     }
 
     /**
@@ -1827,20 +1837,25 @@ class PortalRepository {
         branch: Branch,
         countedCashIdr: Long,
         note: String,
-        dateWita: String = today
+        dateWita: String = today,
+        overrideTodayCashSummary: Pair<Long, Int>? = null
     ): DailyCashClose? {
         if (!actor.canManageTuition) return null
         if (!actor.isOwner && branch !in actor.allBranches) return null
-        if (countedCashIdr < 0L) return null
+        if (countedCashIdr !in 0L..100_000_000_000L) return null
         val docId = "${branch.id}_$dateWita"
         if (dailyCashCloses.any { it.id == docId }) return null
 
-        val cashPaymentsToday = tuitionPayments.filter { p ->
-            p.branch == branch &&
-                p.method == PaymentMethod.CASH &&
-                p.createdAtLabel.startsWith(dateWita)
+        val (expectedCashIdr, receiptCount) = if (overrideTodayCashSummary != null) {
+            overrideTodayCashSummary
+        } else {
+            val cashPaymentsToday = tuitionPayments.filter { p ->
+                p.branch == branch &&
+                    p.method == PaymentMethod.CASH &&
+                    p.createdAtLabel.startsWith(dateWita)
+            }
+            cashPaymentsToday.sumOf { it.amountPaidIdr } to cashPaymentsToday.size
         }
-        val expectedCashIdr = cashPaymentsToday.sumOf { it.amountPaidIdr }
         val varianceIdr = countedCashIdr - expectedCashIdr
         val hasDiscrepancy = varianceIdr != 0L
         val cleanNote = note.trim().take(400)
@@ -1853,22 +1868,33 @@ class PortalRepository {
             expectedCashIdr = expectedCashIdr,
             countedCashIdr = countedCashIdr,
             varianceIdr = varianceIdr,
-            cashReceiptCount = cashPaymentsToday.size,
+            cashReceiptCount = receiptCount,
             hasDiscrepancy = hasDiscrepancy,
             note = cleanNote,
             status = CashCloseStatus.SUBMITTED,
             submittedByUid = actor.uid,
-            submittedByName = actor.displayName,
+            submittedByName = actor.displayName.take(100),
             createdAtLabel = WitaClock.nowDateTimeLabelWita()
         )
         dailyCashCloses.add(0, created)
         appendAudit(
-            actorName = actor.displayName,
+            actorName = actor.displayName.take(100),
             action = if (hasDiscrepancy) "Daily Cash Close (Discrepancy)" else "Daily Cash Close (Matched)",
             detail = "${branch.displayName} ($dateWita): Expected Rp $expectedCashIdr, Counted Rp $countedCashIdr (Variance: Rp $varianceIdr)",
             reason = cleanNote.ifBlank { "End-of-day drawer check" }
         )
         return created
+    }
+
+    fun rollbackCreatedDailyCashClose(closeId: String, auditId: String?) {
+        dailyCashCloses.removeAll { it.id == closeId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackVerifiedDailyCashClose(previous: DailyCashClose, auditId: String?) {
+        val idx = dailyCashCloses.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) dailyCashCloses[idx] = previous
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
     }
 
     /**

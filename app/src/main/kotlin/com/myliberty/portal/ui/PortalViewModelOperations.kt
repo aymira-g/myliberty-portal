@@ -246,28 +246,92 @@ fun PortalViewModel.cancelStaffLeaveRequest(requestId: String) {
 fun PortalViewModel.submitDailyCashClose(branch: Branch, countedCashIdr: Long, note: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
-    val created = repository.submitDailyCashClose(user, branch, countedCashIdr, note) ?: return
-    val latestAudit = repository.auditLogs.firstOrNull()
-    _uiState.update {
-        it.copy(
-            dailyCashCloses = repository.dailyCashCloses.toList(),
-            auditLogs = repository.auditLogs.toList(),
-            bannerMessage = if (created.hasDiscrepancy) {
-                "Daily Cash Close submitted with discrepancy (flagged for Executive review)"
-            } else {
-                "Daily Cash Close matched & submitted for ${branch.displayName}!"
-            }
-        )
-    }
-    if (state.isLiveFirebaseSession) {
-        viewModelScope.launch {
-            val res = firebaseSync.pushDailyCashClose(created)
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
-            if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud save failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+    if (!user.canManageTuition) return
+    if (!user.isOwner && branch !in user.allBranches) return
+
+    if (!state.isLiveFirebaseSession) {
+        val created = repository.submitDailyCashClose(user, branch, countedCashIdr, note) ?: return
+        _uiState.update {
+            it.copy(
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (created.hasDiscrepancy) {
+                    "Daily Cash Close submitted with discrepancy (flagged for Executive review)"
+                } else {
+                    "Daily Cash Close matched & submitted for ${branch.displayName}!"
                 }
+            )
+        }
+        return
+    }
+
+    _uiState.update {
+        it.copy(bannerMessage = "Checking all of today's ${branch.displayName} cash receipts in Firebase...")
+    }
+    viewModelScope.launch {
+        val liveTodayRes = firebaseSync.fetchBranchTodayCashSummary(
+            branchId = branch.id,
+            startOfTodayWita = com.myliberty.portal.core.WitaClock.startOfTodayWitaDate()
+        )
+        if (liveTodayRes.isFailure) {
+            _uiState.update {
+                it.copy(
+                    bannerMessage = "Could not verify today's cash receipts from Firebase — cash close not submitted: ${liveTodayRes.exceptionOrNull()?.localizedMessage ?: "network error"}"
+                )
             }
+            return@launch
+        }
+        val liveSummary = liveTodayRes.getOrThrow()
+        val created = repository.submitDailyCashClose(
+            actor = user,
+            branch = branch,
+            countedCashIdr = countedCashIdr,
+            note = note,
+            overrideTodayCashSummary = liveSummary
+        )
+        if (created == null) {
+            val expectedLive = liveSummary.first
+            val needsNote = countedCashIdr != expectedLive && note.trim().isBlank()
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (needsNote) {
+                        "Live expected cash is Rp $expectedLive (${liveSummary.second} cash receipt(s)) — please add an explanation note for the discrepancy."
+                    } else {
+                        "Daily Cash Close could not be submitted (already closed today or invalid amount)."
+                    }
+                )
+            }
+            return@launch
+        }
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Saving Daily Cash Close for ${branch.displayName} to Firebase..."
+            )
+        }
+        val res = firebaseSync.pushDailyCashClose(created)
+        if (res.isFailure) {
+            repository.rollbackCreatedDailyCashClose(created.id, latestAudit?.id)
+            _uiState.update {
+                it.copy(
+                    dailyCashCloses = repository.dailyCashCloses.toList(),
+                    auditLogs = repository.auditLogs.toList(),
+                    bannerMessage = "Could not save Daily Cash Close to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                )
+            }
+            return@launch
+        }
+        val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+        _uiState.update {
+            it.copy(
+                bannerMessage = when {
+                    auditRes.isFailure -> "Daily Cash Close saved for ${branch.displayName}, but audit log failed to sync."
+                    created.hasDiscrepancy -> "Daily Cash Close submitted with discrepancy (flagged for Executive review)"
+                    else -> "Daily Cash Close matched & submitted for ${branch.displayName}!"
+                }
+            )
         }
     }
 }
@@ -275,23 +339,43 @@ fun PortalViewModel.submitDailyCashClose(branch: Branch, countedCashIdr: Long, n
 fun PortalViewModel.verifyDailyCashClose(closeId: String, verifyNote: String) {
     val state = _uiState.value
     val user = state.currentUser ?: return
+    val previous = repository.dailyCashCloses.firstOrNull { it.id == closeId } ?: return
     val updated = repository.verifyDailyCashClose(user, closeId, verifyNote) ?: return
     val latestAudit = repository.auditLogs.firstOrNull()
     _uiState.update {
         it.copy(
             dailyCashCloses = repository.dailyCashCloses.toList(),
             auditLogs = repository.auditLogs.toList(),
-            bannerMessage = "Verified Daily Cash Close for ${updated.branch.displayName} (${updated.dateWita})"
+            bannerMessage = if (state.isLiveFirebaseSession) {
+                "Verifying Daily Cash Close for ${updated.branch.displayName}..."
+            } else {
+                "Verified Daily Cash Close for ${updated.branch.displayName} (${updated.dateWita})"
+            }
         )
     }
     if (state.isLiveFirebaseSession) {
         viewModelScope.launch {
             val res = firebaseSync.verifyDailyCashClose(updated)
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
             if (res.isFailure) {
+                repository.rollbackVerifiedDailyCashClose(previous, latestAudit?.id)
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud verify failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        dailyCashCloses = repository.dailyCashCloses.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not verify Daily Cash Close in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+            _uiState.update {
+                it.copy(
+                    bannerMessage = if (auditRes.isFailure) {
+                        "Verified Daily Cash Close for ${updated.branch.displayName}, but audit log failed to sync."
+                    } else {
+                        "Verified Daily Cash Close for ${updated.branch.displayName} (${updated.dateWita})"
+                    }
+                )
             }
         }
     }

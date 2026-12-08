@@ -167,16 +167,16 @@ rules_version = '2';
 // Document ID: paymentId
 // Fields:
 //   - receiptNumber: string (required, 1..40 chars, e.g., MLB-RCP-202612-001)
-//   - studentUid: string (required, 1..128 chars, immutable)
+//   - studentUid: string (required, 1..128 chars, immutable; must reference an active student in branchId on create)
 //   - studentName: string (required, 1..100 chars)
 //   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
 //   - divisionId: string (required, valid Division ID)
 //   - periodLabel: string (required, 1..40 chars, e.g., 2026-12 or Term 1)
 //   - paymentPlan: string (required, MONTHLY | PER_TERM | FULL_COURSE)
 //   - method: string (required, CASH | BANK_TRANSFER | QRIS)
-//   - amountDueIdr: int (required, 0..100000000)
+//   - amountDueIdr: int (required, 1..100000000)
 //   - amountPaidIdr: int (required, 0..100000000)
-//   - status: string (required, PAID | PARTIAL | DUE)
+//   - status: string (required, PAID iff amountPaidIdr >= amountDueIdr | PARTIAL iff 0 < amountPaidIdr < amountDueIdr | DUE iff amountPaidIdr == 0)
 //   - parentPhone: string (optional/nullable, 0..32 chars)
 //   - note: string (optional/nullable, 0..300 chars)
 //   - recordedByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
@@ -1115,13 +1115,15 @@ service cloud.firestore {
              data.method is string &&
              data.method in ['CASH', 'BANK_TRANSFER', 'QRIS'] &&
              data.amountDueIdr is int &&
-             data.amountDueIdr >= 0 &&
+             data.amountDueIdr >= 1 &&
              data.amountDueIdr <= 100000000 &&
              data.amountPaidIdr is int &&
              data.amountPaidIdr >= 0 &&
              data.amountPaidIdr <= 100000000 &&
              data.status is string &&
-             data.status in ['PAID', 'PARTIAL', 'DUE'] &&
+             ((data.status == 'PAID' && data.amountPaidIdr >= data.amountDueIdr) ||
+              (data.status == 'PARTIAL' && data.amountPaidIdr > 0 && data.amountPaidIdr < data.amountDueIdr) ||
+              (data.status == 'DUE' && data.amountPaidIdr == 0)) &&
              (!('parentPhone' in data) || data.parentPhone == null ||
               (data.parentPhone is string && data.parentPhone.size() <= 32)) &&
              (!('note' in data) || data.note == null ||
@@ -2142,12 +2144,13 @@ service cloud.firestore {
                      isLinkedParentOfStudent(resource.data.studentUid);
 
       // STRICT: ONLY owner and branch-scoped front_office may create tuition receipts;
-      // operational_admin is explicitly excluded.
+      // operational_admin is explicitly excluded, and studentUid must be an active student in branchId.
       allow create: if isAuthenticated() &&
                        isValidTuitionPayment(request.resource.data) &&
                        request.resource.data.recordedByUid == request.auth.uid &&
                        request.resource.data.createdAt == request.time &&
-                       canManageTuitionPayment(request.resource.data.branchId);
+                       canManageTuitionPayment(request.resource.data.branchId) &&
+                       isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
       // Immutable digital receipts — create a new payment record or Owner deletes if entered in error.
       allow update: if false;

@@ -47,6 +47,7 @@ import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
+import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalUiState
@@ -56,8 +57,6 @@ import com.myliberty.portal.ui.components.LibertyMetricCard
 import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.components.LibertySubScreenTopBar
-import com.myliberty.portal.ui.theme.StatusSuccess
-import com.myliberty.portal.ui.theme.StatusSuccessContainer
 
 /**
  * Tuition Payments & 1-Tap WhatsApp Digital Receipts Screen.
@@ -88,19 +87,26 @@ fun TuitionScreen(
     var showRecordDialog by remember { mutableStateOf(false) }
     var sectionTab by remember { mutableIntStateOf(0) } // 0=Receipts, 1=Daily Cash Close
     var selectedFilterTab by remember { mutableIntStateOf(0) } // 0=All, 1=Paid, 2=Partial, 3=Due
+    var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+    var shareError by remember { mutableStateOf<String?>(null) }
 
     val linkedChildUids = remember(user, state.demoUsers) {
         user.resolvedLinkedStudentUids(state.demoUsers)
     }
 
-    val visiblePayments = remember(state.tuitionPayments, user, linkedChildUids) {
-        when {
+    val visiblePayments = remember(state.tuitionPayments, user, linkedChildUids, selectedBranchFilter) {
+        val base = when {
             user.canViewAllBranches -> state.tuitionPayments
             user.canManageTuition -> state.tuitionPayments.filter { it.branch in user.allBranches }
             linkedChildUids.isNotEmpty() -> state.tuitionPayments.filter { it.studentUid in linkedChildUids }
             else -> state.tuitionPayments.filter { user.matchesUid(it.studentUid) }
+        }
+        if (user.canViewAllBranches && selectedBranchFilter != null) {
+            base.filter { it.branch == selectedBranchFilter }
+        } else {
+            base
         }
     }
 
@@ -108,7 +114,7 @@ fun TuitionScreen(
         state.demoUsers.filter { u ->
             u.badgeActive &&
                 UserRole.STUDENT in u.allRoles &&
-                (user.isOwner || u.primaryBranch in user.allBranches)
+                (user.isOwner || u.allBranches.any { it in user.allBranches })
         }
     }
 
@@ -136,6 +142,7 @@ fun TuitionScreen(
     if (showRecordDialog) {
         RecordTuitionPaymentDialog(
             students = eligibleStudents,
+            showStudentBranch = user.isOwner,
             onDismiss = { showRecordDialog = false },
             onSave = { studentUid, period, plan, method, due, paid, phone, note ->
                 onRecordPayment(studentUid, period, plan, method, due, paid, phone, note)
@@ -193,24 +200,39 @@ fun TuitionScreen(
                 tuitionPayments = state.tuitionPayments,
                 cashCloses = state.dailyCashCloses,
                 onSubmitCashClose = onSubmitCashClose,
-                onVerifyCashClose = onVerifyCashClose
+                onVerifyCashClose = onVerifyCashClose,
+                isLiveFirebaseSession = state.isLiveFirebaseSession
             )
             return
         }
 
+        if (user.canViewAllBranches) {
+            val branchOptions: List<Branch?> = listOf(null) + Branch.entries
+            LibertyDropdown(
+                label = "Branch Scope",
+                selectedText = selectedBranchFilter?.displayName ?: "All 6 Branches",
+                options = branchOptions,
+                optionLabel = { it?.displayName ?: "All 6 Branches" },
+                onSelect = { selectedBranchFilter = it }
+            )
+        }
+
         if (user.canViewTuitionDashboard) {
+            val partialCount = visiblePayments.count { it.status == TuitionStatus.PARTIAL }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LibertyMetricCard(
                     label = "Collected",
                     value = TuitionReceiptFormatter.formatIdr(totalCollected),
-                    caption = "$paidCount Paid receipt(s)",
+                    caption = "$paidCount Paid · Tap to filter",
+                    onClick = { selectedFilterTab = 1 },
                     modifier = Modifier.weight(1f)
                 )
                 LibertyMetricCard(
                     label = "Partial / Due",
                     value = "$partialOrDueCount",
-                    caption = if (partialOrDueCount > 0) "Balance remaining" else "All settled",
+                    caption = if (partialOrDueCount > 0) "Tap to review" else "All settled",
                     isAlert = partialOrDueCount > 0,
+                    onClick = { selectedFilterTab = if (partialCount > 0) 2 else 3 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -250,6 +272,30 @@ fun TuitionScreen(
 
         exportStatus?.let { msg ->
             Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+
+        shareError?.let { errMsg ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = errMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { shareError = null }) {
+                        Text(if (isParentId) "Tutup" else "Dismiss")
+                    }
+                }
+            }
         }
 
         val filterLabels = if (isParentId) {
@@ -310,7 +356,7 @@ fun TuitionScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             val (bg, fg) = when (p.status) {
-                                TuitionStatus.PAID -> StatusSuccessContainer to StatusSuccess
+                                TuitionStatus.PAID -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
                                 TuitionStatus.PARTIAL -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
                                 TuitionStatus.DUE -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
                             }
@@ -346,10 +392,12 @@ fun TuitionScreen(
                             )
                         }
 
+                        val hasCallableWa = StudentApplication.hasCallableWhatsAppDigits(p.parentPhone)
                         OutlinedButton(
                             onClick = {
+                                shareError = null
                                 val receiptText = TuitionReceiptFormatter.buildWhatsAppReceiptMessage(p)
-                                if (p.parentPhone.isNotBlank()) {
+                                val opened = if (hasCallableWa) {
                                     val digits = TuitionReceiptFormatter.normalizeWhatsAppNumber(p.parentPhone)
                                     val encoded = Uri.encode(receiptText)
                                     runCatching {
@@ -357,7 +405,7 @@ fun TuitionScreen(
                                             Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$encoded"))
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
-                                    }
+                                    }.isSuccess
                                 } else {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -369,16 +417,44 @@ fun TuitionScreen(
                                             Intent.createChooser(shareIntent, "Send Digital Receipt")
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
+                                    }.isSuccess
+                                }
+                                if (!opened) {
+                                    shareError = if (isParentId) {
+                                        "Tidak dapat membuka WhatsApp atau aplikasi berbagi untuk kuitansi ini."
+                                    } else {
+                                        "Could not open WhatsApp or share sheet for receipt ${p.receiptNumber}."
                                     }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                         ) {
-                            Text(if (p.parentPhone.isNotBlank()) "Send Receipt via WhatsApp" else "Share Digital Receipt")
+                            Text(
+                                when {
+                                    hasCallableWa && isParentId -> "Kirim Kuitansi via WhatsApp"
+                                    hasCallableWa -> "Send Receipt via WhatsApp"
+                                    isParentId -> "Bagikan Kuitansi Digital"
+                                    else -> "Share Digital Receipt"
+                                }
+                            )
                         }
                     }
                 }
             }
+        }
+
+        if (state.isLiveFirebaseSession || state.tuitionPayments.size >= 50) {
+            val windowCap = if (user.canViewTuitionDashboard) 150 else 50
+            Text(
+                text = if (isParentId) {
+                    "Menampilkan hingga $windowCap kuitansi terbaru (Spark \$0)."
+                } else {
+                    "Spark \$0 sync loads up to the latest $windowCap receipts. Totals above reflect loaded receipts."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
@@ -386,6 +462,7 @@ fun TuitionScreen(
 @Composable
 private fun RecordTuitionPaymentDialog(
     students: List<PortalUser>,
+    showStudentBranch: Boolean,
     onDismiss: () -> Unit,
     onSave: (
         studentUid: String,
@@ -427,12 +504,16 @@ private fun RecordTuitionPaymentDialog(
                         label = "Select Student",
                         selectedText = selectedStudent?.displayName ?: "Choose Student",
                         options = students,
-                        optionLabel = { "${it.displayName} (${it.studentDivision?.displayName ?: "Student"})" },
+                        optionLabel = { stu ->
+                            val div = stu.studentDivision?.displayName ?: "Student"
+                            if (showStudentBranch) "${stu.displayName} ($div · ${stu.primaryBranch.displayName})"
+                            else "${stu.displayName} ($div)"
+                        },
                         onSelect = { selectedStudent = it }
                     )
                     OutlinedTextField(
                         value = periodLabel,
-                        onValueChange = { periodLabel = it },
+                        onValueChange = { periodLabel = it.take(40); error = null },
                         label = { Text("Billing Period (e.g. 2026-12 or Term 1)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -454,7 +535,7 @@ private fun RecordTuitionPaymentDialog(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = amountDueText,
-                            onValueChange = { if (it.all(Char::isDigit)) amountDueText = it; error = null },
+                            onValueChange = { if (it.all(Char::isDigit)) amountDueText = it.take(9); error = null },
                             label = { Text("Due (Rp)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -462,7 +543,7 @@ private fun RecordTuitionPaymentDialog(
                         )
                         OutlinedTextField(
                             value = amountPaidText,
-                            onValueChange = { if (it.all(Char::isDigit)) amountPaidText = it; error = null },
+                            onValueChange = { if (it.all(Char::isDigit)) amountPaidText = it.take(9); error = null },
                             label = { Text("Paid (Rp)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -471,15 +552,16 @@ private fun RecordTuitionPaymentDialog(
                     }
                     OutlinedTextField(
                         value = parentPhone,
-                        onValueChange = { parentPhone = it },
+                        onValueChange = { parentPhone = it.take(32) },
                         label = { Text("Parent WhatsApp (optional, e.g. 0812...)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = note,
-                        onValueChange = { note = it },
+                        onValueChange = { note = it.take(300) },
                         label = { Text("Note (optional)") },
+                        supportingText = { Text("${note.length}/300") },
                         modifier = Modifier.fillMaxWidth()
                     )
                     error?.let {
@@ -497,6 +579,8 @@ private fun RecordTuitionPaymentDialog(
                     when {
                         stu == null -> error = "Please select a student."
                         due == null || paid == null -> error = "Please enter valid IDR amounts."
+                        due !in 1L..100_000_000L -> error = "Amount Due must be between Rp 1 and Rp 100.000.000."
+                        paid !in 0L..100_000_000L -> error = "Amount Paid must be between Rp 0 and Rp 100.000.000."
                         else -> onSave(
                             stu.uid,
                             periodLabel.trim(),

@@ -2174,11 +2174,21 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.createTuitionPayment(created)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
-                if (res.isFailure || auditRes.isFailure) {
-                    val err = res.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (res.isFailure) {
+                    repository.rollbackCreatedTuitionPayment(created.id, latestAudit?.id)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Tuition): ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            tuitionPayments = repository.tuitionPayments.toList(),
+                            auditLogs = repository.auditLogs.toList(),
+                            bannerMessage = "Could not save receipt to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved receipt ${created.receiptNumber}, but audit log failed to sync.")
                     }
                 } else {
                     _uiState.update {

@@ -33,6 +33,12 @@ object WitaClock {
         return instant.atZone(WITA_ZONE).toLocalDate().format(dateFormatter)
     }
 
+    /** Returns 00:00:00 WITA for today's Gorontalo calendar date as a java.util.Date. */
+    fun startOfTodayWitaDate(instant: Instant = Instant.now()): Date {
+        val startOfDay = instant.atZone(WITA_ZONE).toLocalDate().atStartOfDay(WITA_ZONE).toInstant()
+        return Date.from(startOfDay)
+    }
+
     fun yesterdayYmd(instant: Instant = Instant.now()): String {
         return instant.atZone(WITA_ZONE).toLocalDate().minusDays(1).format(dateFormatter)
     }

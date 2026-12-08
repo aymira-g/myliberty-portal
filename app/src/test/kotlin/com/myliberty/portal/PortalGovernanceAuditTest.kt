@@ -2340,4 +2340,75 @@ class PortalGovernanceAuditTest {
         assertFalse(enPromo.contains("Room 202"))
         assertFalse(enPromo.contains("Age Group"))
     }
+
+    @Test
+    fun tuitionAndCashCloseAuditUpgrades_enforceAmountDueActiveStudentLiveCashSummaryAndRollback() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val director = repo.addPerson(
+            displayName = "Ibu Director",
+            email = "director.test@myliberty.sch.id",
+            roles = listOf(UserRole.DIRECTOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles && it.badgeActive }
+
+        // 1. Reject 0-due / empty receipts, >100M IDR, and non-student / inactive student
+        assertTrue(
+            "0/0 tuition receipt must be rejected",
+            repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.CASH, 0L, 0L, "", "", owner) == null
+        )
+        assertTrue(
+            "0-due with non-zero paid must be rejected",
+            repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.CASH, 0L, 50_000L, "", "", owner) == null
+        )
+        assertTrue(
+            ">100M IDR must be rejected to match firestore.rules",
+            repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.CASH, 100_000_001L, 100_000_001L, "", "", owner) == null
+        )
+        assertTrue(
+            "Non-student profile must be rejected",
+            repo.recordTuitionPayment(director.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.CASH, 350_000L, 350_000L, "", "", owner) == null
+        )
+
+        // 2. Exact PAID / PARTIAL / DUE math & rollback on cloud failure
+        val dueReceipt = repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.QRIS, 350_000L, 0L, "", "", owner)
+        assertEquals(com.myliberty.portal.model.TuitionStatus.DUE, dueReceipt?.status)
+        val partialReceipt = repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.QRIS, 350_000L, 150_000L, "", "", owner)
+        assertEquals(com.myliberty.portal.model.TuitionStatus.PARTIAL, partialReceipt?.status)
+        val overpaidReceipt = repo.recordTuitionPayment(student.uid, "2026-12", PaymentPlan.MONTHLY, PaymentMethod.CASH, 350_000L, 400_000L, "", "", owner)
+        assertEquals(com.myliberty.portal.model.TuitionStatus.PAID, overpaidReceipt?.status)
+
+        val auditId = repo.auditLogs.firstOrNull()?.id
+        repo.rollbackCreatedTuitionPayment(overpaidReceipt!!.id, auditId)
+        assertFalse(repo.tuitionPayments.any { it.id == overpaidReceipt.id })
+
+        // 3. Daily Cash Close uses authoritative live cash summary override & rolls back cleanly
+        val testDate = "2026-12-28"
+        assertTrue(
+            "Discrepancy vs live summary without note must be blocked",
+            repo.submitDailyCashClose(owner, Branch.KOTA_GORONTALO, 500_000L, "", dateWita = testDate, overrideTodayCashSummary = 700_000L to 2) == null
+        )
+        val close = repo.submitDailyCashClose(
+            actor = owner,
+            branch = Branch.KOTA_GORONTALO,
+            countedCashIdr = 700_000L,
+            note = "Matched live server total",
+            dateWita = testDate,
+            overrideTodayCashSummary = 700_000L to 2
+        )
+        assertTrue(close != null && !close.hasDiscrepancy && close.cashReceiptCount == 2)
+        val verified = repo.verifyDailyCashClose(director, close!!.id, "Checked cash box")
+        assertEquals(CashCloseStatus.VERIFIED, verified?.status)
+
+        repo.rollbackVerifiedDailyCashClose(close, repo.auditLogs.firstOrNull()?.id)
+        assertEquals(CashCloseStatus.SUBMITTED, repo.dailyCashCloses.first { it.id == close.id }.status)
+
+        repo.rollbackCreatedDailyCashClose(close.id, null)
+        assertFalse(repo.dailyCashCloses.any { it.id == close.id })
+    }
 }

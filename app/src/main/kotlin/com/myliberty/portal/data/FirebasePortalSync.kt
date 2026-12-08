@@ -380,7 +380,10 @@ class FirebasePortalSync(
                         .orderBy("createdAt", Query.Direction.DESCENDING)
                         .limit(150).get().await()
                 user.canManageTuition ->
-                    db.collection("tuitionPayments").whereIn("branchId", branchIds.take(10)).limit(150).get().await()
+                    db.collection("tuitionPayments")
+                        .whereIn("branchId", branchIds.take(10))
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(150).get().await()
                 resolvedChildUids.isNotEmpty() ->
                     db.collection("tuitionPayments").whereIn("studentUid", resolvedChildUids).limit(50).get().await()
                 UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
@@ -470,6 +473,7 @@ class FirebasePortalSync(
                 user.canManageTuition ->
                     db.collection("dailyCashCloses")
                         .whereIn("branchId", branchIds.take(10))
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
                         .limit(90).get().await()
                 else -> return@runCatching emptyList()
             }
@@ -964,6 +968,27 @@ class FirebasePortalSync(
             studentApplicationUpdatePayload(application, actorUid)
         )
         batch.commit().await()
+    }
+
+    /**
+     * Fetches ALL of today's CASH tuition receipts for a single branch directly from Firestore
+     * (no 150-record cap, using the free branchId+createdAt composite index) so Daily Cash Close
+     * calculates expectedCashIdr and cashReceiptCount from a complete, up-to-date server set.
+     */
+    suspend fun fetchBranchTodayCashSummary(
+        branchId: String,
+        startOfTodayWita: Date
+    ): Result<Pair<Long, Int>> = runCatching {
+        if (auth.currentUser == null) error("Sign in first.")
+        val snap = db.collection("tuitionPayments")
+            .whereEqualTo("branchId", branchId)
+            .whereGreaterThanOrEqualTo("createdAt", com.google.firebase.Timestamp(startOfTodayWita))
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .get()
+            .await()
+        val cashDocs = snap.documents.filter { it.getString("method") == PaymentMethod.CASH.name }
+        val totalPaid = cashDocs.sumOf { it.getLong("amountPaidIdr") ?: 0L }
+        totalPaid to cashDocs.size
     }
 
     suspend fun createTuitionPayment(payment: TuitionPayment): Result<Unit> = runCatching {
