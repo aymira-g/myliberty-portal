@@ -274,5 +274,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Upgraded Gate 4 in `scripts/run-audit.ps1` to enforce **0 errors and 0 `[W]` compiler warnings** on `firestore.rules`, updated `docs/AUDIT_GUIDE.md` to reflect all 44 Kotlin unit tests, and aligned the `STAFF_LEAVE_REQUEST` card wording in `docs/maker-checker-schema.json` to English (`Sick Leave / Permitted Absence / Annual Leave / Official Duty`).
 - **Branded App Background Wallpaper (`res/drawable-nodpi/myliberty_app_bg.jpg`, `PortalApp.kt`):**
   - Added the official MyLiberty International English School academic-pattern seal wallpaper behind the app shell (`PortalApp.kt`) with an adaptive readability veil (Light & Dark Mode) and transparent `Scaffold` container so all screens show the branded backdrop cleanly while keeping cards and text crisp; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Refreshed App Drawer Launcher Icon & Login Seal (`ic_launcher*`, `myliberty_seal.png`, `colors.xml`):**
+  - Updated the adaptive launcher foreground (`drawable-nodpi/ic_launcher_foreground_img.png`), all 5 mipmap densities (`mdpi`–`xxxhdpi` square + round), and `ic_launcher_bg` (`#FFFFFF`) with the crisp circular MyLiberty graduate-and-book mark.
+  - Replaced `myliberty_seal.png` and `myliberty_seal_splash.png` with the sharp 1024px official **MY LIBERTY International English School** seal across Login, Splash, Digital ID, and Printable Lanyard Badges.
 
 
