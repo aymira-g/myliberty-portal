@@ -9,8 +9,10 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
+import com.myliberty.portal.model.DailyCashClose
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -63,6 +65,7 @@ class PortalRepository {
     val progressReports: MutableList<StudentProgressReport> = PilotSeedData.progressReports(today)
     val staffTasks: MutableList<StaffTask> = PilotSeedData.staffTasks(today)
     val staffLeaveRequests: MutableList<StaffLeaveRequest> = PilotSeedData.staffLeaveRequests(today)
+    val dailyCashCloses: MutableList<DailyCashClose> = PilotSeedData.dailyCashCloses(yesterday)
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -94,6 +97,7 @@ class PortalRepository {
         progressReports.clear()
         staffTasks.clear()
         staffLeaveRequests.clear()
+        dailyCashCloses.clear()
     }
 
     /**
@@ -126,6 +130,8 @@ class PortalRepository {
         staffTasks.addAll(PilotSeedData.staffTasks(today))
         staffLeaveRequests.clear()
         staffLeaveRequests.addAll(PilotSeedData.staffLeaveRequests(today))
+        dailyCashCloses.clear()
+        dailyCashCloses.addAll(PilotSeedData.dailyCashCloses(yesterday))
     }
 
     /**
@@ -159,6 +165,8 @@ class PortalRepository {
         staffTasks.addAll(snapshot.staffTasks)
         staffLeaveRequests.clear()
         staffLeaveRequests.addAll(snapshot.staffLeaveRequests)
+        dailyCashCloses.clear()
+        dailyCashCloses.addAll(snapshot.dailyCashCloses)
     }
 
     fun scanBadgeAtKiosk(
@@ -1535,6 +1543,90 @@ class PortalRepository {
             reason = "Cancelled by ${actor.displayName}"
         )
         return existing
+    }
+
+    /**
+     * Front Office Daily Cash Close / Drawer Check:
+     * - STRICTLY Owner (all 6 branches) and branch-scoped Front Office (Operational Admin excluded).
+     * - Deterministic daily ID (`{branchId}_{YYYY-MM-DD}`) prevents duplicate closes.
+     * - Automatically sums today's CASH Tuition Payments for the branch and flags any discrepancy.
+     */
+    fun submitDailyCashClose(
+        actor: PortalUser,
+        branch: Branch,
+        countedCashIdr: Long,
+        note: String,
+        dateWita: String = today
+    ): DailyCashClose? {
+        if (!actor.canManageTuition) return null
+        if (!actor.isOwner && branch !in actor.allBranches) return null
+        if (countedCashIdr < 0L) return null
+        val docId = "${branch.id}_$dateWita"
+        if (dailyCashCloses.any { it.id == docId }) return null
+
+        val cashPaymentsToday = tuitionPayments.filter { p ->
+            p.branch == branch &&
+                p.method == PaymentMethod.CASH &&
+                p.createdAtLabel.startsWith(dateWita)
+        }
+        val expectedCashIdr = cashPaymentsToday.sumOf { it.amountPaidIdr }
+        val varianceIdr = countedCashIdr - expectedCashIdr
+        val hasDiscrepancy = varianceIdr != 0L
+        val cleanNote = note.trim().take(400)
+        if (hasDiscrepancy && cleanNote.isBlank()) return null
+
+        val created = DailyCashClose(
+            id = docId,
+            branch = branch,
+            dateWita = dateWita,
+            expectedCashIdr = expectedCashIdr,
+            countedCashIdr = countedCashIdr,
+            varianceIdr = varianceIdr,
+            cashReceiptCount = cashPaymentsToday.size,
+            hasDiscrepancy = hasDiscrepancy,
+            note = cleanNote,
+            status = CashCloseStatus.SUBMITTED,
+            submittedByUid = actor.uid,
+            submittedByName = actor.displayName,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        dailyCashCloses.add(0, created)
+        appendAudit(
+            actorName = actor.displayName,
+            action = if (hasDiscrepancy) "Daily Cash Close (Discrepancy)" else "Daily Cash Close (Matched)",
+            detail = "${branch.displayName} ($dateWita): Expected Rp $expectedCashIdr, Counted Rp $countedCashIdr (Variance: Rp $varianceIdr)",
+            reason = cleanNote.ifBlank { "End-of-day drawer check" }
+        )
+        return created
+    }
+
+    /**
+     * Maker-Checker Verification: Strictly Executives (Owner, Director, Vice Director), NEVER self.
+     */
+    fun verifyDailyCashClose(
+        actor: PortalUser,
+        closeId: String,
+        verifyNote: String = ""
+    ): DailyCashClose? {
+        val idx = dailyCashCloses.indexOfFirst { it.id == closeId }
+        if (idx < 0) return null
+        val existing = dailyCashCloses[idx]
+        if (!existing.canBeVerifiedBy(actor)) return null
+
+        val updated = existing.copy(
+            status = CashCloseStatus.VERIFIED,
+            verifiedByUid = actor.uid,
+            verifiedByName = actor.displayName,
+            verifyNote = verifyNote.trim().take(300)
+        )
+        dailyCashCloses[idx] = updated
+        appendAudit(
+            actorName = actor.displayName,
+            action = "Daily Cash Close Verified",
+            detail = "${existing.branch.displayName} (${existing.dateWita}): Counted Rp ${existing.countedCashIdr}",
+            reason = updated.verifyNote.ifBlank { "Verified by ${actor.displayName}" }
+        )
+        return updated
     }
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {

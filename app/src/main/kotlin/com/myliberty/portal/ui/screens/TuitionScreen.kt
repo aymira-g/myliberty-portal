@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.AttendanceCsvExporter
 import com.myliberty.portal.export.TuitionReceiptFormatter
+import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
@@ -77,11 +78,14 @@ fun TuitionScreen(
         amountPaidIdr: Long,
         parentPhone: String,
         note: String
-    ) -> Unit
+    ) -> Unit,
+    onSubmitCashClose: (branch: Branch, countedCashIdr: Long, note: String) -> Unit = { _, _, _ -> },
+    onVerifyCashClose: (closeId: String, verifyNote: String) -> Unit = { _, _ -> }
 ) {
     val user = state.currentUser ?: return
     val context = LocalContext.current
     var showRecordDialog by remember { mutableStateOf(false) }
+    var sectionTab by remember { mutableIntStateOf(0) } // 0=Receipts, 1=Daily Cash Close
     var selectedFilterTab by remember { mutableIntStateOf(0) } // 0=All, 1=Paid, 2=Partial, 3=Due
     var searchQuery by remember { mutableStateOf("") }
     var exportStatus by remember { mutableStateOf<String?>(null) }
@@ -169,6 +173,31 @@ fun TuitionScreen(
         }
 
         if (user.canViewTuitionDashboard) {
+            val sectionLabels = listOf("Receipts", "Daily Cash Close")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                sectionLabels.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = sectionTab == idx,
+                        onClick = { sectionTab = idx },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = sectionLabels.size),
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+
+        if (user.canViewTuitionDashboard && sectionTab == 1) {
+            DailyCashCloseSection(
+                user = user,
+                tuitionPayments = state.tuitionPayments,
+                cashCloses = state.dailyCashCloses,
+                onSubmitCashClose = onSubmitCashClose,
+                onVerifyCashClose = onVerifyCashClose
+            )
+            return
+        }
+
+        if (user.canViewTuitionDashboard) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LibertyMetricCard(
                     label = "Collected",
@@ -196,6 +225,31 @@ fun TuitionScreen(
                 }
             }
             if (user.canViewTuitionDashboard) {
+            val sectionLabels = listOf("Receipts", "Daily Cash Close")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                sectionLabels.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = sectionTab == idx,
+                        onClick = { sectionTab = idx },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = sectionLabels.size),
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+
+        if (user.canViewTuitionDashboard && sectionTab == 1) {
+            DailyCashCloseSection(
+                user = user,
+                tuitionPayments = state.tuitionPayments,
+                cashCloses = state.dailyCashCloses,
+                onSubmitCashClose = onSubmitCashClose,
+                onVerifyCashClose = onVerifyCashClose
+            )
+            return
+        }
+
+        if (user.canViewTuitionDashboard) {
                 OutlinedButton(
                     onClick = {
                         val csv = TuitionReceiptFormatter.buildTuitionPaymentsCsv(filteredPayments)

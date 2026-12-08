@@ -18,6 +18,7 @@ import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
 import com.myliberty.portal.model.Division
@@ -1282,5 +1283,56 @@ class PortalGovernanceAuditTest {
         )
         assertTrue(foPending != null)
         assertTrue("Employee can cancel own PENDING leave", repo.cancelStaffLeaveRequest(frontOffice, foPending!!.id) != null)
+    }
+
+    @Test
+    fun dailyCashClose_enforcesStrictFinanceRoleAndMakerCheckerVerification() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val today = WitaClock.todayYmd()
+
+        // Operational Admin is EXPLICITLY EXCLUDED from Daily Cash Close
+        assertTrue(
+            "Operational Admin must be blocked from Daily Cash Close",
+            repo.submitDailyCashClose(opAdmin, Branch.KOTA_GORONTALO, 500_000L, "Should fail", today) == null
+        )
+
+        // Compute today's expected cash in Kota Gorontalo pilot data
+        val expectedCash = repo.tuitionPayments
+            .filter { it.branch == Branch.KOTA_GORONTALO && it.method == PaymentMethod.CASH && it.createdAtLabel.startsWith(today) }
+            .sumOf { it.amountPaidIdr }
+
+        // Discrepancy without an explanation note MUST be rejected
+        assertTrue(
+            "Discrepancy without note must be blocked",
+            repo.submitDailyCashClose(frontOffice, Branch.KOTA_GORONTALO, expectedCash - 20_000L, "", today) == null
+        )
+
+        // Front Office submits drawer close WITH explanation note -> flagged as discrepancy
+        val submitted = repo.submitDailyCashClose(
+            actor = frontOffice,
+            branch = Branch.KOTA_GORONTALO,
+            countedCashIdr = expectedCash - 20_000L,
+            note = "Rp 20.000 used for urgent marker purchase (receipt in drawer)",
+            dateWita = today
+        )
+        assertTrue(submitted != null)
+        assertEquals("${Branch.KOTA_GORONTALO.id}_$today", submitted!!.id)
+        assertTrue(submitted.hasDiscrepancy)
+        assertEquals(-20_000L, submitted.varianceIdr)
+
+        // Duplicate close on the same branch/day MUST be blocked
+        assertTrue(
+            "Duplicate daily cash close must be blocked",
+            repo.submitDailyCashClose(frontOffice, Branch.KOTA_GORONTALO, expectedCash, "Dup", today) == null
+        )
+
+        // Front Office CANNOT verify own close; Owner (Executive, different person) CAN verify
+        assertTrue("Front Office cannot verify cash close", repo.verifyDailyCashClose(frontOffice, submitted.id) == null)
+        val verified = repo.verifyDailyCashClose(owner, submitted.id, "Receipt checked")
+        assertTrue(verified != null && verified.status == CashCloseStatus.VERIFIED)
+        assertEquals(owner.uid, verified!!.verifiedByUid)
     }
 }

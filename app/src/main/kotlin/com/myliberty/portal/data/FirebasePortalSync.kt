@@ -17,8 +17,10 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
+import com.myliberty.portal.model.DailyCashClose
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -58,7 +60,8 @@ data class CloudSnapshot(
     val tuitionPayments: List<TuitionPayment> = emptyList(),
     val progressReports: List<StudentProgressReport> = emptyList(),
     val staffTasks: List<StaffTask> = emptyList(),
-    val staffLeaveRequests: List<StaffLeaveRequest> = emptyList()
+    val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
+    val dailyCashCloses: List<DailyCashClose> = emptyList()
 )
 
 /**
@@ -449,6 +452,24 @@ class FirebasePortalSync(
                 .mapNotNull { parseStaffLeaveRequest(it) }
         }.getOrDefault(emptyList())
 
+        // 13. Front Office Daily Cash Closes (strictly Executives + branch Front Office; Operational Admin excluded)
+        val dailyCashCloses = runCatching {
+            val snap = when {
+                user.canViewAllBranches ->
+                    db.collection("dailyCashCloses")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(90).get().await()
+                user.canManageTuition ->
+                    db.collection("dailyCashCloses")
+                        .whereIn("branchId", branchIds.take(10))
+                        .limit(90).get().await()
+                else -> return@runCatching emptyList()
+            }
+            snap.documents
+                .sortedByDescending { it.getString("dateWita") ?: "" }
+                .mapNotNull { parseDailyCashClose(it) }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -461,7 +482,8 @@ class FirebasePortalSync(
             tuitionPayments = tuitionPayments,
             progressReports = progressReports,
             staffTasks = staffTasks,
-            staffLeaveRequests = staffLeaveRequests
+            staffLeaveRequests = staffLeaveRequests,
+            dailyCashCloses = dailyCashCloses
         )
     }
 
@@ -1231,6 +1253,67 @@ class FirebasePortalSync(
             reviewNote = doc.getString("reviewNote").orEmpty(),
             createdAtLabel = WitaClock.formatDateTimeWita(ts),
             createdAtMillis = createdAtMillis
+        )
+    }
+
+    suspend fun pushDailyCashClose(close: DailyCashClose): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "id" to close.id,
+            "branchId" to close.branch.id,
+            "dateWita" to close.dateWita,
+            "expectedCashIdr" to close.expectedCashIdr,
+            "countedCashIdr" to close.countedCashIdr,
+            "varianceIdr" to close.varianceIdr,
+            "cashReceiptCount" to close.cashReceiptCount,
+            "hasDiscrepancy" to close.hasDiscrepancy,
+            "note" to close.note,
+            "status" to CashCloseStatus.SUBMITTED.id,
+            "submittedByUid" to actorUid,
+            "submittedByName" to close.submittedByName,
+            "verifiedByUid" to null,
+            "verifiedByName" to null,
+            "verifyNote" to "",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("dailyCashCloses").document(close.id).set(payload).await()
+    }
+
+    suspend fun verifyDailyCashClose(close: DailyCashClose): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val updates = hashMapOf<String, Any?>(
+            "status" to CashCloseStatus.VERIFIED.id,
+            "verifiedByUid" to actorUid,
+            "verifiedByName" to (close.verifiedByName ?: "Executive"),
+            "verifyNote" to close.verifyNote,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("dailyCashCloses").document(close.id).update(updates).await()
+    }
+
+    private fun parseDailyCashClose(doc: DocumentSnapshot): DailyCashClose? {
+        val dateWita = doc.getString("dateWita") ?: return null
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: Branch.KOTA_GORONTALO
+        val status = CashCloseStatus.entries.firstOrNull { it.id == doc.getString("status") } ?: CashCloseStatus.SUBMITTED
+        val ts = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        return DailyCashClose(
+            id = doc.id,
+            branch = branch,
+            dateWita = dateWita,
+            expectedCashIdr = doc.getLong("expectedCashIdr") ?: 0L,
+            countedCashIdr = doc.getLong("countedCashIdr") ?: 0L,
+            varianceIdr = doc.getLong("varianceIdr") ?: 0L,
+            cashReceiptCount = (doc.getLong("cashReceiptCount") ?: 0L).toInt(),
+            hasDiscrepancy = doc.getBoolean("hasDiscrepancy") ?: false,
+            note = doc.getString("note").orEmpty(),
+            status = status,
+            submittedByUid = doc.getString("submittedByUid").orEmpty(),
+            submittedByName = doc.getString("submittedByName") ?: "Front Office",
+            verifiedByUid = doc.getString("verifiedByUid"),
+            verifiedByName = doc.getString("verifiedByName"),
+            verifyNote = doc.getString("verifyNote").orEmpty(),
+            createdAtLabel = WitaClock.formatDateTimeWita(ts)
         )
     }
 }

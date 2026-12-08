@@ -246,6 +246,27 @@ rules_version = '2';
 //   - createdAt: timestamp (required, == request.time on create, immutable)
 //   - updatedAt: timestamp (required, == request.time on create and update)
 //
+// Collection: dailyCashCloses (Front Office Daily Cash Close / Drawer Check — Maker-Checker)
+// Document ID: {branchId}_{dateWita} (must equal data.id)
+// Fields (exact 17-key schema):
+//   - id: string (required, == closeId == branchId + '_' + dateWita, immutable)
+//   - branchId: string (required, one of the 6 equal Gorontalo branches, immutable)
+//   - dateWita: string (required, YYYY-MM-DD, immutable)
+//   - expectedCashIdr: int (required, >= 0, immutable)
+//   - countedCashIdr: int (required, >= 0, immutable)
+//   - varianceIdr: int (required, == countedCashIdr - expectedCashIdr, immutable)
+//   - cashReceiptCount: int (required, >= 0, immutable)
+//   - hasDiscrepancy: bool (required, == (varianceIdr != 0), immutable)
+//   - note: string (required, 0..400 chars; >= 1 char when hasDiscrepancy == true, immutable)
+//   - status: string (required, SUBMITTED on create; VERIFIED on update)
+//   - submittedByUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - submittedByName: string (required, 1..100 chars, immutable)
+//   - verifiedByUid: string | null (required key, null when SUBMITTED; 1..128 chars == request.auth.uid on verify)
+//   - verifiedByName: string | null (required key, null when SUBMITTED; 1..100 chars on verify)
+//   - verifyNote: string (required, 0..300 chars, '' on create)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -549,6 +570,10 @@ service cloud.firestore {
         'kab_pohuwato',
         'kab_gorontalo_utara'
       ];
+    }
+
+    function isValidBranchId(branchId) {
+      return branchId is string && branchId in validGorontaloBranchIds();
     }
 
     function isValidAnnouncementBranchId(branchId) {
@@ -1374,6 +1399,102 @@ service cloud.firestore {
                existing.status == 'PENDING'));
     }
 
+    function isValidDailyCashClose(data, closeId) {
+      return data.keys().hasOnly([
+               'id', 'branchId', 'dateWita', 'expectedCashIdr', 'countedCashIdr',
+               'varianceIdr', 'cashReceiptCount', 'hasDiscrepancy', 'note',
+               'status', 'submittedByUid', 'submittedByName',
+               'verifiedByUid', 'verifiedByName', 'verifyNote',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'branchId', 'dateWita', 'expectedCashIdr', 'countedCashIdr',
+               'varianceIdr', 'cashReceiptCount', 'hasDiscrepancy', 'note',
+               'status', 'submittedByUid', 'submittedByName',
+               'verifiedByUid', 'verifiedByName', 'verifyNote',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidBranchId(data.branchId) &&
+             data.dateWita is string &&
+             data.dateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.id is string &&
+             data.id == closeId &&
+             closeId == data.branchId + '_' + data.dateWita &&
+             data.expectedCashIdr is int &&
+             data.expectedCashIdr >= 0 &&
+             data.countedCashIdr is int &&
+             data.countedCashIdr >= 0 &&
+             data.varianceIdr is int &&
+             data.varianceIdr == data.countedCashIdr - data.expectedCashIdr &&
+             data.cashReceiptCount is int &&
+             data.cashReceiptCount >= 0 &&
+             data.hasDiscrepancy is bool &&
+             data.hasDiscrepancy == (data.varianceIdr != 0) &&
+             data.note is string &&
+             data.note.size() <= 400 &&
+             (!data.hasDiscrepancy || data.note.size() >= 1) &&
+             data.status is string &&
+             data.status in ['SUBMITTED', 'VERIFIED'] &&
+             data.submittedByUid is string &&
+             data.submittedByUid.size() >= 1 &&
+             data.submittedByUid.size() <= 128 &&
+             data.submittedByName is string &&
+             data.submittedByName.size() >= 1 &&
+             data.submittedByName.size() <= 100 &&
+             (data.verifiedByUid == null ||
+              (data.verifiedByUid is string &&
+               data.verifiedByUid.size() >= 1 &&
+               data.verifiedByUid.size() <= 128)) &&
+             (data.verifiedByName == null ||
+              (data.verifiedByName is string &&
+               data.verifiedByName.size() >= 1 &&
+               data.verifiedByName.size() <= 100)) &&
+             ((data.status == 'SUBMITTED' &&
+               data.verifiedByUid == null &&
+               data.verifiedByName == null) ||
+              (data.status == 'VERIFIED' &&
+               data.verifiedByUid is string &&
+               data.verifiedByName is string)) &&
+             data.verifyNote is string &&
+             data.verifyNote.size() <= 300 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function canReadDailyCashClose(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             (roles.hasAny(['owner', 'director', 'vice_director']) ||
+              ('front_office' in roles && branchId in branches));
+    }
+
+    function canCreateDailyCashClose(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = u != null && 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             ('owner' in roles ||
+              ('front_office' in roles && branchId in branches));
+    }
+
+    function canVerifyDailyCashClose(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+      let roles = u != null && 'roles' in u && u.roles is list ? u.roles : [];
+      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let isNotSelf = request.auth != null &&
+        request.auth.uid != existing.submittedByUid &&
+        (u == null || !('claimedFromUid' in u) || u.claimedFromUid != existing.submittedByUid);
+      return userExists && isExec && isNotSelf;
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -1879,7 +2000,49 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 16. Default Deny Catch-All
+    // 16. /dailyCashCloses/{closeId} (Front Office Daily Cash Close)
+    // ===============================================================
+    match /dailyCashCloses/{closeId} {
+      // Executives read all 6 equal Gorontalo branches; front_office reads only
+      // their assigned branches. operational_admin, students, parents, and
+      // instructors are strictly excluded.
+      allow read: if canReadDailyCashClose(resource.data.branchId);
+
+      // STRICT: ONLY owner (any of the 6 equal Gorontalo branches) or front_office
+      // assigned to the target branch may submit a daily cash close.
+      // operational_admin is explicitly excluded.
+      allow create: if isAuthenticated() &&
+                       isValidDailyCashClose(request.resource.data, closeId) &&
+                       request.resource.data.submittedByUid == request.auth.uid &&
+                       request.resource.data.status == 'SUBMITTED' &&
+                       request.resource.data.verifiedByUid == null &&
+                       request.resource.data.verifiedByName == null &&
+                       request.resource.data.verifyNote == '' &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time &&
+                       canCreateDailyCashClose(request.resource.data.branchId);
+
+      // STRICT MAKER-CHECKER (NO SELF-APPROVAL): ONLY Executives (owner, director,
+      // vice_director) who did NOT submit the cash close may verify it, transitioning
+      // SUBMITTED -> VERIFIED and touching only verification fields + updatedAt.
+      allow update: if isAuthenticated() &&
+                       isValidDailyCashClose(request.resource.data, closeId) &&
+                       resource.data.status == 'SUBMITTED' &&
+                       request.resource.data.status == 'VERIFIED' &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'verifiedByUid', 'verifiedByName', 'verifyNote', 'updatedAt'
+                       ]) &&
+                       request.resource.data.verifiedByUid == request.auth.uid &&
+                       request.resource.data.verifiedByName is string &&
+                       request.resource.data.updatedAt == request.time &&
+                       canVerifyDailyCashClose(resource.data);
+
+      // Only Owner may delete a daily cash close entered in error.
+      allow delete: if isOwnerRole();
+    }
+
+    // ===============================================================
+    // 17. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

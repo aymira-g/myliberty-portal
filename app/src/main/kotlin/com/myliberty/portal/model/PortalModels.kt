@@ -562,3 +562,34 @@ data class StaffLeaveRequest(
         return user.canViewAllBranches || branch in user.allBranches
     }
 }
+
+enum class CashCloseStatus(val id: String, val label: String) {
+    SUBMITTED("SUBMITTED", "Submitted"),
+    VERIFIED("VERIFIED", "Verified")
+}
+
+data class DailyCashClose(
+    val id: String,
+    val branch: Branch,
+    val dateWita: String,
+    val expectedCashIdr: Long,
+    val countedCashIdr: Long,
+    val varianceIdr: Long,
+    val cashReceiptCount: Int,
+    val hasDiscrepancy: Boolean,
+    val note: String = "",
+    val status: CashCloseStatus = CashCloseStatus.SUBMITTED,
+    val submittedByUid: String,
+    val submittedByName: String,
+    val verifiedByUid: String? = null,
+    val verifiedByName: String? = null,
+    val verifyNote: String = "",
+    val createdAtLabel: String
+) {
+    /** Maker-Checker: Executives (Owner, Director, Vice Director) can verify a submitted close, NEVER their own. */
+    fun canBeVerifiedBy(user: PortalUser): Boolean {
+        if (status != CashCloseStatus.SUBMITTED) return false
+        if (!user.canViewAllBranches) return false
+        return !user.matchesUid(submittedByUid)
+    }
+}

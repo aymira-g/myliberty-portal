@@ -232,5 +232,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **Staff Leave & Day-Off Requests (`StaffLeaveScreen.kt`, `/staffLeaveRequests`):**
   - Adopted the SPA's Indonesian staff leave categories (**Sakit**, **Izin**, **Cuti**, **Dinas Luar**) with Full-Day / Half-Day (Morning/Afternoon) portions, WITA date-range validation, and strict **Maker-Checker (No Self-Approval)** so no staff member or leader can ever approve their own leave request.
   - Added two-way live Firestore sync (`FirebasePortalSync`), a live pending-review badge in the **`☰`** Pop-Out Sidebar, Kotlin unit test (`staffLeaveRequests_enforcesMakerCheckerNoSelfApprovalAndStaffOnlyScope`), and live Firestore Rules Emulator Test 16; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, `docs/UI_LAYOUT.md`, and `docs/CHANGELOG.md`.
+- **Front Office Daily Cash Close / Drawer Check (`DailyCashCloseSection.kt`, `TuitionScreen.kt`, `/dailyCashCloses`):**
+  - Added a **`Receipts` | `Daily Cash Close`** toggle inside `Tuition & Receipts` for Executives and Front Office (`Operational Admin` explicitly excluded) using deterministic daily IDs (`{branchId}_{YYYY-MM-DD}`), automatic expected-cash calculation from today's Cash Tuition receipts, mandatory discrepancy notes, and **Maker-Checker Executive verification** (`SUBMITTED → VERIFIED`, never self).
+  - Added Kotlin unit test (`dailyCashClose_enforcesStrictFinanceRoleAndMakerCheckerVerification`) and live Firestore Rules Emulator Test 17; deployed live `firestore.rules` and synced `README.md`, `docs/ARCHITECTURE.md`, and `docs/CHANGELOG.md`.
 
 

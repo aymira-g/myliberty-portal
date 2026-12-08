@@ -914,3 +914,95 @@ test('16. Staff Leave Requests (/staffLeaveRequests): Maker-Checker no self-appr
   await assertFails(getDoc(doc(studentDb, 'staffLeaveRequests', 'lv_fo_1')));
   await assertSucceeds(deleteDoc(doc(foDb, 'staffLeaveRequests', 'lv_fo_1')));
 });
+
+test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin excluded) & Maker-Checker verify', async () => {
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+
+  const makeClose = (branchId, dateWita, submittedByUid, submittedByName, expected, counted, note) => ({
+    id: `${branchId}_${dateWita}`,
+    branchId,
+    dateWita,
+    expectedCashIdr: expected,
+    countedCashIdr: counted,
+    varianceIdr: counted - expected,
+    cashReceiptCount: 2,
+    hasDiscrepancy: counted !== expected,
+    note,
+    status: 'SUBMITTED',
+    submittedByUid,
+    submittedByName,
+    verifiedByUid: null,
+    verifiedByName: null,
+    verifyNote: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Operational Admin is EXPLICITLY EXCLUDED from creating Daily Cash Close
+  await assertFails(
+    setDoc(
+      doc(opsDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'),
+      makeClose('kota_gorontalo', '2026-12-10', 'uid_ops_kota', 'Siti Rahmawati', 500000, 500000, 'Matched'),
+    ),
+  );
+
+  // Front Office CANNOT submit a discrepancy without an explanation note
+  await assertFails(
+    setDoc(
+      doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'),
+      makeClose('kota_gorontalo', '2026-12-10', 'uid_fo_kota', 'Dedi Hamzah', 500000, 480000, ''),
+    ),
+  );
+
+  // Front Office CAN submit branch close with note
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'),
+      makeClose('kota_gorontalo', '2026-12-10', 'uid_fo_kota', 'Dedi Hamzah', 500000, 480000, 'Petty cash receipt attached'),
+    ),
+  );
+
+  // Operational Admin CANNOT read Daily Cash Close
+  await assertFails(getDoc(doc(opsDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10')));
+
+  // Front Office CANNOT verify
+  await assertFails(
+    updateDoc(doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_fo_kota',
+      verifiedByName: 'Dedi Hamzah',
+      verifyNote: 'Self verify',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner (Executive, different person) CAN verify
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_owner',
+      verifiedByName: 'Hendra Podungge',
+      verifyNote: 'Verified',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner submits own close -> CANNOT self-verify (Maker-Checker!)
+  await assertSucceeds(
+    setDoc(
+      doc(ownerDb, 'dailyCashCloses', 'kab_boalemo_2026-12-10'),
+      makeClose('kab_boalemo', '2026-12-10', 'uid_owner', 'Hendra Podungge', 300000, 300000, 'Matched'),
+    ),
+  );
+  await assertFails(
+    updateDoc(doc(ownerDb, 'dailyCashCloses', 'kab_boalemo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_owner',
+      verifiedByName: 'Hendra Podungge',
+      verifyNote: 'Self verify attempt',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+});

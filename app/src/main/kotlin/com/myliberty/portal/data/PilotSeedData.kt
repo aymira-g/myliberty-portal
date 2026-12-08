@@ -7,8 +7,10 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
+import com.myliberty.portal.model.CashCloseStatus
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
+import com.myliberty.portal.model.DailyCashClose
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -484,6 +486,27 @@ internal object PilotSeedData {
             reviewNote = "Approved — get well soon.",
             createdAtLabel = "$today 07:10 WITA",
             createdAtMillis = System.currentTimeMillis() - 5_000_000L
+        )
+    )
+
+    fun dailyCashCloses(yesterday: String): MutableList<DailyCashClose> = mutableListOf(
+        DailyCashClose(
+            id = "${Branch.KOTA_GORONTALO.id}_$yesterday",
+            branch = Branch.KOTA_GORONTALO,
+            dateWita = yesterday,
+            expectedCashIdr = 750_000L,
+            countedCashIdr = 750_000L,
+            varianceIdr = 0L,
+            cashReceiptCount = 2,
+            hasDiscrepancy = false,
+            note = "Drawer matched all cash receipts cleanly.",
+            status = CashCloseStatus.VERIFIED,
+            submittedByUid = "usr_front_office",
+            submittedByName = "Dedi Hamzah",
+            verifiedByUid = "usr_owner",
+            verifiedByName = "Kifry Hulalata (Owner)",
+            verifyNote = "Verified against daily tuition log.",
+            createdAtLabel = "$yesterday 17:15 WITA"
         )
     )
 }

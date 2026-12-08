@@ -764,7 +764,9 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                             "overlay_tuition" -> TuitionScreen(
                                                 state = state,
                                                 onClose = { viewModel.setTuitionOpen(false) },
-                                                onRecordPayment = viewModel::recordTuitionPayment
+                                                onRecordPayment = viewModel::recordTuitionPayment,
+                                                onSubmitCashClose = viewModel::submitDailyCashClose,
+                                                onVerifyCashClose = viewModel::verifyDailyCashClose
                                             )
                                             "overlay_progress" -> StudentProgressScreen(
                                                 currentUser = user,

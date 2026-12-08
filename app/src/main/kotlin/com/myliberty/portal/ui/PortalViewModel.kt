@@ -18,6 +18,7 @@ import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.ClassBatchStatus
+import com.myliberty.portal.model.DailyCashClose
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.ExcuseRequest
 import com.myliberty.portal.model.ExcuseStatus
@@ -98,6 +99,7 @@ data class PortalUiState(
     val progressReports: List<StudentProgressReport> = emptyList(),
     val staffTasks: List<StaffTask> = emptyList(),
     val staffLeaveRequests: List<StaffLeaveRequest> = emptyList(),
+    val dailyCashCloses: List<DailyCashClose> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM
@@ -126,7 +128,8 @@ class PortalViewModel(
             tuitionPayments = repository.tuitionPayments.toList(),
             progressReports = repository.progressReports.toList(),
             staffTasks = repository.staffTasks.toList(),
-            staffLeaveRequests = repository.staffLeaveRequests.toList()
+            staffLeaveRequests = repository.staffLeaveRequests.toList(),
+            dailyCashCloses = repository.dailyCashCloses.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -279,7 +282,8 @@ class PortalViewModel(
                 tuitionPayments = repository.tuitionPayments.toList(),
                 progressReports = repository.progressReports.toList(),
                 staffTasks = repository.staffTasks.toList(),
-                staffLeaveRequests = repository.staffLeaveRequests.toList()
+                staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                dailyCashCloses = repository.dailyCashCloses.toList()
             )
         }
     }
@@ -508,7 +512,8 @@ class PortalViewModel(
                 tuitionPayments = repository.tuitionPayments.toList(),
                 progressReports = repository.progressReports.toList(),
                 staffTasks = repository.staffTasks.toList(),
-                staffLeaveRequests = repository.staffLeaveRequests.toList()
+                staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                dailyCashCloses = repository.dailyCashCloses.toList()
             )
         }
     }
@@ -1062,6 +1067,7 @@ class PortalViewModel(
                         progressReports = repository.progressReports.toList(),
                         staffTasks = repository.staffTasks.toList(),
                         staffLeaveRequests = repository.staffLeaveRequests.toList(),
+                        dailyCashCloses = repository.dailyCashCloses.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }
@@ -2405,6 +2411,60 @@ class PortalViewModel(
                 if (res.isFailure) {
                     _uiState.update {
                         it.copy(bannerMessage = "Cloud cancel failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitDailyCashClose(branch: Branch, countedCashIdr: Long, note: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val created = repository.submitDailyCashClose(user, branch, countedCashIdr, note) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = if (created.hasDiscrepancy) {
+                    "Daily Cash Close submitted with discrepancy (flagged for Executive review)"
+                } else {
+                    "Daily Cash Close matched & submitted for ${branch.displayName}!"
+                }
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.pushDailyCashClose(created)
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud save failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun verifyDailyCashClose(closeId: String, verifyNote: String) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val updated = repository.verifyDailyCashClose(user, closeId, verifyNote) ?: return
+        val latestAudit = repository.auditLogs.firstOrNull()
+        _uiState.update {
+            it.copy(
+                dailyCashCloses = repository.dailyCashCloses.toList(),
+                auditLogs = repository.auditLogs.toList(),
+                bannerMessage = "Verified Daily Cash Close for ${updated.branch.displayName} (${updated.dateWita})"
+            )
+        }
+        if (state.isLiveFirebaseSession) {
+            viewModelScope.launch {
+                val res = firebaseSync.verifyDailyCashClose(updated)
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
+                if (res.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Cloud verify failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 }
             }
