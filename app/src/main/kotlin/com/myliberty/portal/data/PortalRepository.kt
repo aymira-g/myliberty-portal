@@ -1741,8 +1741,7 @@ class PortalRepository {
         val cleanTitle = title.trim()
         val cleanStart = startDateWita.trim()
         val cleanEnd = endDateWita.trim()
-        val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
-        if (cleanTitle.isBlank() || !cleanStart.matches(dateRegex) || !cleanEnd.matches(dateRegex) || cleanEnd < cleanStart) {
+        if (cleanTitle.isBlank() || !WitaClock.isValidYmd(cleanStart) || !WitaClock.isValidYmd(cleanEnd) || cleanEnd < cleanStart) {
             return null
         }
         if (branch == null && !actor.canViewAllBranches) return null

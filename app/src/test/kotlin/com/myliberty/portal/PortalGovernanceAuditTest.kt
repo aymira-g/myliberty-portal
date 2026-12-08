@@ -1779,4 +1779,31 @@ class PortalGovernanceAuditTest {
         assertEquals("Sub Teacher", restored.substituteInstructorName)
         assertEquals(instructor.uid, restored.instructorUid)
     }
+
+    @Test
+    fun branchEventsAuditUpgrades_rejectImpossibleCalendarDates() {
+        assertTrue(WitaClock.isValidYmd("2026-12-08"))
+        assertTrue("2028 is a leap year", WitaClock.isValidYmd("2028-02-29"))
+        assertFalse("Feb 31 does not exist", WitaClock.isValidYmd("2026-02-31"))
+        assertFalse("2026 is not a leap year", WitaClock.isValidYmd("2026-02-29"))
+        assertFalse("April 31 does not exist", WitaClock.isValidYmd("2026-04-31"))
+        assertFalse("Month 13 does not exist", WitaClock.isValidYmd("2026-13-01"))
+
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        assertTrue(
+            "Repository must reject impossible calendar dates like 2026-02-31",
+            repo.addBranchEvent(
+                actor = owner,
+                title = "Bad Date Holiday",
+                description = "",
+                eventType = BranchEventType.HOLIDAY,
+                branch = null,
+                startDateWita = "2026-02-31",
+                endDateWita = "2026-02-31",
+                classesSuspended = true,
+                audience = BranchEventAudience.ALL_USERS
+            ) == null
+        )
+    }
 }

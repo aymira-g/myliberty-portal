@@ -572,7 +572,8 @@ service cloud.firestore {
     }
 
     function isValidDateYmd(dateStr) {
-      return dateStr is string && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      return dateStr is string &&
+             dateStr.matches('^\\d{4}-(0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])$|^\\d{4}-(0[469]|11)-(0[1-9]|[12]\\d|30)$|^\\d{4}-02-(0[1-9]|[12]\\d)$');
     }
 
     function isValidTimeHm(timeStr) {
@@ -835,8 +836,7 @@ service cloud.firestore {
              data.branchId is string &&
              data.branchId.size() >= 1 &&
              data.branchId.size() <= 64 &&
-             data.date is string &&
-             data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidDateYmd(data.date) &&
              (!('clockInTime' in data) || data.clockInTime == null ||
               (data.clockInTime is string && data.clockInTime.size() <= 32)) &&
              (!('clockOutTime' in data) || data.clockOutTime == null ||
@@ -1234,9 +1234,7 @@ service cloud.firestore {
              data.assigneeName is string &&
              data.assigneeName.size() >= 1 &&
              data.assigneeName.size() <= 100 &&
-             (data.dueDateWita == null ||
-              (data.dueDateWita is string &&
-               data.dueDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
+             (data.dueDateWita == null || isValidDateYmd(data.dueDateWita)) &&
              data.completed is bool &&
              (data.completedByUid == null ||
               (data.completedByUid is string &&
@@ -1362,10 +1360,8 @@ service cloud.firestore {
              ] &&
              data.leaveType is string &&
              data.leaveType in ['SAKIT', 'IZIN', 'CUTI', 'DINAS_LUAR'] &&
-             data.startDateWita is string &&
-             data.startDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             data.endDateWita is string &&
-             data.endDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidDateYmd(data.startDateWita) &&
+             isValidDateYmd(data.endDateWita) &&
              data.endDateWita >= data.startDateWita &&
              data.dayPortion is string &&
              data.dayPortion in ['FULL_DAY', 'HALF_DAY_AM', 'HALF_DAY_PM'] &&
@@ -1486,8 +1482,7 @@ service cloud.firestore {
                'createdAt', 'updatedAt'
              ]) &&
              isValidBranchId(data.branchId) &&
-             data.dateWita is string &&
-             data.dateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidDateYmd(data.dateWita) &&
              data.id is string &&
              data.id == closeId &&
              closeId == data.branchId + '_' + data.dateWita &&
@@ -1673,10 +1668,8 @@ service cloud.firestore {
              data.eventType in ['HOLIDAY', 'PLACEMENT_TEST', 'WORKSHOP', 'COMPETITION', 'MEETING'] &&
              data.branchId is string &&
              (data.branchId == 'ALL' || isValidBranchId(data.branchId)) &&
-             data.startDateWita is string &&
-             data.startDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             data.endDateWita is string &&
-             data.endDateWita.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidDateYmd(data.startDateWita) &&
+             isValidDateYmd(data.endDateWita) &&
              data.endDateWita >= data.startDateWita &&
              data.classesSuspended is bool &&
              data.audience is string &&

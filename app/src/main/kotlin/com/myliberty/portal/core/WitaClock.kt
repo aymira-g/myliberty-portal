@@ -2,8 +2,10 @@ package com.myliberty.portal.core
 
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.Date
 
 /**
@@ -15,8 +17,17 @@ object WitaClock {
     val WITA_ZONE: ZoneId = ZoneId.of("Asia/Makassar")
 
     private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val strictYmdFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
     private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+    /** Strictly validates a real calendar date in YYYY-MM-DD (rejects 2026-02-31, 2026-13-01, etc.). */
+    fun isValidYmd(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.length != 10) return false
+        return runCatching { LocalDate.parse(clean, strictYmdFormatter) }.isSuccess
+    }
 
     fun todayYmd(instant: Instant = Instant.now()): String {
         return instant.atZone(WITA_ZONE).toLocalDate().format(dateFormatter)

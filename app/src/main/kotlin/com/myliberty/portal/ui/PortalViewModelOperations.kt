@@ -404,11 +404,17 @@ fun PortalViewModel.addBranchEvent(
         viewModelScope.launch {
             val res = firebaseSync.pushBranchEvent(created)
             val auditBranch = created.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             if (res.isFailure) {
+                repository.branchEvents.removeAll { it.id == created.id }
                 _uiState.update {
-                    it.copy(bannerMessage = "Cloud save failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                    it.copy(
+                        branchEvents = repository.branchEvents.toList(),
+                        bannerMessage = "Cloud save failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
                 }
+                persistOfflineCache()
+            } else {
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             }
         }
     }
@@ -431,11 +437,19 @@ fun PortalViewModel.deleteBranchEvent(eventId: String) {
         viewModelScope.launch {
             val res = firebaseSync.deleteBranchEvent(removed.id)
             val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-            latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             if (res.isFailure) {
-                _uiState.update {
-                    it.copy(bannerMessage = "Cloud delete failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
+                if (repository.branchEvents.none { it.id == removed.id }) {
+                    repository.branchEvents.add(0, removed)
                 }
+                _uiState.update {
+                    it.copy(
+                        branchEvents = repository.branchEvents.toList(),
+                        bannerMessage = "Cloud delete failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
+                }
+                persistOfflineCache()
+            } else {
+                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
             }
         }
     }
