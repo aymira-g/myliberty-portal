@@ -166,7 +166,7 @@
     },
     {
       "id": "STAFF_LEAVE_REQUEST",
-      "title": "Staff Leave Request — Sakit/Izin/Cuti/Dinas Luar (Already Live)",
+      "title": "Staff Leave Request — Sick/Permitted/Annual/Duty (Already Live)",
       "domain": "staff",
       "phase": "existing",
       "mode": "blocking",
@@ -174,7 +174,7 @@
       "separationRequired": true,
       "makers": ["Any Staff"],
       "checkers": ["Owner", "Director", "Vice Director", "Division Manager", "Operational Leader", "Operational Admin", "Instructor Leader"],
-      "description": "Already built! Staff submit Sakit, Izin, Cuti, or Dinas Luar leave requests; a different leader approves or rejects.",
+      "description": "Already built! Staff submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty requests; a different leader approves or rejects.",
       "onApprove": "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry.",
       "notes": "Already live with strict Maker-Checker No Self-Approval in firestore.rules.",
       "x": 60,

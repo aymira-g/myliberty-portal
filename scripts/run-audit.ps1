@@ -69,11 +69,12 @@ $stalePaths = @(
 $foundStale = $stalePaths | Where-Object { Test-Path (Join-Path $root $_) }
 Report-Gate "Gate 3: No Stale Template / Architectural Drift Files" ($foundStale.Count -eq 0) $(if ($foundStale.Count -eq 0) { "Codebase is clean." } else { "Found unused template files: $($foundStale -join ', ')" })
 
-# Gate 4: Firestore Security Rules Dry-Run Compilation
+# Gate 4: Firestore Security Rules Dry-Run Compilation (0 errors & 0 warnings)
 Write-Host "Running Gate 4: Validating firestore.rules with Firebase CLI..." -ForegroundColor Cyan
 $rulesOutput = npx -y firebase-tools@latest deploy --only firestore:rules --dry-run --non-interactive --project myliberty-portal-gtlo 2>&1
-$rulesOk = ($LASTEXITCODE -eq 0)
-Report-Gate "Gate 4: Firestore Security Rules Compile Cleanly" $rulesOk $(if ($rulesOk) { "firestore.rules passed Firebase CLI dry-run." } else { ($rulesOutput | Select-Object -Last 5) -join " " })
+$rulesHasWarnings = (($rulesOutput | Out-String) -match '\[W\]')
+$rulesOk = ($LASTEXITCODE -eq 0) -and (-not $rulesHasWarnings)
+Report-Gate "Gate 4: Firestore Security Rules Compile Cleanly (0 Warnings)" $rulesOk $(if ($rulesOk) { "firestore.rules passed Firebase CLI dry-run with 0 errors and 0 warnings." } elseif ($rulesHasWarnings) { "firestore.rules compiled with [W] warnings — keep rules warning-free." } else { ($rulesOutput | Select-Object -Last 5) -join " " })
 
 # Gate 5: Automated Kotlin Governance & Regression Unit Tests
 Write-Host "Running Gate 5: Running Kotlin unit tests (testDebugUnitTest)..." -ForegroundColor Cyan
