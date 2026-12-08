@@ -271,6 +271,7 @@ fun HomeScreen(
                 value = "$todayClassCount",
                 caption = "$activeBatchCount active batches",
                 icon = Icons.Filled.CalendarMonth,
+                onClick = { onNavigateTab(PortalTab.TIMETABLE) },
                 modifier = Modifier.weight(1f)
             )
             if (user.canAccessStudentIntake) {
@@ -280,6 +281,7 @@ fun HomeScreen(
                     caption = if (pendingIntakeCount > 0) "Awaiting review" else "All caught up",
                     isAlert = pendingIntakeCount > 0,
                     icon = Icons.Filled.PersonAdd,
+                    onClick = onOpenStudentIntake,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -302,6 +304,7 @@ fun HomeScreen(
         }
         if (openMyTasks.isNotEmpty()) {
             Card(
+                onClick = onOpenStaffTasks,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -553,6 +556,7 @@ fun HomeScreen(
                     value = "$todayCheckIns",
                     caption = "${state.studentAttendance.size} total · ${if (user.canViewAllBranches) "All 6 branches" else primaryBranch.displayName}",
                     icon = Icons.Filled.HowToReg,
+                    onClick = { onNavigateTab(PortalTab.ATTENDANCE) },
                     modifier = Modifier.weight(1f)
                 )
                 LibertyMetricCard(
@@ -561,6 +565,7 @@ fun HomeScreen(
                     caption = if (missingClockOuts > 0) "$missingClockOuts missing out" else "Today · All complete",
                     isAlert = missingClockOuts > 0,
                     icon = Icons.Filled.Schedule,
+                    onClick = { onNavigateTab(PortalTab.ATTENDANCE) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -584,6 +589,7 @@ fun HomeScreen(
                     value = "$presentOrLate/${personalAttendance.size}",
                     caption = if (personalAttendance.isEmpty()) "No logs yet" else "Present / Late sessions",
                     icon = Icons.Filled.HowToReg,
+                    onClick = { onNavigateTab(PortalTab.ATTENDANCE) },
                     modifier = Modifier.weight(1f)
                 )
                 LibertyMetricCard(
@@ -591,6 +597,7 @@ fun HomeScreen(
                     value = latestReport?.let { "${it.overallScore}%" } ?: "—",
                     caption = latestReport?.termLabel ?: "No reports yet",
                     icon = Icons.Filled.School,
+                    onClick = onOpenProgress,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -608,17 +615,6 @@ fun HomeScreen(
         }
     }
 }
-
-private data class HomeWorkspaceTool(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val badgeText: String?,
-    val badgeIsAlert: Boolean,
-    val useTertiaryAccent: Boolean = false,
-    val testTag: String,
-    val onClick: () -> Unit
-)
 
 private data class NoticeBranchOption(
     val branchId: String,

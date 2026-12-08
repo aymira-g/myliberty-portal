@@ -262,6 +262,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **English-Only Wording Unification & Parent-Only `EN / Bahasa` Toggle (`PortalModels.kt`, `StaffLeaveScreen.kt`, `HomeScreen.kt`, `OfflinePortalCache.kt`):**
   - Unified all internal/staff UI labels to English (`Sick Leave`, `Permitted Absence`, `Annual Leave`, `Official Duty`) while keeping parent-facing Student Intake WhatsApp outreach in Bahasa Indonesia.
   - Added a persisted **Parent-Only `EN · Bahasa` toggle** inside the `My Children` card on `Overview` (with quick `Progress` & `Tuition` parent shortcuts); staff, instructors, executives, and students remain 100% English. Synced `README.md` and `docs/CHANGELOG.md`.
+- **Overview UI Sync Fix (`LibertyComponents.kt`, `HomeScreen.kt`):**
+  - Added optional `onClick` support to `LibertyMetricCard` and wired every `Overview` KPI card (`Classes Today → Timetable`, `Pending Intake → Student Intake`, `Today's Check-ins / Staff Timecards / My Attendance → Attendance`, `Latest Score → Progress & Alerts`) plus the full `Tasks & Directives` preview card so every card redirects cleanly to its destination; removed unused `HomeWorkspaceTool` helper and synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 - **Synced Visual Maker-Checker Workflow Designer Schema (`docs/maker-checker-schema.json`):**
   - Updated the pre-loaded visual workflow board to **14 cards** and **3 flow arrows**, adding the newly built **Staff Leave Request** (`Already Live`), **Front Office Daily Cash Close Verification** (`Already Live`), **Temporary Substitute Instructor Coverage** (`Phase 2`), and **Branch Holiday / Classes Suspended Event** (`Phase 2`).
 
