@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "MyLiberty Portal (Android — 6 Equal Gorontalo Branches)",
-  "updatedAt": "2026-12-08T02:50:00+08:00",
+  "updatedAt": "2026-12-08T23:18:00+08:00",
   "ownerSummaryNote": "Edit, drag, connect, or toggle any rule below, then click 'Save to Project'. All 6 Gorontalo branches are equal.",
   "workflows": [
     {
@@ -140,11 +140,11 @@
       "mode": "blocking",
       "scope": "same_branch",
       "separationRequired": true,
-      "makers": ["Front Office", "Division Marketing", "Social Media Marketing"],
+      "makers": ["Front Office", "Division Marketing", "Operational Admin"],
       "checkers": ["Owner", "Operational Admin"],
-      "description": "Already built! Front Office/Marketing/Google Form submits PENDING intake; Owner or Op Admin approves and optionally enrolls into a Class Batch.",
-      "onApprove": "Creates student profile in /users and optionally enrolls them into a Class Batch.",
-      "notes": "Already live in our Android app.",
+      "description": "Already built! Front Office / Division Marketing / Operational Admin / Google Form submits PENDING intake; Owner or branch Op Admin approves atomically and optionally enrolls into a matched Class Batch.",
+      "onApprove": "Atomically creates student profile (+ optional parent & guardian link + optional class seat) and locks the application as APPROVED.",
+      "notes": "Already live in our Android app & firestore.rules (atomic WriteBatch, locked APPROVED status).",
       "x": 780,
       "y": 590
     },
@@ -157,8 +157,8 @@
       "scope": "same_branch",
       "separationRequired": true,
       "makers": ["Parent / Guardian"],
-      "checkers": ["Owner", "Operational Admin"],
-      "description": "Already built! Verified linked parents submit absence/sick notes; another staff member approves or rejects.",
+      "checkers": ["Owner", "Director", "Vice Director", "Division Manager", "Operational Leader", "Operational Admin", "Front Office"],
+      "description": "Already built! Verified linked parents submit absence/sick notes; a different authorized staff member approves or rejects.",
       "onApprove": "Marks excuse note approved and surfaces it during Classroom Roll Call.",
       "notes": "Already live with strict No Self-Approval if a staff member is also a parent.",
       "x": 1140,
@@ -176,7 +176,7 @@
       "checkers": ["Owner", "Director", "Vice Director", "Division Manager", "Operational Leader", "Operational Admin", "Instructor Leader"],
       "description": "Already built! Staff submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty requests; a different leader approves or rejects.",
       "onApprove": "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry.",
-      "notes": "Already live with strict Maker-Checker No Self-Approval in firestore.rules.",
+      "notes": "Already live with strict Maker-Checker No Self-Approval, single-day Half-Day lock, shift-coverage note tip, and 100% pending queue reachability in firestore.rules.",
       "x": 60,
       "y": 850
     },
@@ -192,7 +192,7 @@
       "checkers": ["Owner", "Director", "Vice Director"],
       "description": "Already built! Front Office counts end-of-day cash drawer against today's Cash Tuition receipts (note required on discrepancy); a different Executive verifies.",
       "onApprove": "Marks Daily Cash Close VERIFIED in /dailyCashCloses and logs an Audit Trail entry.",
-      "notes": "Already live! Operational Admin is explicitly excluded from /dailyCashCloses.",
+      "notes": "Already live! Operational Admin is explicitly excluded from /dailyCashCloses, and submitting fetches 100% of today's live branch cash receipts directly from Firestore.",
       "x": 420,
       "y": 850
     },
@@ -220,7 +220,7 @@
       "mode": "logged",
       "scope": "same_branch",
       "separationRequired": true,
-      "makers": ["Front Office", "Operational Leader", "Division Manager"],
+      "makers": ["Front Office", "Operational Leader", "Operational Admin", "Division Manager"],
       "checkers": ["Owner", "Director", "Vice Director"],
       "description": "Posting a branch event that suspends classes ('No Classes' flag in Events & Holidays).",
       "onApprove": "Confirms class suspension across the branch calendar and notifies leadership.",
