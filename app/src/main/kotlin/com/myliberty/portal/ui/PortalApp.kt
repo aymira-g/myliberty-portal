@@ -860,11 +860,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onToggleKioskMode = viewModel::setKioskMode,
                                                 onSetKioskBranch = viewModel::setKioskBranch,
                                                 onUpdateKioskPin = viewModel::updateKioskExitPin,
+                                                onClearKioskPinError = viewModel::clearKioskPinError,
                                                 onSetKioskSoundEnabled = viewModel::setKioskSoundEnabled,
                                                 onTryExitKioskWithPin = viewModel::tryExitKioskWithPin,
                                                 onClearKioskConfirmation = viewModel::clearKioskConfirmation,
                                                 onSetPunchMode = viewModel::setKioskPunchMode,
                                                 onSetStudentScope = viewModel::setKioskStudentScope,
+                                                onSetKioskSelectedClassId = viewModel::setKioskSelectedClassId,
                                                 onScanBadge = viewModel::scanBadgeAtKiosk,
                                                 onReissueBadge = viewModel::reissueCurrentUserBadge
                                             )

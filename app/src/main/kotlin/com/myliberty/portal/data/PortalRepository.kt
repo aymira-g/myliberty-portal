@@ -193,15 +193,34 @@ class PortalRepository {
         branchEvents.addAll(snapshot.branchEvents)
     }
 
+    fun clearLastScanLock(badgeToken: String) {
+        lastScanMillisByToken.remove(badgeToken.trim().uppercase())
+    }
+
     fun scanBadgeAtKiosk(
         badgeToken: String,
         kioskBranch: Branch,
         punchMode: KioskPunchMode,
         scope: CheckInScope,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        selectedClassBatchId: String? = null
     ): KioskScanOutcome {
         val cleanToken = badgeToken.trim().uppercase()
         val nowTimeLabel = WitaClock.nowTimeLabelWita()
+
+        if (cleanToken.isBlank() || !cleanToken.startsWith("MLB-")) {
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = false,
+                    title = "Not a MyLiberty Badge QR",
+                    subtitle = "Please scan an official MyLiberty ID badge starting with MLB-.",
+                    personName = "Invalid QR Code",
+                    personInitials = "!",
+                    roleOrDivision = "Non-Badge QR",
+                    timestampLabel = nowTimeLabel
+                )
+            )
+        }
 
         val user = demoUsers.firstOrNull { it.badgeToken.equals(cleanToken, ignoreCase = true) }
             ?: return KioskScanOutcome(
@@ -226,6 +245,36 @@ class PortalRepository {
                     personInitials = user.initials,
                     roleOrDivision = "Badge Disabled",
                     timestampLabel = nowTimeLabel
+                )
+            )
+        }
+
+        if (!user.canViewAllBranches && kioskBranch !in user.allBranches) {
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = false,
+                    title = "Wrong Branch Badge",
+                    subtitle = "Registered at ${user.primaryBranch.displayName}, not ${kioskBranch.displayName}.",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = user.rolesSummary,
+                    timestampLabel = nowTimeLabel
+                )
+            )
+        }
+
+        // Parent-only badges verify identity at reception without logging Student Attendance
+        if (!user.isEmployee && UserRole.STUDENT !in user.allRoles) {
+            return KioskScanOutcome(
+                confirmation = KioskScanConfirmation(
+                    success = true,
+                    title = "Parent / Guardian ID Verified",
+                    subtitle = "${kioskBranch.displayName} Reception · Visitor verified (not logged as student attendance)",
+                    personName = user.displayName,
+                    personInitials = user.initials,
+                    roleOrDivision = user.rolesSummary,
+                    timestampLabel = nowTimeLabel,
+                    isDuplicateIgnored = true
                 )
             )
         }
@@ -326,8 +375,91 @@ class PortalRepository {
                 user.ageGroup?.let { append(" · ${it.displayName}") }
                 user.academicLevel?.let { append(" · ${it.displayName}") }
             }
+
+            if (scope == CheckInScope.CLASSROOM) {
+                val selectedBatch = selectedClassBatchId?.let { id ->
+                    timetableEntries.firstOrNull { it.id == id && it.branch == kioskBranch && it.status.isActiveBatch }
+                }
+                if (selectedBatch != null) {
+                    if (!selectedBatch.includesStudent(user)) {
+                        lastScanMillisByToken.remove(cleanToken)
+                        return KioskScanOutcome(
+                            confirmation = KioskScanConfirmation(
+                                success = false,
+                                title = "Not Enrolled in Selected Class",
+                                subtitle = "${user.displayName} is not listed in ${selectedBatch.className}.",
+                                personName = user.displayName,
+                                personInitials = user.initials,
+                                roleOrDivision = divisionLabel,
+                                timestampLabel = nowTimeLabel
+                            )
+                        )
+                    }
+                    val clsDocId = "cls_${selectedBatch.id}_${user.uid}_$today"
+                    val existingCls = studentAttendance.firstOrNull { it.id == clsDocId }
+                    if (existingCls != null) {
+                        return KioskScanOutcome(
+                            confirmation = KioskScanConfirmation(
+                                success = true,
+                                title = "Already Marked in Class Today",
+                                subtitle = "${selectedBatch.className} · Marked ${existingCls.status.label} at ${existingCls.timeLabel}",
+                                personName = user.displayName,
+                                personInitials = user.initials,
+                                roleOrDivision = divisionLabel,
+                                timestampLabel = nowTimeLabel,
+                                isDuplicateIgnored = true
+                            )
+                        )
+                    }
+                    val savedRecord = StudentAttendanceRecord(
+                        id = clsDocId,
+                        studentUid = user.uid,
+                        studentName = user.displayName,
+                        branch = kioskBranch,
+                        className = selectedBatch.className,
+                        date = today,
+                        timeLabel = nowTimeLabel,
+                        status = AttendanceStatus.PRESENT,
+                        scope = CheckInScope.CLASSROOM,
+                        recordedBy = "${kioskBranch.displayName} Kiosk (${selectedBatch.className})",
+                        kioskDeviceId = kioskDeviceId
+                    )
+                    studentAttendance.add(0, savedRecord)
+                    return KioskScanOutcome(
+                        confirmation = KioskScanConfirmation(
+                            success = true,
+                            title = "Classroom Check-In Recorded",
+                            subtitle = "${selectedBatch.className} · Marked Present",
+                            personName = user.displayName,
+                            personInitials = user.initials,
+                            roleOrDivision = divisionLabel,
+                            timestampLabel = nowTimeLabel
+                        ),
+                        scannedStudentRecord = savedRecord
+                    )
+                }
+            }
+
+            // Deterministic daily Front Office Arrival ID prevents duplicate check-ins even after 2 min or app restart
+            val arrivalDocId = "arr_${user.uid}_${kioskBranch.id}_$today"
+            val existingArrival = studentAttendance.firstOrNull { it.id == arrivalDocId }
+            if (existingArrival != null) {
+                return KioskScanOutcome(
+                    confirmation = KioskScanConfirmation(
+                        success = true,
+                        title = "Already Checked In Today",
+                        subtitle = "Checked in at ${existingArrival.timeLabel} · Duplicate arrival prevented.",
+                        personName = user.displayName,
+                        personInitials = user.initials,
+                        roleOrDivision = divisionLabel,
+                        timestampLabel = nowTimeLabel,
+                        isDuplicateIgnored = true
+                    )
+                )
+            }
+
             val savedRecord = StudentAttendanceRecord(
-                id = "att_${UUID.randomUUID()}",
+                id = arrivalDocId,
                 studentUid = user.uid,
                 studentName = user.displayName,
                 branch = kioskBranch,

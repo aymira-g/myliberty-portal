@@ -940,7 +940,17 @@ class PortalGovernanceAuditTest {
     @Test
     fun kioskStaffPunches_preserveMorningClockInAndTrackExactPunchMode() {
         val repo = PortalRepository()
-        val janitor = repo.demoUsers.first { UserRole.JANITOR in it.allRoles }
+        val owner = repo.demoUsers.first { it.isOwner }
+        val janitor = repo.addPerson(
+            displayName = "Pak Hendra (Bone Bolango)",
+            email = "hendra.bb@myliberty.sch.id",
+            roles = listOf(UserRole.JANITOR),
+            branches = listOf(Branch.KAB_BONE_BOLANGO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
         val baseTime = 1_765_000_000_000L
 
         val firstIn = repo.scanBadgeAtKiosk(
@@ -1805,5 +1815,87 @@ class PortalGovernanceAuditTest {
                 audience = BranchEventAudience.ALL_USERS
             ) == null
         )
+    }
+
+    @Test
+    fun kioskAuditUpgrades_guardParentBadgesCrossBranchNonBadgeQrDuplicateArrivalAndClassRoster() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val student = repo.demoUsers.first { UserRole.STUDENT in it.allRoles }
+        val baseTime = 1_766_000_000_000L
+
+        // 1. Non-MLB QR code rejected cleanly
+        val badQr = repo.scanBadgeAtKiosk("WIFI:S:MyLiberty;;", student.primaryBranch, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, baseTime)
+        assertFalse(badQr.confirmation.success)
+        assertTrue(badQr.confirmation.title.contains("Not a MyLiberty Badge"))
+
+        // 2. Parent-only badge verifies visitor without creating StudentAttendanceRecord
+        val parentOnly = repo.addPerson(
+            displayName = "Ibu Dewi",
+            email = "ibu.dewi@example.com",
+            roles = listOf(UserRole.PARENT),
+            branches = listOf(student.primaryBranch),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val beforeCount = repo.studentAttendance.size
+        val parentScan = repo.scanBadgeAtKiosk(parentOnly.badgeToken, student.primaryBranch, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, baseTime)
+        assertTrue(parentScan.confirmation.success)
+        assertTrue(parentScan.confirmation.isDuplicateIgnored)
+        assertEquals("Parent scan must NOT add student attendance", beforeCount, repo.studentAttendance.size)
+
+        // 3. Cross-branch student scan is blocked
+        val otherBranch = Branch.entries.first { it != student.primaryBranch }
+        val wrongBranch = repo.scanBadgeAtKiosk(student.badgeToken, otherBranch, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, baseTime)
+        assertFalse("Student from another branch must be rejected", wrongBranch.confirmation.success)
+        assertTrue(wrongBranch.confirmation.title.contains("Wrong Branch"))
+
+        // 4. Deterministic daily Student Arrival ID blocks duplicate even after 5 minutes (> 2 min window)
+        val firstArrival = repo.scanBadgeAtKiosk(student.badgeToken, student.primaryBranch, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, baseTime)
+        assertTrue(firstArrival.confirmation.success && firstArrival.scannedStudentRecord != null)
+        val secondArrival = repo.scanBadgeAtKiosk(student.badgeToken, student.primaryBranch, KioskPunchMode.CLOCK_IN, CheckInScope.BRANCH_ARRIVAL, baseTime + 300_000L)
+        assertTrue(secondArrival.confirmation.success && secondArrival.confirmation.isDuplicateIgnored)
+        assertTrue("Second arrival must NOT create a duplicate record", secondArrival.scannedStudentRecord == null)
+
+        // 5. Classroom Kiosk scan enforces selected Class Batch roster & deterministic cls_ ID
+        val emptyOtherBatch = repo.addTimetableEntry(
+            branch = student.primaryBranch,
+            division = student.studentDivision ?: Division.ENGLISH_COURSE,
+            className = "Other Batch",
+            room = "Room 5",
+            instructorName = "Teacher X",
+            dayOfWeek = "Tue",
+            startTime = "10:00",
+            endTime = "11:30",
+            ageGroup = student.ageGroup,
+            academicLevel = student.academicLevel,
+            actorName = owner.displayName
+        )
+        val idx = repo.timetableEntries.indexOfFirst { it.id == emptyOtherBatch.id }
+        repo.timetableEntries[idx] = emptyOtherBatch.copy(enrolledStudentIds = listOf("some_other_student_uid"))
+        val notEnrolled = repo.scanBadgeAtKiosk(
+            badgeToken = student.badgeToken,
+            kioskBranch = student.primaryBranch,
+            punchMode = KioskPunchMode.CLOCK_IN,
+            scope = CheckInScope.CLASSROOM,
+            nowMillis = baseTime + 600_000L,
+            selectedClassBatchId = emptyOtherBatch.id
+        )
+        assertFalse("Student not in selected batch must be rejected", notEnrolled.confirmation.success)
+        assertTrue(notEnrolled.confirmation.title.contains("Not Enrolled"))
+
+        repo.timetableEntries[idx] = emptyOtherBatch.copy(enrolledStudentIds = listOf(student.uid))
+        val enrolledScan = repo.scanBadgeAtKiosk(
+            badgeToken = student.badgeToken,
+            kioskBranch = student.primaryBranch,
+            punchMode = KioskPunchMode.CLOCK_IN,
+            scope = CheckInScope.CLASSROOM,
+            nowMillis = baseTime + 600_000L,
+            selectedClassBatchId = emptyOtherBatch.id
+        )
+        assertTrue(enrolledScan.confirmation.success && enrolledScan.scannedStudentRecord != null)
+        assertTrue(enrolledScan.scannedStudentRecord!!.id.startsWith("cls_${emptyOtherBatch.id}_${student.uid}_"))
     }
 }

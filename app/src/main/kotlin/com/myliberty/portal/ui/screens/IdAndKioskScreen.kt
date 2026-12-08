@@ -66,9 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.delay
 import com.myliberty.portal.R
+import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.CheckInScope
 import com.myliberty.portal.model.KioskPunchMode
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.qr.KioskFeedbackTone
 import com.myliberty.portal.qr.KioskQrCameraView
 import com.myliberty.portal.qr.QrCodeGenerator
@@ -88,24 +90,29 @@ fun IdAndKioskScreen(
     onToggleKioskMode: (Boolean) -> Unit,
     onSetKioskBranch: (Branch) -> Unit,
     onUpdateKioskPin: (String) -> Boolean,
+    onClearKioskPinError: () -> Unit = {},
     onSetKioskSoundEnabled: (Boolean) -> Unit,
     onTryExitKioskWithPin: (String) -> Boolean,
     onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
     onSetStudentScope: (CheckInScope) -> Unit,
+    onSetKioskSelectedClassId: (String?) -> Unit = {},
     onScanBadge: (String) -> Unit,
     onReissueBadge: () -> Unit
 ) {
     val user = state.currentUser ?: return
+    val isParentId = user.isParent && !user.isEmployee && state.parentIndonesianMode
 
     if (state.isKioskModeActive) {
         KioskScannerModeView(
             state = state,
+            onClearKioskPinError = onClearKioskPinError,
             onSetKioskSoundEnabled = onSetKioskSoundEnabled,
             onTryExitKioskWithPin = onTryExitKioskWithPin,
             onClearKioskConfirmation = onClearKioskConfirmation,
             onSetPunchMode = onSetPunchMode,
             onSetStudentScope = onSetStudentScope,
+            onSetKioskSelectedClassId = onSetKioskSelectedClassId,
             onScanBadge = onScanBadge
         )
         return
@@ -294,7 +301,11 @@ fun IdAndKioskScreen(
                         modifier = Modifier.testTag("toggle_qr_brightness_chip")
                     )
                     Text(
-                        text = "Same QR code as your printed MyLiberty ID lanyard. Flash at the Branch Kiosk for Front Office visual check-in.",
+                        text = if (isParentId) {
+                            "Kode QR resmi Anda. Tunjukkan di Kiosk cabang saat verifikasi kedatangan bersama resepsionis."
+                        } else {
+                            "Same QR code as your printed MyLiberty ID lanyard. Flash at the Branch Kiosk for Front Office visual check-in."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -311,7 +322,11 @@ fun IdAndKioskScreen(
                         }
                     } else {
                         Text(
-                            text = "Lost your printed badge? Ask Front Office or Operational Admin to revoke your old QR and issue a new one.",
+                            text = if (isParentId) {
+                                "Kartu hilang? Hubungi Front Office atau Operational Admin untuk mengganti kode QR Anda."
+                            } else {
+                                "Lost your printed badge? Ask Front Office or Operational Admin to revoke your old QR and issue a new one."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -355,13 +370,25 @@ fun IdAndKioskScreen(
                     }
                     OutlinedTextField(
                         value = pinDraft,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinDraft = it },
+                        onValueChange = {
+                            if (it.length <= 4 && it.all(Char::isDigit)) {
+                                pinDraft = it
+                                onClearKioskPinError()
+                            }
+                        },
                         label = { Text("4-Digit Staff Exit PIN (default: 2026)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (state.kioskExitPin == "2026" && pinDraft == "2026") {
+                        Text(
+                            text = "Tip: Change the default 2026 PIN before leaving the kiosk tablet unattended.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
                     state.kioskPinError?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -385,13 +412,25 @@ fun IdAndKioskScreen(
 @Composable
 private fun KioskScannerModeView(
     state: PortalUiState,
+    onClearKioskPinError: () -> Unit,
     onSetKioskSoundEnabled: (Boolean) -> Unit,
     onTryExitKioskWithPin: (String) -> Boolean,
     onClearKioskConfirmation: () -> Unit,
     onSetPunchMode: (KioskPunchMode) -> Unit,
     onSetStudentScope: (CheckInScope) -> Unit,
+    onSetKioskSelectedClassId: (String?) -> Unit,
     onScanBadge: (String) -> Unit
 ) {
+    val todayYmd = remember { WitaClock.todayYmd() }
+    val todayStudentCount = remember(state.studentAttendance, state.kioskBranch, todayYmd) {
+        state.studentAttendance.count { it.branch == state.kioskBranch && it.date == todayYmd }
+    }
+    val todayStaffCount = remember(state.staffTimeLogs, state.kioskBranch, todayYmd) {
+        state.staffTimeLogs.count { it.branch == state.kioskBranch && it.date == todayYmd }
+    }
+    val holidaySuspensionsToday = remember(state.branchEvents, state.kioskBranch, todayYmd) {
+        state.branchEvents.filter { it.suspendsClassesOn(todayYmd, state.kioskBranch) }
+    }
     var manualCode by remember { mutableStateOf("") }
     var showExitPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
@@ -409,6 +448,7 @@ private fun KioskScannerModeView(
     // Block Android Back gesture/button while Kiosk Mode is locked — require 4-digit Staff PIN
     BackHandler(enabled = true) {
         pinInput = ""
+        onClearKioskPinError()
         showExitPinDialog = true
     }
 
@@ -431,7 +471,10 @@ private fun KioskScannerModeView(
 
     if (showExitPinDialog) {
         AlertDialog(
-            onDismissRequest = { showExitPinDialog = false },
+            onDismissRequest = {
+                showExitPinDialog = false
+                onClearKioskPinError()
+            },
             title = { Text("Enter 4-Digit Staff PIN") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -441,7 +484,12 @@ private fun KioskScannerModeView(
                     )
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
+                        onValueChange = {
+                            if (it.length <= 4 && it.all(Char::isDigit)) {
+                                pinInput = it
+                                onClearKioskPinError()
+                            }
+                        },
                         label = { Text("4-Digit PIN") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -464,7 +512,10 @@ private fun KioskScannerModeView(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showExitPinDialog = false }) {
+                TextButton(onClick = {
+                    showExitPinDialog = false
+                    onClearKioskPinError()
+                }) {
                     Text("Cancel")
                 }
             }
@@ -494,9 +545,9 @@ private fun KioskScannerModeView(
                     )
                     Text(
                         text = if (isWideTablet) {
-                            "PIN Locked · Tablet Split-Screen · 2-Min Duplicate Guard"
+                            "PIN Locked · Tablet Split-Screen · Today: $todayStudentCount Students · $todayStaffCount Staff"
                         } else {
-                            "PIN Locked · Online Mode · 2-Min Duplicate Guard"
+                            "PIN Locked · Today: $todayStudentCount Students · $todayStaffCount Staff"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
@@ -510,10 +561,28 @@ private fun KioskScannerModeView(
                     )
                     OutlinedButton(onClick = {
                         pinInput = ""
+                        onClearKioskPinError()
                         showExitPinDialog = true
                     }) {
                         Text("Unlock / Exit")
                     }
+                }
+            }
+
+            if (holidaySuspensionsToday.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = "Holiday / No Classes Today: ${holidaySuspensionsToday.joinToString(", ") { it.title }}",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
                 }
             }
 
@@ -529,7 +598,7 @@ private fun KioskScannerModeView(
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         KioskVerificationCard(state)
-                        KioskControlsCard(state, onSetPunchMode, onSetStudentScope)
+                        KioskControlsCard(state, onSetPunchMode, onSetStudentScope, onSetKioskSelectedClassId)
                         KioskManualBackupCard(
                             state = state,
                             manualCode = manualCode,
@@ -543,7 +612,7 @@ private fun KioskScannerModeView(
                 }
             } else {
                 // Portrait Phone Stacked Kiosk Layout
-                KioskControlsCard(state, onSetPunchMode, onSetStudentScope)
+                KioskControlsCard(state, onSetPunchMode, onSetStudentScope, onSetKioskSelectedClassId)
                 KioskQrCameraView(onQrDetected = onScanBadge)
                 KioskVerificationCard(state)
                 KioskManualBackupCard(
@@ -564,8 +633,14 @@ private fun KioskScannerModeView(
 private fun KioskControlsCard(
     state: PortalUiState,
     onSetPunchMode: (KioskPunchMode) -> Unit,
-    onSetStudentScope: (CheckInScope) -> Unit
+    onSetStudentScope: (CheckInScope) -> Unit,
+    onSetKioskSelectedClassId: (String?) -> Unit
 ) {
+    val activeBranchClasses = remember(state.timetable, state.kioskBranch) {
+        state.timetable
+            .filter { it.branch == state.kioskBranch && it.status.isActiveBatch }
+            .sortedBy { it.startTime }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -592,6 +667,21 @@ private fun KioskControlsCard(
                     )
                 }
             }
+            if (state.kioskStudentScope == CheckInScope.CLASSROOM && activeBranchClasses.isNotEmpty()) {
+                val options: List<TimetableEntry?> = listOf(null) + activeBranchClasses
+                val selectedEntry = activeBranchClasses.firstOrNull { it.id == state.kioskSelectedClassId }
+                LibertyDropdown(
+                    label = "Target Class Batch (Roster Check)",
+                    selectedText = selectedEntry?.let { "${it.className} (${it.dayOfWeek} ${it.startTime})" }
+                        ?: "General Classroom Check-In",
+                    options = options,
+                    optionLabel = { entry ->
+                        entry?.let { "${it.className} (${it.dayOfWeek} ${it.startTime})" }
+                            ?: "General Classroom Check-In"
+                    },
+                    onSelect = { onSetKioskSelectedClassId(it?.id) }
+                )
+            }
         }
     }
 }
@@ -599,6 +689,7 @@ private fun KioskControlsCard(
 @Composable
 private fun KioskVerificationCard(state: PortalUiState) {
     state.lastKioskConfirmation?.let { conf ->
+        val bodyColor = if (conf.success) StatusSuccess else MaterialTheme.colorScheme.onErrorContainer
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -619,11 +710,13 @@ private fun KioskVerificationCard(state: PortalUiState) {
                 Text(
                     text = "${conf.personName} (${conf.roleOrDivision})",
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = bodyColor
                 )
                 Text(
                     text = "${conf.timestampLabel} · ${conf.subtitle}",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = bodyColor
                 )
             }
         }

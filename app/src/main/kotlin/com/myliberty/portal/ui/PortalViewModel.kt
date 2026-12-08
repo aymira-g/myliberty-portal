@@ -94,6 +94,7 @@ data class PortalUiState(
     val kioskBranch: Branch = Branch.KOTA_GORONTALO,
     val kioskPunchMode: KioskPunchMode = KioskPunchMode.CLOCK_IN,
     val kioskStudentScope: CheckInScope = CheckInScope.BRANCH_ARRIVAL,
+    val kioskSelectedClassId: String? = null,
     val lastKioskConfirmation: KioskScanConfirmation? = null,
     val isRestoringSession: Boolean = false,
     val isSigningIn: Boolean = false,
@@ -154,6 +155,8 @@ class PortalViewModel(
 
     private var appContext: Context? = null
     private var hasAttemptedSessionRestore: Boolean = false
+    private var failedKioskPinAttempts: Int = 0
+    private var kioskPinLockedUntilMillis: Long = 0L
 
     /**
      * Attaches the application context once so Timetable & Notice Board are immediately
@@ -661,6 +664,10 @@ class PortalViewModel(
     }
 
     fun setKioskMode(active: Boolean) {
+        if (active) {
+            failedKioskPinAttempts = 0
+            kioskPinLockedUntilMillis = 0L
+        }
         _uiState.update {
             it.copy(
                 isKioskModeActive = active,
@@ -668,6 +675,10 @@ class PortalViewModel(
                 lastKioskConfirmation = null
             )
         }
+    }
+
+    fun clearKioskPinError() {
+        _uiState.update { it.copy(kioskPinError = null) }
     }
 
     fun updateKioskExitPin(newPin: String): Boolean {
@@ -693,8 +704,18 @@ class PortalViewModel(
     }
 
     fun tryExitKioskWithPin(enteredPin: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now < kioskPinLockedUntilMillis) {
+            val secsLeft = ((kioskPinLockedUntilMillis - now) / 1000L).coerceAtLeast(1L)
+            _uiState.update {
+                it.copy(kioskPinError = "Too many wrong PIN tries. Wait ${secsLeft}s before trying again.")
+            }
+            return false
+        }
         val expected = _uiState.value.kioskExitPin
         return if (enteredPin.trim() == expected) {
+            failedKioskPinAttempts = 0
+            kioskPinLockedUntilMillis = 0L
             _uiState.update {
                 it.copy(
                     isKioskModeActive = false,
@@ -705,7 +726,15 @@ class PortalViewModel(
             }
             true
         } else {
-            _uiState.update { it.copy(kioskPinError = "Incorrect 4-digit Staff PIN. Kiosk remains locked.") }
+            failedKioskPinAttempts++
+            val errMsg = if (failedKioskPinAttempts >= 5) {
+                kioskPinLockedUntilMillis = now + 30_000L
+                failedKioskPinAttempts = 0
+                "5 incorrect PIN attempts. Kiosk unlock paused for 30 seconds."
+            } else {
+                "Incorrect 4-digit Staff PIN (${5 - failedKioskPinAttempts} tries left)."
+            }
+            _uiState.update { it.copy(kioskPinError = errMsg) }
             false
         }
     }
@@ -717,7 +746,7 @@ class PortalViewModel(
     fun setKioskBranch(branch: Branch) {
         val user = _uiState.value.currentUser ?: return
         if (!user.canViewAllBranches && branch !in user.allBranches) return
-        _uiState.update { it.copy(kioskBranch = branch) }
+        _uiState.update { it.copy(kioskBranch = branch, kioskSelectedClassId = null) }
     }
 
     fun setKioskPunchMode(mode: KioskPunchMode) {
@@ -728,13 +757,25 @@ class PortalViewModel(
         _uiState.update { it.copy(kioskStudentScope = scope) }
     }
 
+    fun setKioskSelectedClassId(classId: String?) {
+        _uiState.update { it.copy(kioskSelectedClassId = classId) }
+    }
+
     fun scanBadgeAtKiosk(badgeToken: String) {
         val state = _uiState.value
+        val cleanToken = badgeToken.trim().uppercase()
+        val matchedUser = repository.demoUsers.firstOrNull { it.badgeToken.equals(cleanToken, ignoreCase = true) }
+        val today = WitaClock.todayYmd()
+        val previousStaffLog = matchedUser?.let { u ->
+            repository.staffTimeLogs.firstOrNull { it.id == "${u.uid}_$today" }
+        }
+
         val outcome = repository.scanBadgeAtKiosk(
             badgeToken = badgeToken,
             kioskBranch = state.kioskBranch,
             punchMode = state.kioskPunchMode,
-            scope = state.kioskStudentScope
+            scope = state.kioskStudentScope,
+            selectedClassBatchId = if (state.kioskStudentScope == CheckInScope.CLASSROOM) state.kioskSelectedClassId else null
         )
         val result = outcome.confirmation
 
@@ -761,8 +802,35 @@ class PortalViewModel(
                     else -> Result.success(Unit)
                 }
                 syncResult.onFailure { err ->
+                    // Roll back local record cleanly (restoring previous morning Clock-In on failed Clock-Out!)
+                    outcome.scannedStudentRecord?.let { rec ->
+                        repository.studentAttendance.removeAll { it.id == rec.id }
+                    }
+                    outcome.scannedStaffTimeLog?.let { log ->
+                        val idx = repository.staffTimeLogs.indexOfFirst { it.id == log.id }
+                        if (previousStaffLog != null) {
+                            if (idx >= 0) repository.staffTimeLogs[idx] = previousStaffLog
+                            else repository.staffTimeLogs.add(0, previousStaffLog)
+                        } else if (idx >= 0) {
+                            repository.staffTimeLogs.removeAt(idx)
+                        }
+                    }
+                    repository.clearLastScanLock(badgeToken)
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Kiosk scan): ${err.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            studentAttendance = repository.studentAttendance.toList(),
+                            staffTimeLogs = repository.staffTimeLogs.toList(),
+                            lastKioskConfirmation = KioskScanConfirmation(
+                                success = false,
+                                title = "Cloud Save Failed — Please Retry Scan",
+                                subtitle = err.localizedMessage ?: "Check branch Wi-Fi and scan badge again.",
+                                personName = result.personName,
+                                personInitials = result.personInitials,
+                                roleOrDivision = result.roleOrDivision,
+                                timestampLabel = result.timestampLabel
+                            ),
+                            bannerMessage = "Cloud save failed (Kiosk scan): ${err.localizedMessage ?: "rejected by Firebase"}"
+                        )
                     }
                 }
             }
