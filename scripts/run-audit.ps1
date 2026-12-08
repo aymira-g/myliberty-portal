@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     MyLiberty Portal - Automated 8-Gate Regression, Security, E2E & Drift Audit
 .DESCRIPTION
@@ -97,7 +97,7 @@ Write-Host "Running Gate 4: Validating firestore.rules with Firebase CLI..." -Fo
 $rulesOutput = npx -y firebase-tools@latest deploy --only firestore:rules --dry-run --non-interactive --project myliberty-portal-gtlo 2>&1
 $rulesHasWarnings = (($rulesOutput | Out-String) -match '\[W\]')
 $rulesOk = ($LASTEXITCODE -eq 0) -and (-not $rulesHasWarnings)
-Report-Gate "Gate 4: Firestore Security Rules Compile Cleanly (0 Warnings)" $rulesOk $(if ($rulesOk) { "firestore.rules passed Firebase CLI dry-run with 0 errors and 0 warnings." } elseif ($rulesHasWarnings) { "firestore.rules compiled with [W] warnings — keep rules warning-free." } else { ($rulesOutput | Select-Object -Last 5) -join " " })
+Report-Gate "Gate 4: Firestore Security Rules Compile Cleanly (0 Warnings)" $rulesOk $(if ($rulesOk) { "firestore.rules passed Firebase CLI dry-run with 0 errors and 0 warnings." } elseif ($rulesHasWarnings) { "firestore.rules compiled with [W] warnings - keep rules warning-free." } else { ($rulesOutput | Select-Object -Last 5) -join " " })
 
 # Gate 5: Automated Kotlin Governance & Regression Unit Tests
 Write-Host "Running Gate 5: Running Kotlin unit tests (testDebugUnitTest)..." -ForegroundColor Cyan

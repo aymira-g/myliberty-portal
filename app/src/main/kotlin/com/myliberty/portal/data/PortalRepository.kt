@@ -1,6 +1,7 @@
 package com.myliberty.portal.data
 
 import com.myliberty.portal.core.WitaClock
+import com.myliberty.portal.export.PayrollSummaryCalculator
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
@@ -487,6 +488,26 @@ class PortalRepository {
         }
     }
 
+    /**
+     * Checks whether [user] is allowed to manually edit [record]:
+     * - Operational & Executive staff (`canEditOrReviewAttendance`): allowed within their branch scope.
+     * - Regular Instructors (`canTakeClassRollCall` only): allowed ONLY for students enrolled in an active class they teach or cover.
+     */
+    fun canUserEditStudentAttendance(user: PortalUser, record: StudentAttendanceRecord): Boolean {
+        if (user.canEditOrReviewAttendance) {
+            return user.canViewAllBranches || record.branch in user.allBranches
+        }
+        if (!user.canTakeClassRollCall) return false
+        if (record.branch !in user.allBranches) return false
+        val student = demoUsers.firstOrNull { it.matchesUid(record.studentUid) } ?: return false
+        return timetableEntries.any { batch ->
+            batch.status.isActiveBatch &&
+                batch.branch == record.branch &&
+                batch.isTaughtBy(user) &&
+                batch.includesStudent(student)
+        }
+    }
+
     fun updateStudentStatus(recordId: String, newStatus: AttendanceStatus, actorName: String) {
         val idx = studentAttendance.indexOfFirst { it.id == recordId }
         if (idx >= 0) {
@@ -517,6 +538,11 @@ class PortalRepository {
         val old = staffTimeLogs[idx]
         if (old.staffUid == actorUid) return false
         val normalizedTime = normalizeWitaTime(resolvedClockOutTime) ?: return false
+        if (!old.clockInTime.equals("Missing", ignoreCase = true) &&
+            PayrollSummaryCalculator.parseWorkedMinutes(old.clockInTime, normalizedTime) <= 0L
+        ) {
+            return false
+        }
         val cleanReason = reason.trim().ifBlank { "Independent Maker-Checker timecard correction" }
         staffTimeLogs[idx] = old.copy(
             clockOutTime = normalizedTime,
@@ -1358,6 +1384,8 @@ class PortalRepository {
     ): ExcuseRequest? {
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty()) return null
+        val cleanDate = date.trim().ifBlank { today }
+        if (!WitaClock.isValidYmd(cleanDate)) return null
         val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
         if (!parent.isLinkedToStudent(student)) return null
         val req = ExcuseRequest(
@@ -1367,7 +1395,7 @@ class PortalRepository {
             parentUid = parent.uid,
             parentName = parent.displayName,
             branch = student.primaryBranch,
-            date = date.trim().ifBlank { today },
+            date = cleanDate,
             reason = cleanReason,
             status = ExcuseStatus.PENDING,
             createdAtLabel = WitaClock.nowDateTimeLabelWita()

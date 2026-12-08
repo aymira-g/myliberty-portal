@@ -838,10 +838,18 @@ class PortalViewModel(
     }
 
     fun cycleStudentAttendance(recordId: String, current: AttendanceStatus) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val previousRecord = repository.studentAttendance.firstOrNull { it.id == recordId } ?: return
+        if (!repository.canUserEditStudentAttendance(user, previousRecord)) {
+            _uiState.update {
+                it.copy(bannerMessage = "Instructors can only edit attendance for students in their own assigned classes.")
+            }
+            return
+        }
         val order = AttendanceStatus.entries
         val next = order[(order.indexOf(current) + 1) % order.size]
-        val state = _uiState.value
-        val actor = state.currentUser?.displayName ?: "Staff"
+        val actor = user.displayName
         repository.updateStudentStatus(recordId, next, actor)
         val latestAudit = repository.auditLogs.firstOrNull()
 
@@ -857,18 +865,26 @@ class PortalViewModel(
             )
         }
 
-        val targetRecordBranchId = repository.studentAttendance.firstOrNull { it.id == recordId }?.branch?.id
-            ?: state.currentUser?.primaryBranch?.id
-            ?: state.kioskBranch.id
+        val targetRecordBranchId = previousRecord.branch.id
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val updateRes = firebaseSync.updateStudentAttendanceStatus(recordId, next)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, targetRecordBranchId) } ?: Result.success(Unit)
-                if (updateRes.isFailure || auditRes.isFailure) {
-                    val err = updateRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (updateRes.isFailure) {
+                    val idx = repository.studentAttendance.indexOfFirst { it.id == recordId }
+                    if (idx >= 0) repository.studentAttendance[idx] = previousRecord
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed: ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            studentAttendance = repository.studentAttendance.toList(),
+                            bannerMessage = "Cloud save failed: ${updateRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, targetRecordBranchId) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Saved ${next.label}, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 } else {
                     _uiState.update {
@@ -899,7 +915,7 @@ class PortalViewModel(
         )
         if (!ok) {
             _uiState.update {
-                it.copy(bannerMessage = "Please enter a valid 24-hour Clock-Out time (HH:mm, e.g. 16:30).")
+                it.copy(bannerMessage = "Please enter a valid 24-hour Clock-Out time after Clock-In (e.g. 16:30).")
             }
             return
         }
@@ -922,11 +938,23 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val logRes = updatedLog?.let { firebaseSync.syncStaffTimeLog(it, isUpdate = true, punchMode = null) } ?: Result.success(Unit)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranchId) } ?: Result.success(Unit)
-                if (logRes.isFailure || auditRes.isFailure) {
-                    val err = logRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (logRes.isFailure) {
+                    if (target != null) {
+                        val idx = repository.staffTimeLogs.indexOfFirst { it.id == logId }
+                        if (idx >= 0) repository.staffTimeLogs[idx] = target
+                    }
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed: ${err?.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(
+                            staffTimeLogs = repository.staffTimeLogs.toList(),
+                            bannerMessage = "Cloud save failed: ${logRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranchId) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Clock-Out saved, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 } else {
                     _uiState.update {
@@ -955,9 +983,22 @@ class PortalViewModel(
 
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
+                val profileRes = firebaseSync.syncUserProfile(updatedUser)
+                if (profileRes.isFailure) {
+                    val idx = repository.demoUsers.indexOfFirst { it.uid == user.uid }
+                    if (idx >= 0) repository.demoUsers[idx] = user
+                    _uiState.update {
+                        it.copy(
+                            currentUser = user,
+                            demoUsers = repository.demoUsers.toList(),
+                            bannerMessage = "Cloud save failed (Reissue Badge): ${profileRes.exceptionOrNull()?.localizedMessage ?: "rejected by Firebase"}"
+                        )
+                    }
+                    return@launch
+                }
                 latestAudit?.let { firebaseSync.syncAuditLog(it, user.primaryBranch.id) }?.onFailure { err ->
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Badge audit): ${err.localizedMessage ?: "rejected by Firebase"}")
+                        it.copy(bannerMessage = "Badge saved, but Audit Log sync failed: ${err.localizedMessage ?: "rejected"}")
                     }
                 }
             }
@@ -1238,10 +1279,16 @@ class PortalViewModel(
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val res = firebaseSync.createExcuseRequest(created)
-                _uiState.update {
-                    if (res.isFailure) {
-                        it.copy(bannerMessage = "Cloud save failed (Excuse Note): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    } else {
+                if (res.isFailure) {
+                    repository.excuseRequests.removeAll { it.id == created.id }
+                    _uiState.update {
+                        it.copy(
+                            excuseRequests = repository.excuseRequests.toList(),
+                            bannerMessage = "Cloud save failed (Excuse Note): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                } else {
+                    _uiState.update {
                         it.copy(bannerMessage = "Excuse note saved to Firebase for Admin review")
                     }
                 }
@@ -1253,6 +1300,13 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
+        val previousExcuse = repository.excuseRequests.firstOrNull { it.id == requestId } ?: return
+        if (user.matchesUid(previousExcuse.parentUid)) {
+            _uiState.update {
+                it.copy(bannerMessage = "Self-approval blocked: another admin must review your own child's excuse note.")
+            }
+            return
+        }
         val reviewerLabel = "${user.displayName} (${user.rolesSummary})"
         val ok = repository.reviewExcuseRequest(requestId, approve, user.uid, reviewerLabel)
         if (!ok) {
@@ -1274,16 +1328,25 @@ class PortalViewModel(
                 }
             )
         }
-        val excuseBranchId = repository.excuseRequests.firstOrNull { it.id == requestId }?.branch?.id
-            ?: user.primaryBranch.id
+        val excuseBranchId = previousExcuse.branch.id
         if (state.isLiveFirebaseSession) {
             viewModelScope.launch {
                 val revRes = firebaseSync.reviewExcuseRequest(requestId, newStatus, reviewerLabel)
-                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, excuseBranchId) } ?: Result.success(Unit)
-                if (revRes.isFailure || auditRes.isFailure) {
-                    val err = revRes.exceptionOrNull() ?: auditRes.exceptionOrNull()
+                if (revRes.isFailure) {
+                    val idx = repository.excuseRequests.indexOfFirst { it.id == requestId }
+                    if (idx >= 0) repository.excuseRequests[idx] = previousExcuse
                     _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Excuse Review): ${err?.localizedMessage ?: "rejected"}")
+                        it.copy(
+                            excuseRequests = repository.excuseRequests.toList(),
+                            bannerMessage = "Cloud save failed (Excuse Review): ${revRes.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                        )
+                    }
+                    return@launch
+                }
+                val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, excuseBranchId) } ?: Result.success(Unit)
+                if (auditRes.isFailure) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Excuse ${newStatus.label}, but Audit Log sync failed: ${auditRes.exceptionOrNull()?.localizedMessage ?: "rejected"}")
                     }
                 } else {
                     _uiState.update {

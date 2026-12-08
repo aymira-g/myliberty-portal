@@ -573,7 +573,12 @@ service cloud.firestore {
 
     function isValidDateYmd(dateStr) {
       return dateStr is string &&
-             dateStr.matches('^\\d{4}-(0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])$|^\\d{4}-(0[469]|11)-(0[1-9]|[12]\\d|30)$|^\\d{4}-02-(0[1-9]|[12]\\d)$');
+             (dateStr.matches('^\\d{4}-(0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])$') ||
+              dateStr.matches('^\\d{4}-(0[469]|11)-(0[1-9]|[12]\\d|30)$') ||
+              dateStr.matches('^\\d{4}-02-(0[1-9]|1\\d|2[0-8])$') ||
+              (dateStr.matches('^\\d{4}-02-29$') &&
+               int(dateStr[0:4]) % 4 == 0 &&
+               (int(dateStr[0:4]) % 100 != 0 || int(dateStr[0:4]) % 400 == 0)));
     }
 
     function isValidTimeHm(timeStr) {

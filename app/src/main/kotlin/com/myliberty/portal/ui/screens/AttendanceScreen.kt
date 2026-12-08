@@ -64,6 +64,7 @@ import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
+import com.myliberty.portal.ui.components.LibertySearchField
 import com.myliberty.portal.ui.components.LibertyStatusBadge
 import com.myliberty.portal.ui.theme.StatusError
 import com.myliberty.portal.ui.theme.StatusErrorContainer
@@ -451,33 +452,68 @@ fun AttendanceScreen(
             }
 
             AttendanceSection.STUDENTS -> {
+                var studentSearchQuery by remember { mutableStateOf("") }
                 val linkedChildUids = remember(user, state.demoUsers) {
                     user.resolvedLinkedStudentUids(state.demoUsers)
                 }
-                val visibleStudents = when {
+                val instructorStudentUids = remember(user, state.timetable, state.demoUsers) {
+                    if (user.canEditOrReviewAttendance || !user.canTakeClassRollCall) emptySet()
+                    else {
+                        val myBatches = state.timetable.filter { it.status.isActiveBatch && it.isTaughtBy(user) }
+                        state.demoUsers
+                            .filter { stu -> myBatches.any { it.includesStudent(stu) } }
+                            .flatMap { stu -> listOfNotNull(stu.uid, stu.claimedFromUid) }
+                            .toSet()
+                    }
+                }
+                val baseStudents = when {
                     user.canTakeClassRollCall || user.canEditOrReviewAttendance -> periodSummary.filteredStudentRecords
                     linkedChildUids.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in linkedChildUids }
                     else -> state.studentAttendance.filter { user.matchesUid(it.studentUid) }
                 }
+                val visibleStudents = remember(baseStudents, studentSearchQuery) {
+                    val q = studentSearchQuery.trim().lowercase()
+                    if (q.isBlank()) baseStudents
+                    else baseStudents.filter { rec ->
+                        rec.studentName.lowercase().contains(q) ||
+                            rec.className.lowercase().contains(q) ||
+                            rec.date.contains(q)
+                    }
+                }
 
                 Text(
-                    text = if (user.canTakeClassRollCall) {
-                        "Student Attendance (Tap status chip for manual backup)"
-                    } else {
-                        "Student Attendance History"
+                    text = when {
+                        user.canEditOrReviewAttendance -> "Student Attendance (Tap status chip to update)"
+                        user.canTakeClassRollCall -> "Student Attendance (Tap your own class students to update)"
+                        isParentId -> "Riwayat Kehadiran Anak"
+                        else -> "Student Attendance History"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
 
+                if (user.canTakeClassRollCall || user.canEditOrReviewAttendance) {
+                    LibertySearchField(
+                        value = studentSearchQuery,
+                        onValueChange = { studentSearchQuery = it },
+                        placeholder = "Search student name, class, or date..."
+                    )
+                }
+
                 if (visibleStudents.isEmpty()) {
                     LibertyEmptyStateCard(
                         icon = Icons.Filled.HowToReg,
-                        title = "No student attendance records yet",
-                        subtitle = "Student Kiosk scans and Classroom Roll Call entries will appear here."
+                        title = if (isParentId) "Belum ada catatan kehadiran" else "No student attendance records yet",
+                        subtitle = if (isParentId) {
+                            "Hasil scan Kiosk dan absensi kelas akan tampil di sini."
+                        } else {
+                            "Student Kiosk scans and Classroom Roll Call entries will appear here."
+                        }
                     )
                 } else {
                     visibleStudents.forEach { rec ->
+                        val canEditThisRecord = user.canEditOrReviewAttendance ||
+                            (user.canTakeClassRollCall && rec.studentUid in instructorStudentUids)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = cardShape,
@@ -496,12 +532,12 @@ fun AttendanceScreen(
                                     Text(rec.studentName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(rec.className, style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        text = "${rec.scope.label} · ${rec.timeLabel}",
+                                        text = "${rec.date} · ${rec.scope.label} · ${rec.timeLabel}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (user.canTakeClassRollCall) {
+                                if (canEditThisRecord) {
                                     AssistChip(
                                         onClick = { onCycleStudentStatus(rec.id, rec.status) },
                                         label = { Text(rec.status.label) }
@@ -574,12 +610,22 @@ fun AttendanceScreen(
                                 val punctuality = remember(log, state.timetable) {
                                     StaffPunctualityCalculator.evaluateTimeLog(log, state.timetable)
                                 }
+                                val cardContentColor = if (log.isMissingClockOut) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(log.staffName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = log.staffName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cardContentColor
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         if (punctuality.status != PunctualityStatus.UNKNOWN) {
                                             LibertyStatusBadge(
@@ -597,12 +643,14 @@ fun AttendanceScreen(
                                 }
                                 Text(
                                     text = "${log.roleLabel} · ${log.branch.displayName} · ${log.date}",
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cardContentColor
                                 )
                                 Text(
                                     text = "In: ${log.clockInTime}  |  Out: ${log.clockOutTime ?: "Not clocked out"}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    color = cardContentColor
                                 )
                                 if (log.isMissingClockOut) {
                                     Text(
@@ -671,13 +719,26 @@ fun AttendanceScreen(
                                     onSelect = { selectedChildUid = it.uid }
                                 )
                             }
+                            val excuseDateValid = WitaClock.isValidYmd(excuseDate)
                             OutlinedTextField(
                                 value = excuseDate,
                                 onValueChange = { excuseDate = it },
                                 label = { Text(if (isParentId) "Tanggal (YYYY-MM-DD, WITA)" else "Date (YYYY-MM-DD, WITA)") },
+                                isError = !excuseDateValid,
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!excuseDateValid) {
+                                Text(
+                                    text = if (isParentId) {
+                                        "Gunakan tanggal kalender valid (YYYY-MM-DD, mis. 2026-12-08)."
+                                    } else {
+                                        "Please enter a valid calendar date (YYYY-MM-DD, e.g. 2026-12-08)."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                             OutlinedTextField(
                                 value = excuseReason,
                                 onValueChange = { excuseReason = it },
@@ -694,12 +755,12 @@ fun AttendanceScreen(
                             )
                             Button(
                                 onClick = {
-                                    if (excuseReason.isNotBlank()) {
-                                        onSubmitExcuseNote(selectedChildUid, excuseDate, excuseReason)
+                                    if (excuseDateValid && excuseReason.isNotBlank()) {
+                                        onSubmitExcuseNote(selectedChildUid, excuseDate.trim(), excuseReason)
                                         excuseReason = ""
                                     }
                                 },
-                                enabled = excuseReason.isNotBlank(),
+                                enabled = excuseDateValid && excuseReason.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(if (isParentId) "Kirim Surat Izin ke Admin" else "Send Excuse Note for Admin Approval")
@@ -708,10 +769,13 @@ fun AttendanceScreen(
                     }
                 }
 
-                // Digital Excuse Notes Queue
+                // Digital Excuse Notes Queue (branch-scoped for staff, own submissions for parents)
                 val visibleExcuses = when {
-                    user.canManageDirectory || user.canEditOrReviewAttendance -> state.excuseRequests
-                    user.linkedStudentIds.isNotEmpty() -> state.excuseRequests.filter { it.parentUid == user.uid }
+                    user.canManageDirectory || user.canEditOrReviewAttendance -> state.excuseRequests.filter { req ->
+                        (user.canViewAllBranches || req.branch in user.allBranches) &&
+                            (selectedBranchFilter == null || req.branch == selectedBranchFilter)
+                    }
+                    user.linkedStudentIds.isNotEmpty() -> state.excuseRequests.filter { user.matchesUid(it.parentUid) }
                     else -> emptyList()
                 }
                 Text(
@@ -770,7 +834,7 @@ fun AttendanceScreen(
                                     )
                                 }
                                 if (user.canManageDirectory && req.status == ExcuseStatus.PENDING) {
-                                    if (req.parentUid == user.uid) {
+                                    if (user.matchesUid(req.parentUid)) {
                                         Text(
                                             text = "Self-approval blocked — another admin must review your own child's excuse.",
                                             style = MaterialTheme.typography.bodySmall,
@@ -951,6 +1015,8 @@ private fun FixClockOutDialog(
                     when {
                         !timeRegex.matches(cleanTime) || h == null || m == null || h !in 0..23 || m !in 0..59 ->
                             validationError = "Please enter a valid 24-hour time like 15:30 or 19:00."
+                        !log.clockInTime.equals("Missing", ignoreCase = true) && previewMinutes <= 0L ->
+                            validationError = "Clock-Out time must be after Clock-In (${log.clockInTime})."
                         reason.trim().isEmpty() ->
                             validationError = "Please enter a short reason for the Audit Log."
                         else -> onConfirm(cleanTime, reason.trim())

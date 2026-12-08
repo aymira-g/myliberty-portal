@@ -1898,4 +1898,67 @@ class PortalGovernanceAuditTest {
         assertTrue(enrolledScan.confirmation.success && enrolledScan.scannedStudentRecord != null)
         assertTrue(enrolledScan.scannedStudentRecord!!.id.startsWith("cls_${emptyOtherBatch.id}_${student.uid}_"))
     }
+
+    @Test
+    fun attendanceAuditUpgrades_enforceClockOutAfterClockInExcuseDatesAndInstructorScope() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val staffMember = repo.demoUsers.first { it.isEmployee && !it.isOwner }
+        val missingLog = StaffTimeLog(
+            id = "${staffMember.uid}_2026-12-07",
+            staffUid = staffMember.uid,
+            staffName = staffMember.displayName,
+            roleLabel = staffMember.rolesSummary,
+            branch = staffMember.primaryBranch,
+            date = "2026-12-07",
+            clockInTime = "08:30 WITA",
+            clockOutTime = null,
+            kioskDeviceId = "kiosk_${staffMember.primaryBranch.id}_fo"
+        )
+        repo.staffTimeLogs.add(0, missingLog)
+
+        // 1. Clock-Out earlier than Clock-In (07:00 < 08:30) is rejected
+        assertFalse(
+            "Clock-Out before Clock-In must be rejected",
+            repo.resolveMissingClockOut(missingLog.id, "07:00", owner.uid, owner.displayName, "Too early")
+        )
+        assertTrue(
+            "Clock-Out after Clock-In must succeed",
+            repo.resolveMissingClockOut(missingLog.id, "17:00", owner.uid, owner.displayName, "Valid closing time")
+        )
+
+        // 2. Parent Excuse Note rejects impossible calendar dates like 2026-02-29
+        val parent = repo.demoUsers.first { it.linkedStudentIds.isNotEmpty() }
+        val childUid = parent.linkedStudentIds.first()
+        assertTrue(
+            "Excuse note with non-leap 2026-02-29 must be rejected",
+            repo.submitExcuseRequest(parent, childUid, "2026-02-29", "Clinic") == null
+        )
+        assertTrue(
+            "Excuse note with valid calendar date must succeed",
+            repo.submitExcuseRequest(parent, childUid, "2026-12-09", "Clinic") != null
+        )
+
+        // 3. Pure Instructor can only edit students in their own assigned classes (Front Office keeps branch-wide access)
+        val pureInstructor = repo.addPerson(
+            displayName = "Ms. Solo Teacher",
+            email = "solo.teacher@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val sampleRecord = repo.studentAttendance.first { it.branch == Branch.KOTA_GORONTALO }
+        assertFalse(
+            "Pure Instructor without that student in their class must NOT edit their attendance",
+            repo.canUserEditStudentAttendance(pureInstructor, sampleRecord)
+        )
+        assertTrue(
+            "Front Office retains branch-wide manual attendance correction",
+            repo.canUserEditStudentAttendance(frontOffice, sampleRecord)
+        )
+    }
 }
