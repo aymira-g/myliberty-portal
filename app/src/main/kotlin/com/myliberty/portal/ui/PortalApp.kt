@@ -397,8 +397,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Section 1: Main Navigation
-                            DrawerSectionHeader("PORTAL")
+                            // Section 1: Daily Portal (Everyone)
+                            DrawerSectionHeader("DAILY PORTAL")
                             NavigationDrawerItem(
                                 label = { Text("Overview") },
                                 icon = { Icon(Icons.Filled.Dashboard, contentDescription = null) },
@@ -411,6 +411,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) },
                                 selected = !anyOverlayOpen && state.selectedTab == PortalTab.TIMETABLE,
                                 onClick = { navigateToTab(PortalTab.TIMETABLE) },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                label = { Text("Events & Holidays") },
+                                icon = { Icon(Icons.Filled.Event, contentDescription = null) },
+                                selected = state.activeOverlay == PortalOverlay.BRANCH_EVENTS,
+                                onClick = { openOverlay(PortalOverlay.BRANCH_EVENTS) },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -431,11 +438,87 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
 
-                            // Section 2: Role-Authorized Workspace Modules
-                            if (hasWorkspaceItems) {
-                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                                DrawerSectionHeader("WORKSPACE")
+                            // Section 2: Academics
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                            DrawerSectionHeader("ACADEMICS")
+                            if (user.canManageClasses || user.canAssignSubstituteInstructor || user.canViewAllBranches) {
+                                NavigationDrawerItem(
+                                    label = { Text("Class Batches") },
+                                    icon = { Icon(Icons.Filled.Class, contentDescription = null) },
+                                    badge = if (activeBatchCount > 0) {
+                                        { Text("$activeBatchCount", style = MaterialTheme.typography.labelMedium) }
+                                    } else null,
+                                    selected = state.activeOverlay == PortalOverlay.CLASS_MANAGEMENT,
+                                    onClick = { openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
+                            }
+                            if (user.canOpenProgressReports) {
+                                NavigationDrawerItem(
+                                    label = { Text("Progress & Alerts") },
+                                    icon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null) },
+                                    badge = if (atRiskCount > 0) {
+                                        { Badge { Text(atRiskCount.toString()) } }
+                                    } else null,
+                                    selected = state.activeOverlay == PortalOverlay.PROGRESS,
+                                    onClick = { openOverlay(PortalOverlay.PROGRESS) },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
+                            }
+                            NavigationDrawerItem(
+                                label = { Text("Teaching Materials") },
+                                icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                                selected = state.activeOverlay == PortalOverlay.TEACHING_MATERIALS,
+                                onClick = { openOverlay(PortalOverlay.TEACHING_MATERIALS) },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            if (user.canUseInstructorAi) {
+                                NavigationDrawerItem(
+                                    label = { Text("Instructor AI") },
+                                    icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                                    selected = state.activeOverlay == PortalOverlay.INSTRUCTOR_AI,
+                                    onClick = { openOverlay(PortalOverlay.INSTRUCTOR_AI) },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
+                            }
 
+                            // Section 3: Operations & Finance
+                            val hasOpsOrFinanceItems = user.canAccessStudentIntake || user.canViewOpenBatchesOutreach ||
+                                canSeeTuition || user.canViewStaffTasks || user.canAccessStaffLeave
+                            if (hasOpsOrFinanceItems) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                                DrawerSectionHeader("OPERATIONS & FINANCE")
+
+                                if (user.canAccessStudentIntake) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Student Intake") },
+                                        icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
+                                        badge = if (pendingIntakeCount > 0) {
+                                            { Badge { Text(pendingIntakeCount.toString()) } }
+                                        } else null,
+                                        selected = state.activeOverlay == PortalOverlay.STUDENT_INTAKE,
+                                        onClick = { openOverlay(PortalOverlay.STUDENT_INTAKE) },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
+                                if (user.canViewOpenBatchesOutreach) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Open Batches") },
+                                        icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
+                                        selected = state.activeOverlay == PortalOverlay.OPEN_BATCHES,
+                                        onClick = { openOverlay(PortalOverlay.OPEN_BATCHES) },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
+                                if (canSeeTuition) {
+                                    NavigationDrawerItem(
+                                        label = { Text("Tuition & Receipts") },
+                                        icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
+                                        selected = state.activeOverlay == PortalOverlay.TUITION,
+                                        onClick = { openOverlay(PortalOverlay.TUITION) },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
                                 if (user.canViewStaffTasks) {
                                     NavigationDrawerItem(
                                         label = { Text("Tasks & Directives") },
@@ -460,86 +543,9 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
-                                if (user.canManageClasses || user.canAssignSubstituteInstructor || user.canViewAllBranches) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Class Batches") },
-                                        icon = { Icon(Icons.Filled.Class, contentDescription = null) },
-                                        badge = if (activeBatchCount > 0) {
-                                            { Text("$activeBatchCount", style = MaterialTheme.typography.labelMedium) }
-                                        } else null,
-                                        selected = state.activeOverlay == PortalOverlay.CLASS_MANAGEMENT,
-                                        onClick = { openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                if (user.canViewOpenBatchesOutreach) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Open Batches") },
-                                        icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
-                                        selected = state.activeOverlay == PortalOverlay.OPEN_BATCHES,
-                                        onClick = { openOverlay(PortalOverlay.OPEN_BATCHES) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                if (user.canAccessStudentIntake) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Student Intake") },
-                                        icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
-                                        badge = if (pendingIntakeCount > 0) {
-                                            { Badge { Text(pendingIntakeCount.toString()) } }
-                                        } else null,
-                                        selected = state.activeOverlay == PortalOverlay.STUDENT_INTAKE,
-                                        onClick = { openOverlay(PortalOverlay.STUDENT_INTAKE) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                if (canSeeTuition) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Tuition & Receipts") },
-                                        icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
-                                        selected = state.activeOverlay == PortalOverlay.TUITION,
-                                        onClick = { openOverlay(PortalOverlay.TUITION) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                if (user.canOpenProgressReports) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Progress & Alerts") },
-                                        icon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null) },
-                                        badge = if (atRiskCount > 0) {
-                                            { Badge { Text(atRiskCount.toString()) } }
-                                        } else null,
-                                        selected = state.activeOverlay == PortalOverlay.PROGRESS,
-                                        onClick = { openOverlay(PortalOverlay.PROGRESS) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                if (user.canUseInstructorAi) {
-                                    NavigationDrawerItem(
-                                        label = { Text("Instructor AI") },
-                                        icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                                        selected = state.activeOverlay == PortalOverlay.INSTRUCTOR_AI,
-                                        onClick = { openOverlay(PortalOverlay.INSTRUCTOR_AI) },
-                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                    )
-                                }
-                                NavigationDrawerItem(
-                                    label = { Text("Teaching Materials") },
-                                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                                    selected = state.activeOverlay == PortalOverlay.TEACHING_MATERIALS,
-                                    onClick = { openOverlay(PortalOverlay.TEACHING_MATERIALS) },
-                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                )
-                                NavigationDrawerItem(
-                                    label = { Text("Events & Holidays") },
-                                    icon = { Icon(Icons.Filled.Event, contentDescription = null) },
-                                    selected = state.activeOverlay == PortalOverlay.BRANCH_EVENTS,
-                                    onClick = { openOverlay(PortalOverlay.BRANCH_EVENTS) },
-                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                )
                             }
 
-                            // Section 3: Administration (Strictly Owner & Operational Admin)
+                            // Section 4: Administration (Strictly Owner & Operational Admin)
                             if (user.canManageDirectory) {
                                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                                 DrawerSectionHeader("ADMINISTRATION")
