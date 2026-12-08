@@ -272,5 +272,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Eliminated all 22 harmless `[W]` compiler warnings in `firestore.rules` (using `{}` fallback maps instead of `null`) with zero security-logic changes, deployed live to `myliberty-portal-gtlo` with **0 errors / 0 warnings**, verified **8/8 Automated Audit PASS**, and synced `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md`.
 - **Audit Gate 4 Zero-Warning Guard & Designer Schema English Sync (`scripts/run-audit.ps1`, `docs/AUDIT_GUIDE.md`, `docs/maker-checker-schema.json`):**
   - Upgraded Gate 4 in `scripts/run-audit.ps1` to enforce **0 errors and 0 `[W]` compiler warnings** on `firestore.rules`, updated `docs/AUDIT_GUIDE.md` to reflect all 44 Kotlin unit tests, and aligned the `STAFF_LEAVE_REQUEST` card wording in `docs/maker-checker-schema.json` to English (`Sick Leave / Permitted Absence / Annual Leave / Official Duty`).
+- **Branded App Background Wallpaper (`res/drawable-nodpi/myliberty_app_bg.jpg`, `PortalApp.kt`):**
+  - Added the official MyLiberty International English School academic-pattern seal wallpaper behind the app shell (`PortalApp.kt`) with an adaptive readability veil (Light & Dark Mode) and transparent `Scaffold` container so all screens show the branded backdrop cleanly while keeping cards and text crisp; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 
 

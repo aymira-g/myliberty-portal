@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,14 +87,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myliberty.portal.BuildConfig
+import com.myliberty.portal.R
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.ApplicationStatus
@@ -135,10 +140,31 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
     }
 
     MyLibertyPortalTheme(themeMode = state.themeMode) {
+        val isDarkTheme = when (state.themeMode) {
+            AppThemeMode.DARK -> true
+            AppThemeMode.LIGHT -> false
+            AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        }
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = R.drawable.myliberty_app_bg),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            MaterialTheme.colorScheme.background.copy(
+                                alpha = if (isDarkTheme) 0.86f else 0.72f
+                            )
+                        )
+                )
             val user = state.currentUser
             if (user == null) {
                 if (state.isRestoringSession) {
@@ -200,7 +226,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                         }
                     }
                 }
-                return@Surface
+                return@Box
             }
 
             val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -582,6 +608,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     val isWideTablet = maxWidth >= 600.dp
 
                     Scaffold(
+                        containerColor = Color.Transparent,
                         topBar = {
                             if (!state.isKioskModeActive) {
                                 Column {
@@ -894,6 +921,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                         }
                     }
                 }
+            }
             }
         }
     }
