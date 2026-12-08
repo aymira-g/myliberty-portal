@@ -63,6 +63,19 @@ enum class PortalTab(val label: String) {
     MANAGE("Manage Directory")
 }
 
+enum class PortalOverlay(val title: String) {
+    STAFF_TASKS("Tasks & Directives"),
+    STAFF_LEAVE("Staff Leave"),
+    CLASS_MANAGEMENT("Class Batches"),
+    OPEN_BATCHES("Open Batches"),
+    BRANCH_EVENTS("Events & Holidays"),
+    STUDENT_INTAKE("Student Intake"),
+    TUITION("Tuition & Receipts"),
+    PROGRESS("Progress & Alerts"),
+    TEACHING_MATERIALS("Teaching Materials"),
+    INSTRUCTOR_AI("Instructor AI")
+}
+
 data class PortalUiState(
     val currentUser: PortalUser? = null,
     val isLiveFirebaseSession: Boolean = false,
@@ -74,16 +87,7 @@ data class PortalUiState(
     val kioskExitPin: String = "2026",
     val kioskSoundEnabled: Boolean = true,
     val kioskPinError: String? = null,
-    val isInstructorAiOpen: Boolean = false,
-    val isStudentIntakeOpen: Boolean = false,
-    val isTuitionOpen: Boolean = false,
-    val isProgressOpen: Boolean = false,
-    val isClassManagementOpen: Boolean = false,
-    val isStaffTasksOpen: Boolean = false,
-    val isStaffLeaveOpen: Boolean = false,
-    val isTeachingMaterialsOpen: Boolean = false,
-    val isOpenBatchesOpen: Boolean = false,
-    val isBranchEventsOpen: Boolean = false,
+    val activeOverlay: PortalOverlay? = null,
     val isAiLoading: Boolean = false,
     val aiResponse: String? = null,
     val aiError: String? = null,
@@ -121,12 +125,12 @@ data class PortalUiState(
 }
 
 class PortalViewModel(
-    private val repository: PortalRepository = PortalRepository(),
-    private val firebaseSync: FirebasePortalSync = FirebasePortalSync(),
+    internal val repository: PortalRepository = PortalRepository(),
+    internal val firebaseSync: FirebasePortalSync = FirebasePortalSync(),
     private val instructorAi: InstructorAiHelper = InstructorAiHelper()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
+    internal val _uiState = MutableStateFlow(
         PortalUiState(
             demoUsers = repository.demoUsers.toList(),
             timetable = repository.timetableEntries,
@@ -195,7 +199,7 @@ class PortalViewModel(
         }
     }
 
-    private fun persistOfflineCache() {
+    internal fun persistOfflineCache() {
         val ctx = appContext ?: return
         val savedAt = OfflinePortalCache.save(
             context = ctx,
@@ -274,16 +278,7 @@ class PortalViewModel(
                 kioskBranch = user.primaryBranch,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
-                isInstructorAiOpen = false,
-                isStudentIntakeOpen = false,
-                isTuitionOpen = false,
-                isProgressOpen = false,
-                isClassManagementOpen = false,
-                isStaffTasksOpen = false,
-                isStaffLeaveOpen = false,
-                isTeachingMaterialsOpen = false,
-                isOpenBatchesOpen = false,
-                isBranchEventsOpen = false,
+                activeOverlay = null,
                 loginError = null,
                 loginNotice = null,
                 bannerMessage = banner,
@@ -474,16 +469,7 @@ class PortalViewModel(
                 kioskBranch = user.primaryBranch,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
-                isInstructorAiOpen = false,
-                isStudentIntakeOpen = false,
-                isTuitionOpen = false,
-                isProgressOpen = false,
-                isClassManagementOpen = false,
-                isStaffTasksOpen = false,
-                isStaffLeaveOpen = false,
-                isTeachingMaterialsOpen = false,
-                isOpenBatchesOpen = false,
-                isBranchEventsOpen = false,
+                activeOverlay = null,
                 loginError = null,
                 bannerMessage = "Pilot Preview Mode · ${user.displayName}"
             )
@@ -511,16 +497,7 @@ class PortalViewModel(
                 kioskBranch = Branch.KOTA_GORONTALO,
                 selectedTab = PortalTab.HOME,
                 isKioskModeActive = false,
-                isInstructorAiOpen = false,
-                isStudentIntakeOpen = false,
-                isTuitionOpen = false,
-                isProgressOpen = false,
-                isClassManagementOpen = false,
-                isStaffTasksOpen = false,
-                isStaffLeaveOpen = false,
-                isTeachingMaterialsOpen = false,
-                isOpenBatchesOpen = false,
-                isBranchEventsOpen = false,
+                activeOverlay = null,
                 aiResponse = null,
                 aiError = null,
                 lastKioskConfirmation = null,
@@ -560,17 +537,23 @@ class PortalViewModel(
         _uiState.update {
             it.copy(
                 selectedTab = tab,
-                isInstructorAiOpen = false,
-                isStudentIntakeOpen = false,
-                isTuitionOpen = false,
-                isProgressOpen = false,
+                activeOverlay = null,
                 bannerMessage = null
             )
         }
     }
 
-    fun setInstructorAiOpen(open: Boolean) {
-        _uiState.update { it.copy(isInstructorAiOpen = open, aiError = null) }
+    fun openOverlay(overlay: PortalOverlay) {
+        _uiState.update {
+            it.copy(
+                activeOverlay = overlay,
+                aiError = if (overlay == PortalOverlay.INSTRUCTOR_AI) null else it.aiError
+            )
+        }
+    }
+
+    fun closeAllOverlays() {
+        _uiState.update { it.copy(activeOverlay = null) }
     }
 
     fun generateClassWarmup(
@@ -1682,7 +1665,7 @@ class PortalViewModel(
     }
 
     fun setStudentIntakeOpen(open: Boolean) {
-        _uiState.update { it.copy(isStudentIntakeOpen = open) }
+        if (open) openOverlay(PortalOverlay.STUDENT_INTAKE) else closeAllOverlays()
     }
 
     fun submitStudentApplication(
@@ -1863,7 +1846,7 @@ class PortalViewModel(
     }
 
     fun setTuitionOpen(open: Boolean) {
-        _uiState.update { it.copy(isTuitionOpen = open) }
+        if (open) openOverlay(PortalOverlay.TUITION) else closeAllOverlays()
     }
 
     fun recordTuitionPayment(
@@ -1921,7 +1904,7 @@ class PortalViewModel(
     }
 
     fun setProgressOpen(open: Boolean) {
-        _uiState.update { it.copy(isProgressOpen = open) }
+        if (open) openOverlay(PortalOverlay.PROGRESS) else closeAllOverlays()
     }
 
     fun recordProgressReport(
@@ -1976,46 +1959,7 @@ class PortalViewModel(
         }
     }
 
-    fun setClassManagementOpen(open: Boolean) {
-        _uiState.update { it.copy(isClassManagementOpen = open) }
-    }
-
-    fun setStaffTasksOpen(open: Boolean) {
-        _uiState.update { it.copy(isStaffTasksOpen = open) }
-    }
-
-    fun setStaffLeaveOpen(open: Boolean) {
-        _uiState.update { it.copy(isStaffLeaveOpen = open) }
-    }
-
-    fun setTeachingMaterialsOpen(open: Boolean) {
-        _uiState.update { it.copy(isTeachingMaterialsOpen = open) }
-    }
-
-    fun setOpenBatchesOpen(open: Boolean) {
-        _uiState.update { it.copy(isOpenBatchesOpen = open) }
-    }
-
-    fun setBranchEventsOpen(open: Boolean) {
-        _uiState.update { it.copy(isBranchEventsOpen = open) }
-    }
-
-    fun closeAllOverlays() {
-        _uiState.update {
-            it.copy(
-                isInstructorAiOpen = false,
-                isStudentIntakeOpen = false,
-                isTuitionOpen = false,
-                isProgressOpen = false,
-                isClassManagementOpen = false,
-                isStaffTasksOpen = false,
-                isStaffLeaveOpen = false,
-                isTeachingMaterialsOpen = false,
-                isOpenBatchesOpen = false,
-                isBranchEventsOpen = false
-            )
-        }
-    }
+    // Overlay setters consolidated into openOverlay(PortalOverlay) / closeAllOverlays() above.
 
     fun createClassBatch(
         branch: Branch,
@@ -2237,454 +2181,6 @@ class PortalViewModel(
                 if (r1.isFailure || r2.isFailure || auditRes.isFailure) {
                     val err = r1.exceptionOrNull() ?: r2.exceptionOrNull() ?: auditRes.exceptionOrNull()
                     _uiState.update { it.copy(bannerMessage = "Cloud transfer failed: ${err?.localizedMessage ?: "rejected"}") }
-                }
-            }
-        }
-    }
-
-    fun createStaffTask(
-        branch: Branch?,
-        title: String,
-        details: String,
-        taskType: StaffTaskType,
-        priority: StaffTaskPriority,
-        isPinned: Boolean,
-        assigneeType: StaffTaskAssigneeType,
-        assigneeValue: String,
-        assigneeName: String,
-        dueDateWita: String?
-    ) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val created = repository.createStaffTask(
-            actor = user,
-            branch = branch,
-            title = title,
-            details = details,
-            taskType = taskType,
-            priority = priority,
-            isPinned = isPinned,
-            assigneeType = assigneeType,
-            assigneeValue = assigneeValue,
-            assigneeName = assigneeName,
-            dueDateWita = dueDateWita
-        ) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffTasks = repository.staffTasks.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Posted ${created.taskType.label.lowercase()}: ${created.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.pushStaffTask(created)
-                val auditBranch = created.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { firebaseSync.syncAuditLog(it, auditBranch) }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun toggleStaffTaskComplete(taskId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val updated = repository.toggleStaffTaskComplete(user, taskId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffTasks = repository.staffTasks.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (updated.completed) "Completed: ${updated.title}" else "Reopened: ${updated.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.updateStaffTaskCompletion(updated)
-                val auditBranch = updated.branch?.id ?: user.primaryBranch.id
-                // Best-effort audit log (non-branch-staff roles like Janitor/Marketing complete tasks cleanly)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud update failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun toggleStaffTaskPin(taskId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val updated = repository.toggleStaffTaskPin(user, taskId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffTasks = repository.staffTasks.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (updated.isPinned) "Pinned to Corkboard: ${updated.title}" else "Unpinned: ${updated.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.updateStaffTaskPin(updated)
-                val auditBranch = updated.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud pin failed: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun deleteStaffTask(taskId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val removed = repository.deleteStaffTask(user, taskId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffTasks = repository.staffTasks.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Removed ${removed.taskType.label.lowercase()}: ${removed.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.deleteStaffTask(removed.id)
-                val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud delete failed (Task): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun submitStaffLeaveRequest(
-        branch: Branch,
-        leaveType: StaffLeaveType,
-        startDateWita: String,
-        endDateWita: String,
-        dayPortion: StaffLeaveDayPortion,
-        reason: String
-    ) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val created = repository.submitStaffLeaveRequest(
-            actor = user,
-            branch = branch,
-            leaveType = leaveType,
-            startDateWita = startDateWita,
-            endDateWita = endDateWita,
-            dayPortion = dayPortion,
-            reason = reason
-        ) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffLeaveRequests = repository.staffLeaveRequests.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Submitted ${leaveType.label} request (${created.dateRangeLabel})"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.pushStaffLeaveRequest(created)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun reviewStaffLeaveRequest(requestId: String, approve: Boolean, reviewNote: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val updated = repository.reviewStaffLeaveRequest(user, requestId, approve, reviewNote) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffLeaveRequests = repository.staffLeaveRequests.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (approve) "Approved leave for ${updated.staffName}" else "Rejected leave for ${updated.staffName}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.reviewStaffLeaveRequest(updated)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud review failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun cancelStaffLeaveRequest(requestId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val removed = repository.cancelStaffLeaveRequest(user, requestId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                staffLeaveRequests = repository.staffLeaveRequests.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Cancelled leave request (${removed.dateRangeLabel})"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.deleteStaffLeaveRequest(removed.id)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, removed.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud cancel failed (Leave): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun submitDailyCashClose(branch: Branch, countedCashIdr: Long, note: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val created = repository.submitDailyCashClose(user, branch, countedCashIdr, note) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                dailyCashCloses = repository.dailyCashCloses.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (created.hasDiscrepancy) {
-                    "Daily Cash Close submitted with discrepancy (flagged for Executive review)"
-                } else {
-                    "Daily Cash Close matched & submitted for ${branch.displayName}!"
-                }
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.pushDailyCashClose(created)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, created.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun verifyDailyCashClose(closeId: String, verifyNote: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val updated = repository.verifyDailyCashClose(user, closeId, verifyNote) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                dailyCashCloses = repository.dailyCashCloses.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Verified Daily Cash Close for ${updated.branch.displayName} (${updated.dateWita})"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.verifyDailyCashClose(updated)
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud verify failed (Cash Close): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun addTeachingMaterial(
-        title: String,
-        description: String,
-        url: String,
-        materialType: MaterialType,
-        division: Division,
-        academicLevel: AcademicLevel?,
-        branch: Branch?,
-        audience: MaterialAudience
-    ) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val created = repository.addTeachingMaterial(
-            actor = user,
-            title = title,
-            description = description,
-            url = url,
-            materialType = materialType,
-            division = division,
-            academicLevel = academicLevel,
-            branch = branch,
-            audience = audience
-        ) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                teachingMaterials = repository.teachingMaterials.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Added material link: ${created.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.pushTeachingMaterial(created)
-                val auditBranch = created.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun deleteTeachingMaterial(materialId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val removed = repository.deleteTeachingMaterial(user, materialId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                teachingMaterials = repository.teachingMaterials.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Removed material: ${removed.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.deleteTeachingMaterial(removed.id)
-                val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud delete failed (Material): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun addBranchEvent(
-        title: String,
-        description: String,
-        eventType: BranchEventType,
-        branch: Branch?,
-        startDateWita: String,
-        endDateWita: String,
-        classesSuspended: Boolean,
-        audience: BranchEventAudience
-    ) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val created = repository.addBranchEvent(
-            actor = user,
-            title = title,
-            description = description,
-            eventType = eventType,
-            branch = branch,
-            startDateWita = startDateWita,
-            endDateWita = endDateWita,
-            classesSuspended = classesSuspended,
-            audience = audience
-        ) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                branchEvents = repository.branchEvents.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Posted event: ${created.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.pushBranchEvent(created)
-                val auditBranch = created.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud save failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun deleteBranchEvent(eventId: String) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val removed = repository.deleteBranchEvent(user, eventId) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                branchEvents = repository.branchEvents.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = "Removed event: ${removed.title}"
-            )
-        }
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.deleteBranchEvent(removed.id)
-                val auditBranch = removed.branch?.id ?: user.primaryBranch.id
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, auditBranch) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud delete failed (Event): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun setSubstituteInstructor(classId: String, substituteUid: String?, substituteName: String?) {
-        val state = _uiState.value
-        val user = state.currentUser ?: return
-        val updated = repository.setSubstituteInstructor(classId, substituteUid, substituteName, user) ?: return
-        val latestAudit = repository.auditLogs.firstOrNull()
-        _uiState.update {
-            it.copy(
-                timetable = repository.timetableEntries.toList(),
-                auditLogs = repository.auditLogs.toList(),
-                bannerMessage = if (updated.hasSubstitute) {
-                    "Assigned substitute ${updated.substituteInstructorName} for ${updated.className}"
-                } else {
-                    "Cleared substitute for ${updated.className} (restored ${updated.instructorName})"
-                }
-            )
-        }
-        persistOfflineCache()
-        if (state.isLiveFirebaseSession) {
-            viewModelScope.launch {
-                val res = firebaseSync.updateTimetableSubstitute(
-                    classId = updated.id,
-                    substituteUid = updated.substituteInstructorUid,
-                    substituteName = updated.substituteInstructorName
-                )
-                latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
-                if (res.isFailure) {
-                    _uiState.update {
-                        it.copy(bannerMessage = "Cloud update failed (Substitute): ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}")
-                    }
                 }
             }
         }

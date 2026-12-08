@@ -214,10 +214,9 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 drawerScope.launch { drawerState.close() }
             }
 
-            fun openOverlay(action: () -> Unit) {
+            fun openOverlay(overlay: PortalOverlay) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.closeAllOverlays()
-                action()
+                viewModel.openOverlay(overlay)
                 drawerScope.launch { drawerState.close() }
             }
 
@@ -226,58 +225,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 drawerScope.launch { drawerState.close() }
             }
 
-            BackHandler(enabled = !drawerState.isOpen && state.isInstructorAiOpen) {
-                viewModel.setInstructorAiOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isStudentIntakeOpen) {
-                viewModel.setStudentIntakeOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isTuitionOpen) {
-                viewModel.setTuitionOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isProgressOpen) {
-                viewModel.setProgressOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isClassManagementOpen) {
-                viewModel.setClassManagementOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isStaffTasksOpen) {
-                viewModel.setStaffTasksOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isStaffLeaveOpen) {
-                viewModel.setStaffLeaveOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isTeachingMaterialsOpen) {
-                viewModel.setTeachingMaterialsOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isOpenBatchesOpen) {
-                viewModel.setOpenBatchesOpen(false)
-            }
-
-            BackHandler(enabled = !drawerState.isOpen && state.isBranchEventsOpen) {
-                viewModel.setBranchEventsOpen(false)
+            BackHandler(enabled = !drawerState.isOpen && state.activeOverlay != null) {
+                viewModel.closeAllOverlays()
             }
 
             BackHandler(
                 enabled = !drawerState.isOpen &&
-                    !state.isInstructorAiOpen &&
-                    !state.isStudentIntakeOpen &&
-                    !state.isTuitionOpen &&
-                    !state.isProgressOpen &&
-                    !state.isClassManagementOpen &&
-                    !state.isStaffTasksOpen &&
-                    !state.isStaffLeaveOpen &&
-                    !state.isTeachingMaterialsOpen &&
-                    !state.isOpenBatchesOpen &&
-                    !state.isBranchEventsOpen &&
+                    state.activeOverlay == null &&
                     !state.isKioskModeActive &&
                     state.selectedTab != PortalTab.HOME
             ) {
@@ -370,24 +324,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 )
             }
 
-            val anyOverlayOpen = state.isInstructorAiOpen || state.isStudentIntakeOpen ||
-                state.isTuitionOpen || state.isProgressOpen || state.isClassManagementOpen ||
-                state.isStaffTasksOpen || state.isStaffLeaveOpen || state.isTeachingMaterialsOpen ||
-                state.isOpenBatchesOpen || state.isBranchEventsOpen
-
-            val currentScreenTitle = when {
-                state.isStaffTasksOpen -> "Tasks & Directives"
-                state.isStaffLeaveOpen -> "Staff Leave"
-                state.isTeachingMaterialsOpen -> "Teaching Materials"
-                state.isOpenBatchesOpen -> "Open Batches"
-                state.isBranchEventsOpen -> "Events & Holidays"
-                state.isClassManagementOpen -> "Class Batches"
-                state.isStudentIntakeOpen -> "Student Intake"
-                state.isTuitionOpen -> "Tuition & Receipts"
-                state.isProgressOpen -> "Progress & Alerts"
-                state.isInstructorAiOpen -> "Instructor AI"
-                else -> state.selectedTab.label
-            }
+            val anyOverlayOpen = state.activeOverlay != null
+            val currentScreenTitle = state.activeOverlay?.title ?: state.selectedTab.label
 
             ModalNavigationDrawer(
                 drawerState = drawerState,
@@ -505,8 +443,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         badge = if (openMyTasksCount > 0) {
                                             { Badge { Text(openMyTasksCount.toString()) } }
                                         } else null,
-                                        selected = state.isStaffTasksOpen,
-                                        onClick = { openOverlay { viewModel.setStaffTasksOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.STAFF_TASKS,
+                                        onClick = { openOverlay(PortalOverlay.STAFF_TASKS) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -517,8 +455,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         badge = if (pendingReviewLeaveCount > 0) {
                                             { Badge { Text(pendingReviewLeaveCount.toString()) } }
                                         } else null,
-                                        selected = state.isStaffLeaveOpen,
-                                        onClick = { openOverlay { viewModel.setStaffLeaveOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.STAFF_LEAVE,
+                                        onClick = { openOverlay(PortalOverlay.STAFF_LEAVE) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -529,8 +467,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         badge = if (activeBatchCount > 0) {
                                             { Text("$activeBatchCount", style = MaterialTheme.typography.labelMedium) }
                                         } else null,
-                                        selected = state.isClassManagementOpen,
-                                        onClick = { openOverlay { viewModel.setClassManagementOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.CLASS_MANAGEMENT,
+                                        onClick = { openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -538,8 +476,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                     NavigationDrawerItem(
                                         label = { Text("Open Batches") },
                                         icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
-                                        selected = state.isOpenBatchesOpen,
-                                        onClick = { openOverlay { viewModel.setOpenBatchesOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.OPEN_BATCHES,
+                                        onClick = { openOverlay(PortalOverlay.OPEN_BATCHES) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -550,8 +488,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         badge = if (pendingIntakeCount > 0) {
                                             { Badge { Text(pendingIntakeCount.toString()) } }
                                         } else null,
-                                        selected = state.isStudentIntakeOpen,
-                                        onClick = { openOverlay { viewModel.setStudentIntakeOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.STUDENT_INTAKE,
+                                        onClick = { openOverlay(PortalOverlay.STUDENT_INTAKE) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -559,8 +497,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                     NavigationDrawerItem(
                                         label = { Text("Tuition & Receipts") },
                                         icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
-                                        selected = state.isTuitionOpen,
-                                        onClick = { openOverlay { viewModel.setTuitionOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.TUITION,
+                                        onClick = { openOverlay(PortalOverlay.TUITION) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -571,8 +509,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         badge = if (atRiskCount > 0) {
                                             { Badge { Text(atRiskCount.toString()) } }
                                         } else null,
-                                        selected = state.isProgressOpen,
-                                        onClick = { openOverlay { viewModel.setProgressOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.PROGRESS,
+                                        onClick = { openOverlay(PortalOverlay.PROGRESS) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -580,23 +518,23 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                     NavigationDrawerItem(
                                         label = { Text("Instructor AI") },
                                         icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                                        selected = state.isInstructorAiOpen,
-                                        onClick = { openOverlay { viewModel.setInstructorAiOpen(true) } },
+                                        selected = state.activeOverlay == PortalOverlay.INSTRUCTOR_AI,
+                                        onClick = { openOverlay(PortalOverlay.INSTRUCTOR_AI) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
                                 NavigationDrawerItem(
                                     label = { Text("Teaching Materials") },
                                     icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                                    selected = state.isTeachingMaterialsOpen,
-                                    onClick = { openOverlay { viewModel.setTeachingMaterialsOpen(true) } },
+                                    selected = state.activeOverlay == PortalOverlay.TEACHING_MATERIALS,
+                                    onClick = { openOverlay(PortalOverlay.TEACHING_MATERIALS) },
                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                 )
                                 NavigationDrawerItem(
                                     label = { Text("Events & Holidays") },
                                     icon = { Icon(Icons.Filled.Event, contentDescription = null) },
-                                    selected = state.isBranchEventsOpen,
-                                    onClick = { openOverlay { viewModel.setBranchEventsOpen(true) } },
+                                    selected = state.activeOverlay == PortalOverlay.BRANCH_EVENTS,
+                                    onClick = { openOverlay(PortalOverlay.BRANCH_EVENTS) },
                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                 )
                             }
@@ -771,19 +709,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         Modifier.fillMaxSize()
                                     }
 
-                                    val activeDestinationKey = when {
-                                        state.isInstructorAiOpen -> "overlay_ai"
-                                        state.isStudentIntakeOpen -> "overlay_intake"
-                                        state.isTuitionOpen -> "overlay_tuition"
-                                        state.isProgressOpen -> "overlay_progress"
-                                        state.isClassManagementOpen -> "overlay_classes"
-                                        state.isStaffTasksOpen -> "overlay_tasks"
-                                        state.isStaffLeaveOpen -> "overlay_leave"
-                                        state.isTeachingMaterialsOpen -> "overlay_materials"
-                                        state.isOpenBatchesOpen -> "overlay_open_batches"
-                                        state.isBranchEventsOpen -> "overlay_events"
-                                        else -> "tab_${state.selectedTab.name}"
-                                    }
+                                    val activeDestinationKey = state.activeOverlay?.let { "overlay_${it.name}" }
+                                        ?: "tab_${state.selectedTab.name}"
 
                                     AnimatedContent(
                                         targetState = activeDestinationKey,
@@ -795,39 +722,39 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         modifier = contentModifier
                                     ) { destinationKey ->
                                         when (destinationKey) {
-                                            "overlay_ai" -> InstructorAiScreen(
+                                            "overlay_${PortalOverlay.INSTRUCTOR_AI.name}" -> InstructorAiScreen(
                                                 state = state,
-                                                onClose = { viewModel.setInstructorAiOpen(false) },
+                                                onClose = viewModel::closeAllOverlays,
                                                 onGenerateWarmup = viewModel::generateClassWarmup,
                                                 onSummarizeAttendance = viewModel::summarizeAttendanceWithAi,
                                                 onAskQuestion = viewModel::askInstructorAiQuestion
                                             )
-                                            "overlay_intake" -> StudentIntakeScreen(
+                                            "overlay_${PortalOverlay.STUDENT_INTAKE.name}" -> StudentIntakeScreen(
                                                 state = state,
-                                                onClose = { viewModel.setStudentIntakeOpen(false) },
+                                                onClose = viewModel::closeAllOverlays,
                                                 onSubmitApplication = viewModel::submitStudentApplication,
                                                 onApproveApplication = viewModel::approveStudentApplication,
                                                 onArchiveApplication = viewModel::archiveStudentApplication,
                                                 onRestoreApplication = viewModel::restoreStudentApplication
                                             )
-                                            "overlay_tuition" -> TuitionScreen(
+                                            "overlay_${PortalOverlay.TUITION.name}" -> TuitionScreen(
                                                 state = state,
-                                                onClose = { viewModel.setTuitionOpen(false) },
+                                                onClose = viewModel::closeAllOverlays,
                                                 onRecordPayment = viewModel::recordTuitionPayment,
                                                 onSubmitCashClose = viewModel::submitDailyCashClose,
                                                 onVerifyCashClose = viewModel::verifyDailyCashClose
                                             )
-                                            "overlay_progress" -> StudentProgressScreen(
+                                            "overlay_${PortalOverlay.PROGRESS.name}" -> StudentProgressScreen(
                                                 currentUser = user,
                                                 allUsers = state.demoUsers,
                                                 attendanceRecords = state.studentAttendance,
                                                 progressReports = state.progressReports,
                                                 onRecordReport = viewModel::recordProgressReport,
-                                                onBack = { viewModel.setProgressOpen(false) }
+                                                onBack = viewModel::closeAllOverlays
                                             )
-                                            "overlay_classes" -> ClassManagementScreen(
+                                            "overlay_${PortalOverlay.CLASS_MANAGEMENT.name}" -> ClassManagementScreen(
                                                 state = state,
-                                                onClose = { viewModel.setClassManagementOpen(false) },
+                                                onClose = viewModel::closeAllOverlays,
                                                 onCreateBatch = viewModel::createClassBatch,
                                                 onUpdateBatch = viewModel::updateClassBatch,
                                                 onDeleteBatch = viewModel::deleteClassBatch,
@@ -836,40 +763,40 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onTransferStudent = viewModel::transferStudentBetweenClasses,
                                                 onSetSubstitute = viewModel::setSubstituteInstructor
                                             )
-                                            "overlay_tasks" -> StaffTasksScreen(
+                                            "overlay_${PortalOverlay.STAFF_TASKS.name}" -> StaffTasksScreen(
                                                 user = user,
                                                 allUsers = state.demoUsers,
                                                 tasks = state.staffTasks,
-                                                onBack = { viewModel.setStaffTasksOpen(false) },
+                                                onBack = viewModel::closeAllOverlays,
                                                 onCreateTask = viewModel::createStaffTask,
                                                 onToggleComplete = viewModel::toggleStaffTaskComplete,
                                                 onTogglePin = viewModel::toggleStaffTaskPin,
                                                 onDeleteTask = viewModel::deleteStaffTask
                                             )
-                                            "overlay_leave" -> StaffLeaveScreen(
+                                            "overlay_${PortalOverlay.STAFF_LEAVE.name}" -> StaffLeaveScreen(
                                                 user = user,
                                                 requests = state.staffLeaveRequests,
-                                                onBack = { viewModel.setStaffLeaveOpen(false) },
+                                                onBack = viewModel::closeAllOverlays,
                                                 onSubmitLeave = viewModel::submitStaffLeaveRequest,
                                                 onReviewLeave = viewModel::reviewStaffLeaveRequest,
                                                 onCancelLeave = viewModel::cancelStaffLeaveRequest
                                             )
-                                            "overlay_materials" -> TeachingMaterialsScreen(
+                                            "overlay_${PortalOverlay.TEACHING_MATERIALS.name}" -> TeachingMaterialsScreen(
                                                 user = user,
                                                 materials = state.teachingMaterials,
-                                                onBack = { viewModel.setTeachingMaterialsOpen(false) },
+                                                onBack = viewModel::closeAllOverlays,
                                                 onAddMaterial = viewModel::addTeachingMaterial,
                                                 onDeleteMaterial = viewModel::deleteTeachingMaterial
                                             )
-                                            "overlay_open_batches" -> OpenBatchesOutreachScreen(
+                                            "overlay_${PortalOverlay.OPEN_BATCHES.name}" -> OpenBatchesOutreachScreen(
                                                 user = user,
                                                 timetables = state.timetable,
-                                                onBack = { viewModel.setOpenBatchesOpen(false) }
+                                                onBack = viewModel::closeAllOverlays
                                             )
-                                            "overlay_events" -> BranchEventsScreen(
+                                            "overlay_${PortalOverlay.BRANCH_EVENTS.name}" -> BranchEventsScreen(
                                                 user = user,
                                                 events = state.branchEvents,
-                                                onBack = { viewModel.setBranchEventsOpen(false) },
+                                                onBack = viewModel::closeAllOverlays,
                                                 onAddEvent = viewModel::addBranchEvent,
                                                 onDeleteEvent = viewModel::deleteBranchEvent
                                             )
@@ -880,12 +807,12 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                     viewModel.selectTab(PortalTab.ID_KIOSK)
                                                     viewModel.setKioskMode(true)
                                                 },
-                                                onOpenInstructorAi = { viewModel.setInstructorAiOpen(true) },
-                                                onOpenStudentIntake = { viewModel.setStudentIntakeOpen(true) },
-                                                onOpenTuition = { viewModel.setTuitionOpen(true) },
-                                                onOpenProgress = { viewModel.setProgressOpen(true) },
-                                                onOpenClassManagement = { viewModel.setClassManagementOpen(true) },
-                                                onOpenStaffTasks = { viewModel.setStaffTasksOpen(true) },
+                                                onOpenInstructorAi = { viewModel.openOverlay(PortalOverlay.INSTRUCTOR_AI) },
+                                                onOpenStudentIntake = { viewModel.openOverlay(PortalOverlay.STUDENT_INTAKE) },
+                                                onOpenTuition = { viewModel.openOverlay(PortalOverlay.TUITION) },
+                                                onOpenProgress = { viewModel.openOverlay(PortalOverlay.PROGRESS) },
+                                                onOpenClassManagement = { viewModel.openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
+                                                onOpenStaffTasks = { viewModel.openOverlay(PortalOverlay.STAFF_TASKS) },
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
                                             )

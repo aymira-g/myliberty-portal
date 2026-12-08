@@ -1369,7 +1369,7 @@ class PortalRepository {
         val nowMillis = System.currentTimeMillis()
         val cleanDue = dueDateWita?.trim()?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }
         val task = StaffTask(
-            id = "tsk_$nowMillis",
+            id = uniqueId("tsk"),
             branch = branch,
             title = cleanTitle.take(160),
             details = details.trim().take(600),
@@ -1493,7 +1493,7 @@ class PortalRepository {
 
         val nowMillis = System.currentTimeMillis()
         val created = StaffLeaveRequest(
-            id = "lv_$nowMillis",
+            id = uniqueId("lv"),
             staffUid = actor.uid,
             staffName = actor.displayName,
             roleLabel = actor.rolesSummary,
@@ -1672,7 +1672,7 @@ class PortalRepository {
 
         val nowMillis = System.currentTimeMillis()
         val created = TeachingMaterial(
-            id = "mat_${nowMillis}_${UUID.randomUUID().toString().take(6)}",
+            id = uniqueId("mat"),
             title = cleanTitle.take(160),
             description = description.trim().take(400),
             url = cleanUrl.take(500),
@@ -1741,7 +1741,7 @@ class PortalRepository {
 
         val nowMillis = System.currentTimeMillis()
         val created = BranchEvent(
-            id = "evt_${nowMillis}_${UUID.randomUUID().toString().take(6)}",
+            id = uniqueId("evt"),
             title = cleanTitle.take(160),
             description = description.trim().take(500),
             eventType = eventType,
@@ -1821,6 +1821,9 @@ class PortalRepository {
         )
         return updated
     }
+
+    private fun uniqueId(prefix: String): String =
+        "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
 
     private fun appendAudit(actorName: String, action: String, detail: String, reason: String) {
         val ts = WitaClock.nowDateTimeLabelWita()
