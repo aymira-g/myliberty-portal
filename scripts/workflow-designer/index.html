@@ -696,6 +696,113 @@
     const PHASE_LABELS = {
       phase1: "Phase 1", phase2: "Phase 2", existing: "Already Live", off: "Off / Skip"
     };
+    const PRESET_DETAILS = {
+      "Tuition Receipt Void": {
+        domain: "finance",
+        description: "Request to void a mistakenly recorded tuition receipt (e.g., duplicate entry or wrong amount).",
+        onApprove: "Creates a linked Void Adjustment contra-entry for the original receipt (keeping /tuitionPayments strictly immutable) and updates the Audit Trail."
+      },
+      "Tuition Refund": {
+        domain: "finance",
+        description: "Request to refund tuition money back to a parent/student (e.g., withdrawal or overpayment).",
+        onApprove: "Creates a linked Refund contra-entry referencing the original receipt number and updates branch cash/finance reporting."
+      },
+      "Tuition Special Discount": {
+        domain: "finance",
+        description: "Request to apply a special tuition discount or scholarship reduction before or during billing.",
+        onApprove: "Records the approved special discount amount/percentage for the student and logs an Audit Trail entry."
+      },
+      "Front Office Daily Cash Close Verification (Already Live)": {
+        domain: "finance",
+        description: "Front Office counts end-of-day cash drawer against today's Cash Tuition receipts; a different Executive verifies.",
+        onApprove: "Marks Daily Cash Close VERIFIED in /dailyCashCloses and logs an Audit Trail entry."
+      },
+      "Staff Role Change": {
+        domain: "staff",
+        description: "Request to promote, demote, or change a staff member's assigned roles or branch access.",
+        onApprove: "Updates the staff member's role/branch assignments in /users and logs the change in the Audit Trail."
+      },
+      "Staff Account Deactivation": {
+        domain: "staff",
+        description: "Request to deactivate an employee's account and revoke their Kiosk QR badge when leaving or suspended.",
+        onApprove: "Sets badgeActive = false on the staff profile (blocking Kiosk & app access while preserving history) and logs an Audit Trail entry."
+      },
+      "New Staff Account Activation": {
+        domain: "staff",
+        description: "Request to activate a newly hired employee's portal profile and Kiosk badge.",
+        onApprove: "Activates the new staff profile with approved roles and branch access and logs an Audit Trail entry."
+      },
+      "Staff Leave Request — Sick/Permitted/Annual/Duty (Already Live)": {
+        domain: "staff",
+        description: "Staff submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty requests; a different leader approves or rejects.",
+        onApprove: "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry."
+      },
+      "Student Withdrawal": {
+        domain: "students",
+        description: "Request to permanently withdraw a student from MyLiberty and deactivate their badge.",
+        onApprove: "Marks the student inactive (preserving history while freeing active class seats) and records the withdrawal reason in the Audit Trail."
+      },
+      "Student Enrollment Freeze": {
+        domain: "students",
+        description: "Request to temporarily pause/freeze a student's active enrollment for a leave period.",
+        onApprove: "Marks the student temporarily paused/inactive (preserving class roster history for easy return) and logs the freeze period."
+      },
+      "Academic Level Override": {
+        domain: "students",
+        description: "Request to manually override a student's official Warrior → Epic level outside standard progress evaluation.",
+        onApprove: "Updates the student's academicLevel with the override reason and writes an Audit Trail entry."
+      },
+      "Academic Level Promotion": {
+        domain: "students",
+        description: "Request to promote a student to the next official Warrior → Epic level after meeting progress criteria.",
+        onApprove: "Advances the student's official academicLevel in /users and logs the promotion in the Audit Trail."
+      },
+      "New Student Intake Approval (Already Live)": {
+        domain: "students",
+        description: "Submit a PENDING student inquiry; Owner or branch Op Admin approves atomically and optionally places into a matched Class Batch.",
+        onApprove: "Atomically creates student profile (+ optional parent & guardian link + optional class seat) and locks the application as APPROVED."
+      },
+      "Whole-Class Cancellation": {
+        domain: "classes",
+        description: "Request to cancel a scheduled class session or close an active Class Batch.",
+        onApprove: "Updates the class batch status to CANCELLED and notifies affected staff/students."
+      },
+      "Whole-Class Reschedule": {
+        domain: "classes",
+        description: "Request to move a Class Batch to a different day, time slot, or room.",
+        onApprove: "Updates the class schedule on /timetables (after conflict check) and logs the reschedule in the Audit Trail."
+      },
+      "Temporary Substitute Instructor Coverage": {
+        domain: "classes",
+        description: "Assign a temporary substitute instructor to cover a Class Batch while the permanent instructor is away.",
+        onApprove: "Assigns the substitute on /timetables without overwriting the permanent instructor and logs an Audit Trail entry."
+      },
+      "Branch Holiday / Classes Suspended Event": {
+        domain: "classes",
+        description: "Post a branch event that suspends classes ('No Classes' flag in Events & Holidays).",
+        onApprove: "Publishes the class-suspension event across the branch calendar and notifies leadership."
+      },
+      "Staff Missed Clock-Out Correction": {
+        domain: "attendance",
+        description: "Submit a corrected Clock-Out time when a staff member forgot to scan out at the Kiosk.",
+        onApprove: "Applies the verified Clock-Out time to the daily timecard (strictly after Clock-In) and logs an Audit Trail entry."
+      },
+      "Retroactive Student Attendance Edit": {
+        domain: "attendance",
+        description: "Edit a student's attendance status from a previous day.",
+        onApprove: "Applies the corrected attendance status and logs before/after values in the Audit Trail."
+      },
+      "Parent Absence Excuse Note (Already Live)": {
+        domain: "attendance",
+        description: "Verified linked parents submit absence/sick notes; Owner or branch-scoped Operational Admin approves or rejects.",
+        onApprove: "Marks excuse note approved and surfaces it during Classroom Roll Call."
+      },
+      "Punctuality / Attendance Penalty Waiver": {
+        domain: "attendance",
+        description: "Staff member requests a waiver for a late arrival, late instructor prep, or missed clock-out penalty.",
+        onApprove: "Waives the penalty deduction/strike on the staff attendance record and writes a permanent Audit Trail entry."
+      }
+    };
 
     let schema = { workflows: [], connections: [], stickyNotes: [] };
     let selectedId = null;
@@ -1246,12 +1353,21 @@
         const val = presetEl.value;
         if (!val) return;
         const opt = presetEl.options[presetEl.selectedIndex];
-        const nextDomain = opt ? opt.getAttribute("data-domain") : null;
+        const presetInfo = PRESET_DETAILS[val];
+        const nextDomain = presetInfo?.domain || (opt ? opt.getAttribute("data-domain") : null);
         wf.title = val;
         document.getElementById("fTitle").value = val;
         if (nextDomain) {
           wf.domain = nextDomain;
           document.getElementById("fDomain").value = nextDomain;
+        }
+        if (presetInfo?.description) {
+          wf.description = presetInfo.description;
+          document.getElementById("fDesc").value = presetInfo.description;
+        }
+        if (presetInfo?.onApprove) {
+          wf.onApprove = presetInfo.onApprove;
+          document.getElementById("fApprove").value = presetInfo.onApprove;
         }
         ensureVisibleInFilters(wf);
         markDirty();
@@ -1264,15 +1380,18 @@
         const wf = getSel();
         const val = presetEl.value;
         const opt = presetEl.options[presetEl.selectedIndex];
-        const nextDomain = opt ? opt.getAttribute("data-domain") : null;
+        const presetInfo = val ? PRESET_DETAILS[val] : null;
+        const nextDomain = presetInfo?.domain || (opt ? opt.getAttribute("data-domain") : null);
         const base = wf ? JSON.parse(JSON.stringify(wf)) : {
           domain: "finance", phase: "phase1", mode: "blocking", scope: "same_branch",
-          separationRequired: true, makers: ["Front Office"], checkers: ["Owner"],
+          separationRequired: true, makers: ["Front Office"], checkers: ["Owner"], notify: [],
           description: "", onApprove: "", notes: "", x: 100, y: 100
         };
         base.id = "RULE_" + Date.now();
         base.title = val || ((wf?.title || "Rule") + " (Split)");
         if (nextDomain) base.domain = nextDomain;
+        if (presetInfo?.description) base.description = presetInfo.description;
+        if (presetInfo?.onApprove) base.onApprove = presetInfo.onApprove;
         base.x = (wf?.x || 60) + 44;
         base.y = (wf?.y || 70) + 44;
         schema.workflows.push(base);
