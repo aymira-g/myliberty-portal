@@ -359,6 +359,7 @@
       padding: 11px 12px; border-bottom: 1px solid #E2E8F0; font-size: 13px; vertical-align: top;
     }
     table.matrix tr:hover td { background: #F8FAFC; cursor: pointer; }
+    table.matrix tr.selected-row td { background: #EFF6FF; }
 
     /* Right Inspector Panel */
     .inspector {
@@ -1067,7 +1068,7 @@
     function renderMatrix() {
       const tbody = document.getElementById("matrixBody");
       tbody.innerHTML = filteredWorkflows().map(wf => `
-        <tr data-id="${escapeHtml(wf.id)}">
+        <tr data-id="${escapeHtml(wf.id)}" class="${wf.id === selectedId ? "selected-row" : ""}">
           <td><strong>${escapeHtml(wf.title)}</strong><div style="font-size:12px;color:#64748B;margin-top:3px;">${escapeHtml(wf.description)}</div></td>
           <td>${DOMAIN_LABELS[wf.domain] || wf.domain}</td>
           <td><span class="phase-badge phase-${wf.phase}">${PHASE_LABELS[wf.phase] || wf.phase}</span></td>
@@ -1093,6 +1094,26 @@
       });
     }
 
+    function ensureVisibleInFilters(wf) {
+      if (!wf) return;
+      let reset = false;
+      if (domainFilter !== "all" && wf.domain !== domainFilter) {
+        domainFilter = "all";
+        document.getElementById("domainFilters").querySelectorAll(".chip").forEach(c => {
+          c.classList.toggle("active", c.dataset.domain === "all");
+        });
+        reset = true;
+      }
+      if (phaseFilter !== "all" && wf.phase !== phaseFilter) {
+        phaseFilter = "all";
+        document.getElementById("phaseFilters").querySelectorAll(".chip").forEach(c => {
+          c.classList.toggle("active", c.dataset.phase === "all");
+        });
+        reset = true;
+      }
+      if (reset) showToast("Reset filter to 'All' so your edited card stays visible.");
+    }
+
     function openInspector(id) {
       const wf = schema.workflows.find(w => w.id === id);
       if (!wf) return;
@@ -1115,6 +1136,7 @@
 
       renderRolePickers(wf);
       renderCanvas();
+      renderMatrix();
     }
 
     function renderRolePickers(wf) {
@@ -1154,12 +1176,25 @@
     function bindInspectorInputs() {
       const getSel = () => schema.workflows.find(w => w.id === selectedId);
       const bind = (id, prop, isCheck) => {
-        document.getElementById(id).addEventListener("input", (e) => {
+        const el = document.getElementById(id);
+        const handler = (e) => {
           const wf = getSel(); if (!wf) return;
-          wf[prop] = isCheck ? e.target.checked : e.target.value;
+          const nextVal = isCheck ? e.target.checked : e.target.value;
+          if (wf[prop] === nextVal) return;
+          wf[prop] = nextVal;
+          if (prop === "title") {
+            const presetEl = document.getElementById("fTitlePreset");
+            const hasPreset = Array.from(presetEl.options).some(o => o.value === nextVal);
+            presetEl.value = hasPreset ? nextVal : "";
+          }
+          if (prop === "domain" || prop === "phase") {
+            ensureVisibleInFilters(wf);
+          }
           markDirty();
           renderAll();
-        });
+        };
+        el.addEventListener("input", handler);
+        el.addEventListener("change", handler);
       };
       bind("fTitle", "title");
       bind("fDomain", "domain");
@@ -1172,26 +1207,31 @@
       bind("fReject", "onReject");
       bind("fNotes", "notes");
 
-      document.getElementById("fTitlePreset").addEventListener("change", (e) => {
+      const presetEl = document.getElementById("fTitlePreset");
+      const applyPreset = () => {
         const wf = getSel(); if (!wf) return;
-        const val = e.target.value;
+        const val = presetEl.value;
         if (!val) return;
+        const opt = presetEl.options[presetEl.selectedIndex];
+        const nextDomain = opt ? opt.getAttribute("data-domain") : null;
         wf.title = val;
         document.getElementById("fTitle").value = val;
-        const opt = e.target.selectedOptions[0];
-        if (opt && opt.dataset.domain) {
-          wf.domain = opt.dataset.domain;
-          document.getElementById("fDomain").value = wf.domain;
+        if (nextDomain) {
+          wf.domain = nextDomain;
+          document.getElementById("fDomain").value = nextDomain;
         }
+        ensureVisibleInFilters(wf);
         markDirty();
         renderAll();
-      });
+      };
+      presetEl.addEventListener("change", applyPreset);
+      presetEl.addEventListener("input", applyPreset);
 
       document.getElementById("btnCreateFromPreset").addEventListener("click", () => {
         const wf = getSel();
-        const presetEl = document.getElementById("fTitlePreset");
         const val = presetEl.value;
-        const opt = presetEl.selectedOptions[0];
+        const opt = presetEl.options[presetEl.selectedIndex];
+        const nextDomain = opt ? opt.getAttribute("data-domain") : null;
         const base = wf ? JSON.parse(JSON.stringify(wf)) : {
           domain: "finance", phase: "phase1", mode: "blocking", scope: "same_branch",
           separationRequired: true, makers: ["Front Office"], checkers: ["Owner"],
@@ -1199,10 +1239,11 @@
         };
         base.id = "RULE_" + Date.now();
         base.title = val || ((wf?.title || "Rule") + " (Split)");
-        if (opt && opt.dataset.domain) base.domain = opt.dataset.domain;
+        if (nextDomain) base.domain = nextDomain;
         base.x = (wf?.x || 60) + 44;
         base.y = (wf?.y || 70) + 44;
         schema.workflows.push(base);
+        ensureVisibleInFilters(base);
         markDirty();
         openInspector(base.id);
         renderAll();
