@@ -1096,22 +1096,24 @@
 
     function ensureVisibleInFilters(wf) {
       if (!wf) return;
-      let reset = false;
+      const switchedTo = [];
       if (domainFilter !== "all" && wf.domain !== domainFilter) {
-        domainFilter = "all";
+        domainFilter = wf.domain;
         document.getElementById("domainFilters").querySelectorAll(".chip").forEach(c => {
-          c.classList.toggle("active", c.dataset.domain === "all");
+          c.classList.toggle("active", c.dataset.domain === domainFilter);
         });
-        reset = true;
+        switchedTo.push(DOMAIN_LABELS[wf.domain] || wf.domain);
       }
       if (phaseFilter !== "all" && wf.phase !== phaseFilter) {
-        phaseFilter = "all";
+        phaseFilter = wf.phase;
         document.getElementById("phaseFilters").querySelectorAll(".chip").forEach(c => {
-          c.classList.toggle("active", c.dataset.phase === "all");
+          c.classList.toggle("active", c.dataset.phase === phaseFilter);
         });
-        reset = true;
+        switchedTo.push(PHASE_LABELS[wf.phase] || wf.phase);
       }
-      if (reset) showToast("Reset filter to 'All' so your edited card stays visible.");
+      if (switchedTo.length) {
+        showToast("Switched view to " + switchedTo.join(" · ") + " to follow your card.");
+      }
     }
 
     function openInspector(id) {
