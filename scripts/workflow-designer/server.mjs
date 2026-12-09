@@ -53,6 +53,14 @@ function validateSchema(parsed) {
     for (const r of wf.checkers) {
       if (!VALID_ROLES.has(r)) return `Workflow '${wf.title}' has unknown Checker role '${r}'.`;
     }
+    if (wf.notify !== undefined) {
+      if (!Array.isArray(wf.notify)) {
+        return `Workflow '${wf.title}' field 'notify' must be an array when provided.`;
+      }
+      for (const r of wf.notify) {
+        if (!VALID_ROLES.has(r)) return `Workflow '${wf.title}' has unknown Notify role '${r}'.`;
+      }
+    }
     if (wf.phase !== "off" && (wf.makers.length === 0 || wf.checkers.length === 0)) {
       return `Active rule '${wf.title}' must have at least 1 Maker and 1 Checker (or set Phase to Off / Skip).`;
     }

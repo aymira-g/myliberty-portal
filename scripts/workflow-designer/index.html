@@ -227,6 +227,7 @@
     }
     .tag-maker { background: #FEF3C7; color: #92400E; }
     .tag-checker { background: #D1FAE5; color: #065F46; }
+    .tag-notify { background: #EDE9FE; color: #5B21B6; }
     .flow-roles { display: flex; flex-wrap: wrap; gap: 4px; }
     .role-mini {
       background: #fff; border: 1px solid #CBD5E1; color: #1E293B;
@@ -418,6 +419,7 @@
     }
     .role-pill.maker-on { background: #FEF3C7; border-color: #D97706; color: #92400E; }
     .role-pill.checker-on { background: #D1FAE5; border-color: #059669; color: #065F46; }
+    .role-pill.notify-on { background: #EDE9FE; border-color: #7C3AED; color: #5B21B6; }
 
     .check-row {
       display: flex; align-items: center; gap: 8px;
@@ -522,6 +524,7 @@
             <th>Phase</th>
             <th>Maker (Submits)</th>
             <th>Checker (Approves)</th>
+            <th>Notify (FYI)</th>
             <th>Mode &amp; Scope</th>
             <th>Owner Notes</th>
           </tr>
@@ -640,6 +643,10 @@
         <div class="field">
           <label>Checker Roles (Who Can Approve / Reject)</label>
           <div class="role-picker" id="checkerPicker"></div>
+        </div>
+        <div class="field">
+          <label>Notify Roles (Optional FYI / CC — No Approval Needed)</label>
+          <div class="role-picker" id="notifyPicker"></div>
         </div>
         <label class="check-row">
           <input type="checkbox" id="fSep" />
@@ -909,6 +916,13 @@
 
         const makersHtml = (wf.makers || []).map(r => `<span class="role-mini">${escapeHtml(r)}</span>`).join("") || `<span class="role-mini">None</span>`;
         const checkersHtml = (wf.checkers || []).map(r => `<span class="role-mini">${escapeHtml(r)}</span>`).join("") || `<span class="role-mini">None</span>`;
+        const notifyList = wf.notify || [];
+        const notifyRowHtml = notifyList.length
+          ? `<div class="flow-row">
+               <span class="flow-tag tag-notify">Notify</span>
+               <div class="flow-roles">${notifyList.map(r => `<span class="role-mini">${escapeHtml(r)}</span>`).join("")}</div>
+             </div>`
+          : "";
 
         card.innerHTML = `
           <div class="card-accent dom-${wf.domain}"></div>
@@ -928,6 +942,7 @@
                 <span class="flow-tag tag-checker">Checker</span>
                 <div class="flow-roles">${checkersHtml}</div>
               </div>
+              ${notifyRowHtml}
             </div>
             <div class="card-footer">
               <span class="meta-pill ${wf.mode === "blocking" ? "pill-blocking" : "pill-logged"}">${wf.mode === "blocking" ? "Blocking" : "Logged"}</span>
@@ -1074,6 +1089,7 @@
           <td><span class="phase-badge phase-${wf.phase}">${PHASE_LABELS[wf.phase] || wf.phase}</span></td>
           <td>${(wf.makers || []).map(r => `<span class="role-mini" style="display:inline-block;margin:2px;">${escapeHtml(r)}</span>`).join("")}</td>
           <td>${(wf.checkers || []).map(r => `<span class="role-mini" style="display:inline-block;margin:2px;">${escapeHtml(r)}</span>`).join("")}</td>
+          <td>${(wf.notify || []).length ? (wf.notify || []).map(r => `<span class="role-mini" style="display:inline-block;margin:2px;border-color:#C4B5FD;background:#F5F3FF;color:#5B21B6;">${escapeHtml(r)}</span>`).join("") : `<span style="font-size:12px;color:#94A3B8;">—</span>`}</td>
           <td>
             <div style="font-weight:600;">${wf.mode === "blocking" ? "Blocking" : "Logged"}</div>
             <div style="font-size:12px;color:#64748B;">${wf.scope === "all_branches" ? "All 6 Branches" : "Same Branch"}</div>
@@ -1144,12 +1160,16 @@
     function renderRolePickers(wf) {
       const mk = document.getElementById("makerPicker");
       const ck = document.getElementById("checkerPicker");
+      const nf = document.getElementById("notifyPicker");
 
       mk.innerHTML = ALL_ROLES.map(r => `
         <button type="button" class="role-pill ${(wf.makers || []).includes(r) ? "maker-on" : ""}" data-role="${escapeHtml(r)}">${escapeHtml(r)}</button>
       `).join("");
       ck.innerHTML = ALL_ROLES.map(r => `
         <button type="button" class="role-pill ${(wf.checkers || []).includes(r) ? "checker-on" : ""}" data-role="${escapeHtml(r)}">${escapeHtml(r)}</button>
+      `).join("");
+      nf.innerHTML = ALL_ROLES.map(r => `
+        <button type="button" class="role-pill ${(wf.notify || []).includes(r) ? "notify-on" : ""}" data-role="${escapeHtml(r)}">${escapeHtml(r)}</button>
       `).join("");
 
       mk.querySelectorAll(".role-pill").forEach(btn => {
@@ -1168,6 +1188,17 @@
           const r = btn.dataset.role;
           wf.checkers = wf.checkers || [];
           wf.checkers = wf.checkers.includes(r) ? wf.checkers.filter(x => x !== r) : [...wf.checkers, r];
+          markDirty();
+          renderRolePickers(wf);
+          renderAll();
+        });
+      });
+
+      nf.querySelectorAll(".role-pill").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const r = btn.dataset.role;
+          wf.notify = wf.notify || [];
+          wf.notify = wf.notify.includes(r) ? wf.notify.filter(x => x !== r) : [...wf.notify, r];
           markDirty();
           renderRolePickers(wf);
           renderAll();
@@ -1517,6 +1548,7 @@
         separationRequired: true,
         makers: ["Front Office"],
         checkers: ["Owner"],
+        notify: [],
         description: "Describe when a staff member should submit this request.",
         onApprove: "Describe what happens automatically when approved.",
         notes: "",
@@ -1590,7 +1622,8 @@
         list.forEach(w => {
           const sep = w.separationRequired ? "No Self-Approval (UID + claimedFromUid)" : "Self-Approval Allowed";
           lines.push(`- **${w.title}** (${DOMAIN_LABELS[w.domain]}, ${w.mode}, ${w.scope === "all_branches" ? "All 6 Branches" : "Same Branch"}, ${sep})`);
-          lines.push(`  - Maker: ${(w.makers || []).join(", ")} -> Checker: ${(w.checkers || []).join(", ")}`);
+          const notifyStr = (w.notify || []).length ? ` | Notify (FYI): ${w.notify.join(", ")}` : "";
+          lines.push(`  - Maker: ${(w.makers || []).join(", ")} -> Checker: ${(w.checkers || []).join(", ")}${notifyStr}`);
           if (w.onApprove) lines.push(`  - On Approve: ${w.onApprove}`);
           if (w.onReject) lines.push(`  - On Reject Override: ${w.onReject}`);
           if (w.notes) lines.push(`  - Note: ${w.notes}`);
