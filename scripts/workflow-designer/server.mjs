@@ -17,6 +17,72 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+const VALID_DOMAINS = new Set(["finance", "staff", "students", "classes", "attendance"]);
+const VALID_PHASES = new Set(["phase1", "phase2", "existing", "off"]);
+const VALID_MODES = new Set(["blocking", "logged"]);
+const VALID_SCOPES = new Set(["same_branch", "all_branches"]);
+const VALID_HANDOFF_TYPES = new Set(["manual", "planned_auto"]);
+const VALID_ROLES = new Set([
+  "Owner", "Director", "Vice Director", "Division Manager",
+  "Operational Leader", "Operational Admin", "Front Office",
+  "Instructor Leader", "Instructor", "Division Marketing",
+  "Social Media Marketing", "Janitor", "Any Staff", "Parent / Guardian"
+]);
+
+function validateSchema(parsed) {
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.workflows)) {
+    return "Schema must include a 'workflows' array.";
+  }
+  const ids = new Set();
+  for (const wf of parsed.workflows) {
+    if (!wf || typeof wf.id !== "string" || !wf.id.trim() || typeof wf.title !== "string" || !wf.title.trim()) {
+      return "Every workflow must have a non-empty string 'id' and 'title'.";
+    }
+    if (ids.has(wf.id)) return `Duplicate workflow id: ${wf.id}`;
+    ids.add(wf.id);
+    if (!VALID_DOMAINS.has(wf.domain)) return `Workflow '${wf.title}' has invalid domain '${wf.domain}'.`;
+    if (!VALID_PHASES.has(wf.phase)) return `Workflow '${wf.title}' has invalid phase '${wf.phase}'.`;
+    if (!VALID_MODES.has(wf.mode)) return `Workflow '${wf.title}' has invalid mode '${wf.mode}'.`;
+    if (!VALID_SCOPES.has(wf.scope)) return `Workflow '${wf.title}' has invalid scope '${wf.scope}'.`;
+    if (!Array.isArray(wf.makers) || !Array.isArray(wf.checkers)) {
+      return `Workflow '${wf.title}' must have 'makers' and 'checkers' arrays.`;
+    }
+    for (const r of wf.makers) {
+      if (!VALID_ROLES.has(r)) return `Workflow '${wf.title}' has unknown Maker role '${r}'.`;
+    }
+    for (const r of wf.checkers) {
+      if (!VALID_ROLES.has(r)) return `Workflow '${wf.title}' has unknown Checker role '${r}'.`;
+    }
+    if (wf.phase !== "off" && (wf.makers.length === 0 || wf.checkers.length === 0)) {
+      return `Active rule '${wf.title}' must have at least 1 Maker and 1 Checker (or set Phase to Off / Skip).`;
+    }
+  }
+  if (Array.isArray(parsed.connections)) {
+    for (const c of parsed.connections) {
+      if (!c || !ids.has(c.from) || !ids.has(c.to)) {
+        return "Every connection must reference valid workflow IDs.";
+      }
+      if (c.handoffType !== undefined && !VALID_HANDOFF_TYPES.has(c.handoffType)) {
+        return `Connection '${c.id || c.from}' has invalid handoffType '${c.handoffType}'.`;
+      }
+    }
+  }
+  if (parsed.companyPolicies !== undefined) {
+    if (!Array.isArray(parsed.companyPolicies)) {
+      return "'companyPolicies' must be an array when provided.";
+    }
+    for (const pol of parsed.companyPolicies) {
+      if (!pol || typeof pol.id !== "string" || !pol.id.trim() || typeof pol.title !== "string" || !pol.title.trim()) {
+        return "Every company policy must have a non-empty 'id' and 'title'.";
+      }
+      if (pol.linkedWorkflowId && !ids.has(pol.linkedWorkflowId)) {
+        return `Policy '${pol.title}' links to unknown workflow '${pol.linkedWorkflowId}'.`;
+      }
+    }
+  }
+  return null;
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || "/", `http://localhost:${PORT}`);
 
@@ -56,45 +122,10 @@ const server = http.createServer((req, res) => {
     req.on("end", () => {
       try {
         const parsed = JSON.parse(body);
-        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.workflows)) {
-          sendJson(res, 400, { ok: false, error: "Schema must include a 'workflows' array." });
+        const validationError = validateSchema(parsed);
+        if (validationError) {
+          sendJson(res, 400, { ok: false, error: validationError });
           return;
-        }
-        const ids = new Set();
-        for (const wf of parsed.workflows) {
-          if (!wf || typeof wf.id !== "string" || !wf.id.trim() || typeof wf.title !== "string" || !wf.title.trim()) {
-            sendJson(res, 400, { ok: false, error: "Every workflow must have a non-empty string 'id' and 'title'." });
-            return;
-          }
-          if (ids.has(wf.id)) {
-            sendJson(res, 400, { ok: false, error: `Duplicate workflow id: ${wf.id}` });
-            return;
-          }
-          ids.add(wf.id);
-          if (!Array.isArray(wf.makers) || !Array.isArray(wf.checkers)) {
-            sendJson(res, 400, { ok: false, error: `Workflow '${wf.id}' must have 'makers' and 'checkers' arrays.` });
-            return;
-          }
-        }
-        if (Array.isArray(parsed.connections)) {
-          for (const c of parsed.connections) {
-            if (!c || !ids.has(c.from) || !ids.has(c.to)) {
-              sendJson(res, 400, { ok: false, error: "Every connection must reference valid workflow IDs." });
-              return;
-            }
-          }
-        }
-        if (parsed.companyPolicies !== undefined) {
-          if (!Array.isArray(parsed.companyPolicies)) {
-            sendJson(res, 400, { ok: false, error: "'companyPolicies' must be an array when provided." });
-            return;
-          }
-          for (const pol of parsed.companyPolicies) {
-            if (!pol || typeof pol.id !== "string" || !pol.id.trim() || typeof pol.title !== "string" || !pol.title.trim()) {
-              sendJson(res, 400, { ok: false, error: "Every company policy must have a non-empty 'id' and 'title'." });
-              return;
-            }
-          }
         }
         parsed.updatedAt = new Date().toISOString();
         fs.mkdirSync(path.dirname(SCHEMA_PATH), { recursive: true });

@@ -469,7 +469,7 @@
     </div>
   </div>
 
-  <div class="subbar">
+  <div class="subbar" id="workflowSubbar">
     <div class="filter-group" id="domainFilters">
       <span class="filter-label">Area:</span>
       <button class="chip active" data-domain="all">All</button>
@@ -493,7 +493,7 @@
   <div class="workspace">
     <!-- Canvas View -->
     <div class="canvas-viewport" id="canvasViewport">
-      <div class="connect-banner" id="connectBanner">Connect Mode: Click the starting card, then click the target card (click an arrow to remove it).</div>
+      <div class="connect-banner" id="connectBanner">Connect Mode: Click the starting card, then click the target card (click any arrow to edit or remove it).</div>
       <div class="canvas-stage" id="canvasStage">
         <svg class="connections-layer" id="connectionsSvg">
           <defs>
@@ -551,7 +551,7 @@
       </div>
       <div class="insp-body">
         <div class="field">
-          <label>Quick-Pick Rule Action (or Custom Below)</label>
+          <label>Quick-Pick Rule Action (Renames This Card, or Split Below)</label>
           <select id="fTitlePreset">
             <option value="">Custom Title (edit below)...</option>
             <optgroup label="Finance">
@@ -583,8 +583,13 @@
               <option value="Staff Missed Clock-Out Correction" data-domain="attendance">Staff Missed Clock-Out Correction</option>
               <option value="Retroactive Student Attendance Edit" data-domain="attendance">Retroactive Student Attendance Edit</option>
               <option value="Parent Absence Excuse Note (Already Live)" data-domain="attendance">Parent Absence Excuse Note</option>
+              <option value="Punctuality / Attendance Penalty Waiver" data-domain="attendance">Punctuality / Attendance Penalty Waiver</option>
             </optgroup>
           </select>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;">
+            <span style="font-size:11px;color:#64748B;">Want separate rules? Split into a new card:</span>
+            <button type="button" id="btnCreateFromPreset" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;">+ Split as New Card</button>
+          </div>
         </div>
         <div class="field">
           <label>Rule Title</label>
@@ -646,6 +651,10 @@
         <div class="field">
           <label>What Happens When Approved</label>
           <textarea id="fApprove" placeholder="What should the app do automatically when Checker taps Approve?"></textarea>
+        </div>
+        <div class="field">
+          <label>On Reject Override (Optional — blank uses shared default)</label>
+          <textarea id="fReject" placeholder="Leave blank for shared default (require reason, keep original data unchanged), or describe a special rule..."></textarea>
         </div>
         <div class="field">
           <label>Your Notes / Special Rules for Me</label>
@@ -737,21 +746,30 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(schema)
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "Save failed");
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        if (!res.ok || !data.ok) {
+          showToast("Save blocked: " + (data.error || "Check your workflow fields."));
+          alert("Could not save to project:\n\n" + (data.error || "Invalid schema."));
+          return;
+        }
         dirty = false;
         unsavedDot.classList.remove("show");
         showToast("Saved directly to docs/maker-checker-schema.json!");
       } catch (e) {
-        // Fallback download if opened without server
+        showToast("Local server unreachable (" + e.message + ") — downloading JSON backup instead.");
         const blob = new Blob([JSON.stringify(schema, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = "maker-checker-schema.json";
         a.click();
-        showToast("Downloaded maker-checker-schema.json");
       }
     }
+
+    window.addEventListener("beforeunload", (e) => {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = "You have unsaved changes in MyLiberty Workflow Designer.";
+    });
 
     function filteredWorkflows() {
       return schema.workflows.filter(w => {
@@ -811,37 +829,54 @@
         hit.setAttribute("class", "conn-hit");
         hit.addEventListener("click", (e) => {
           e.stopPropagation();
-          if (confirm(`Remove connection "${conn.label || 'arrow'}"?`)) {
+          const currentType = conn.handoffType === "planned_auto" ? "planned_auto" : "manual";
+          const nextLabel = prompt(
+            `Edit arrow label (leave empty to KEEP "${conn.label || "no label"}", or type DELETE to remove this arrow):`,
+            conn.label || ""
+          );
+          if (nextLabel === null) return;
+          if (nextLabel.trim().toUpperCase() === "DELETE") {
             schema.connections = schema.connections.filter(c => c.id !== conn.id);
             markDirty();
             renderConnections();
+            showToast("Removed connection arrow.");
+            return;
           }
+          conn.label = nextLabel.trim();
+          const makeAuto = confirm(
+            `Handoff type for "${conn.label || "arrow"}":\n\nClick OK for Planned Automation (solid line)\nClick Cancel for Manual Handoff (dashed line)\n\nCurrently: ${currentType === "planned_auto" ? "Planned Automation" : "Manual Handoff"}`
+          );
+          conn.handoffType = makeAuto ? "planned_auto" : "manual";
+          markDirty();
+          renderConnections();
+          showToast("Updated connection arrow.");
         });
 
+        const isAuto = conn.handoffType === "planned_auto";
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         path.setAttribute("d", d);
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "#1A3A8F");
+        path.setAttribute("stroke", isAuto ? "#0F766E" : "#1A3A8F");
         path.setAttribute("stroke-width", "2.5");
-        path.setAttribute("stroke-dasharray", "6 4");
+        if (!isAuto) path.setAttribute("stroke-dasharray", "6 4");
         path.setAttribute("marker-end", "url(#arrowhead)");
 
         g.appendChild(path);
         g.appendChild(hit);
 
-        if (conn.label) {
-          const tx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
-          const ty = 0.25 * y1 + 0.5 * my + 0.25 * y2 - 6;
-          const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-          text.setAttribute("x", tx);
-          text.setAttribute("y", ty);
-          text.setAttribute("text-anchor", "middle");
-          text.setAttribute("fill", "#1E3A8A");
-          text.setAttribute("font-size", "11.5");
-          text.setAttribute("font-weight", "700");
-          text.textContent = conn.label;
-          g.appendChild(text);
-        }
+        const tagPrefix = isAuto ? "[Planned Auto] " : "[Manual] ";
+        const displayLabel = tagPrefix + (conn.label || "Handoff");
+        const tx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
+        const ty = 0.25 * y1 + 0.5 * my + 0.25 * y2 - 6;
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", tx);
+        text.setAttribute("y", ty);
+        text.setAttribute("text-anchor", "middle");
+        text.setAttribute("fill", isAuto ? "#0F766E" : "#1E3A8A");
+        text.setAttribute("font-size", "11");
+        text.setAttribute("font-weight", "700");
+        text.textContent = displayLabel;
+        g.appendChild(text);
 
         svg.appendChild(g);
       });
@@ -860,8 +895,16 @@
         const card = document.createElement("div");
         card.className = `wf-card phase-${wf.phase} ${wf.id === selectedId ? "selected" : ""} ${wf.id === connectSourceId ? "connect-source" : ""}`;
         card.dataset.id = wf.id;
+        card.tabIndex = 0;
+        card.setAttribute("role", "button");
         card.style.left = wf.x + "px";
         card.style.top = wf.y + "px";
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openInspector(wf.id);
+          }
+        });
 
         const makersHtml = (wf.makers || []).map(r => `<span class="role-mini">${escapeHtml(r)}</span>`).join("") || `<span class="role-mini">None</span>`;
         const checkersHtml = (wf.checkers || []).map(r => `<span class="role-mini">${escapeHtml(r)}</span>`).join("") || `<span class="role-mini">None</span>`;
@@ -906,12 +949,14 @@
               connectSourceId = null;
               renderCanvas();
             } else {
-              const label = prompt("Optional short label for this arrow (e.g., 'Escalates to' or 'Triggers'):", "") || "";
+              const label = prompt("Optional short label for this arrow (e.g., 'If teacher needs class cover'):", "") || "";
+              const isAuto = confirm("Click OK for Planned Automation (solid line), or Cancel for Manual Handoff (dashed line).");
               schema.connections.push({
                 id: "conn_" + Date.now(),
                 from: connectSourceId,
                 to: wf.id,
-                label: label.trim()
+                label: label.trim(),
+                handoffType: isAuto ? "planned_auto" : "manual"
               });
               connectSourceId = null;
               markDirty();
@@ -1037,7 +1082,14 @@
       `).join("");
 
       tbody.querySelectorAll("tr").forEach(tr => {
+        tr.tabIndex = 0;
         tr.addEventListener("click", () => openInspector(tr.dataset.id));
+        tr.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openInspector(tr.dataset.id);
+          }
+        });
       });
     }
 
@@ -1058,6 +1110,7 @@
       document.getElementById("fSep").checked = wf.separationRequired !== false;
       document.getElementById("fDesc").value = wf.description || "";
       document.getElementById("fApprove").value = wf.onApprove || "";
+      document.getElementById("fReject").value = wf.onReject || "";
       document.getElementById("fNotes").value = wf.notes || "";
 
       renderRolePickers(wf);
@@ -1116,6 +1169,7 @@
       bind("fSep", "separationRequired", true);
       bind("fDesc", "description");
       bind("fApprove", "onApprove");
+      bind("fReject", "onReject");
       bind("fNotes", "notes");
 
       document.getElementById("fTitlePreset").addEventListener("change", (e) => {
@@ -1133,6 +1187,28 @@
         renderAll();
       });
 
+      document.getElementById("btnCreateFromPreset").addEventListener("click", () => {
+        const wf = getSel();
+        const presetEl = document.getElementById("fTitlePreset");
+        const val = presetEl.value;
+        const opt = presetEl.selectedOptions[0];
+        const base = wf ? JSON.parse(JSON.stringify(wf)) : {
+          domain: "finance", phase: "phase1", mode: "blocking", scope: "same_branch",
+          separationRequired: true, makers: ["Front Office"], checkers: ["Owner"],
+          description: "", onApprove: "", notes: "", x: 100, y: 100
+        };
+        base.id = "RULE_" + Date.now();
+        base.title = val || ((wf?.title || "Rule") + " (Split)");
+        if (opt && opt.dataset.domain) base.domain = opt.dataset.domain;
+        base.x = (wf?.x || 60) + 44;
+        base.y = (wf?.y || 70) + 44;
+        schema.workflows.push(base);
+        markDirty();
+        openInspector(base.id);
+        renderAll();
+        showToast("Created separate card \"" + base.title + "\" — review its Makers & Checkers!");
+      });
+
       document.getElementById("btnDuplicateRule").addEventListener("click", () => {
         const wf = getSel(); if (!wf) return;
         const copy = JSON.parse(JSON.stringify(wf));
@@ -1144,7 +1220,7 @@
         markDirty();
         openInspector(copy.id);
         renderAll();
-        showToast("Duplicated card — pick its action from the dropdown!");
+        showToast("Duplicated card — review its Title, Makers & Checkers!");
       });
 
       document.getElementById("btnCloseInsp").addEventListener("click", () => {
@@ -1158,6 +1234,9 @@
         if (!confirm(`Delete workflow rule "${wf.title}"?`)) return;
         schema.workflows = schema.workflows.filter(w => w.id !== wf.id);
         schema.connections = schema.connections.filter(c => c.from !== wf.id && c.to !== wf.id);
+        (schema.companyPolicies || []).forEach(p => {
+          if (p.linkedWorkflowId === wf.id) p.linkedWorkflowId = "";
+        });
         selectedId = null;
         inspector.classList.add("hidden");
         markDirty();
@@ -1182,6 +1261,21 @@
       }
       grid.innerHTML = "";
       schema.companyPolicies.forEach((pol) => {
+        const linkedWf = pol.linkedWorkflowId
+          ? schema.workflows.find(w => w.id === pol.linkedWorkflowId)
+          : null;
+        const mismatchWarning = (pol.enabled !== false && pol.waiverAllowed !== false)
+          ? (!linkedWf
+              ? "Waiver / Dispute is enabled, but no Maker-Checker workflow is linked yet."
+              : (linkedWf.phase === "off"
+                  ? `Mismatch: Linked workflow "${linkedWf.title}" is currently set to Off / Skip.`
+                  : ""))
+          : "";
+        const wfOptions = `<option value="">None (No linked approval workflow)</option>` +
+          schema.workflows.map(w =>
+            `<option value="${escapeHtml(w.id)}" ${pol.linkedWorkflowId === w.id ? "selected" : ""}>${escapeHtml(w.title)} [${PHASE_LABELS[w.phase] || w.phase}]</option>`
+          ).join("");
+
         const card = document.createElement("div");
         card.className = "policy-card" + (pol.enabled === false ? " disabled" : "");
         card.innerHTML = `
@@ -1194,6 +1288,7 @@
               <button type="button" data-act="del" style="background:none;border:none;color:#DC2626;font-size:12px;font-weight:700;cursor:pointer;">Delete</button>
             </div>
           </div>
+          ${mismatchWarning ? `<div style="background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:600;">⚠️ ${escapeHtml(mismatchWarning)}</div>` : ""}
           <div class="policy-field">
             <label>Policy Title</label>
             <input type="text" data-p="title" value="${escapeHtml(pol.title || "")}" />
@@ -1243,6 +1338,10 @@
             Allow Maker-Checker Penalty Waiver / Dispute
           </label>
           <div class="policy-field">
+            <label>Linked Maker-Checker Workflow</label>
+            <select data-p="linkedWorkflowId">${wfOptions}</select>
+          </div>
+          <div class="policy-field">
             <label>Plain-English Rule Summary (Shown to Staff)</label>
             <textarea data-p="ruleSummary">${escapeHtml(pol.ruleSummary || "")}</textarea>
           </div>
@@ -1259,9 +1358,12 @@
             if (el.type === "checkbox") pol[prop] = el.checked;
             else if (el.type === "number") pol[prop] = Number(el.value || 0);
             else pol[prop] = el.value;
-            if (prop === "enabled") card.classList.toggle("disabled", !pol.enabled);
-            if (prop === "category") card.querySelector(".policy-cat").textContent = pol.category;
             markDirty();
+            if (prop === "enabled" || prop === "waiverAllowed" || prop === "linkedWorkflowId") {
+              renderPolicies();
+            } else if (prop === "category") {
+              card.querySelector(".policy-cat").textContent = pol.category;
+            }
           });
         });
 
@@ -1309,13 +1411,27 @@
     // Topbar actions
     function setActiveView(mode) {
       viewMode = mode;
-      document.getElementById("btnViewCanvas").classList.toggle("active", mode === "canvas");
+      const isCanvas = mode === "canvas";
+      const isPolicies = mode === "policies";
+      if (!isCanvas && connectMode) {
+        connectMode = false;
+        connectSourceId = null;
+        document.getElementById("btnConnect").classList.remove("connect-on");
+        viewport.classList.remove("connecting");
+        document.getElementById("connectBanner").classList.remove("show");
+      }
+      document.getElementById("btnViewCanvas").classList.toggle("active", isCanvas);
       document.getElementById("btnViewMatrix").classList.toggle("active", mode === "matrix");
-      document.getElementById("btnViewPolicies").classList.toggle("active", mode === "policies");
-      viewport.style.display = mode === "canvas" ? "block" : "none";
+      document.getElementById("btnViewPolicies").classList.toggle("active", isPolicies);
+      viewport.style.display = isCanvas ? "block" : "none";
       document.getElementById("matrixView").classList.toggle("active", mode === "matrix");
-      document.getElementById("policiesView").classList.toggle("active", mode === "policies");
-      if (mode === "policies") {
+      document.getElementById("policiesView").classList.toggle("active", isPolicies);
+      document.getElementById("workflowSubbar").style.display = isPolicies ? "none" : "flex";
+      document.getElementById("btnAddRule").style.display = isPolicies ? "none" : "";
+      document.getElementById("btnAddNote").style.display = isCanvas ? "" : "none";
+      document.getElementById("btnConnect").style.display = isCanvas ? "" : "none";
+      document.getElementById("btnAutoLayout").style.display = isCanvas ? "" : "none";
+      if (isPolicies) {
         inspector.classList.add("hidden");
         renderPolicies();
       }
@@ -1433,16 +1549,28 @@
           lines.push(`- **${w.title}** (${DOMAIN_LABELS[w.domain]}, ${w.mode}, ${w.scope === "all_branches" ? "All 6 Branches" : "Same Branch"}, ${sep})`);
           lines.push(`  - Maker: ${(w.makers || []).join(", ")} -> Checker: ${(w.checkers || []).join(", ")}`);
           if (w.onApprove) lines.push(`  - On Approve: ${w.onApprove}`);
+          if (w.onReject) lines.push(`  - On Reject Override: ${w.onReject}`);
           if (w.notes) lines.push(`  - Note: ${w.notes}`);
         });
         lines.push("");
       });
+      if (Array.isArray(schema.connections) && schema.connections.length) {
+        lines.push("## Workflow Connections & Handoffs");
+        schema.connections.forEach(c => {
+          const fromWf = schema.workflows.find(w => w.id === c.from);
+          const toWf = schema.workflows.find(w => w.id === c.to);
+          const kind = c.handoffType === "planned_auto" ? "Planned Automation" : "Manual Handoff";
+          lines.push(`- **${fromWf ? fromWf.title : c.from}** -> **${toWf ? toWf.title : c.to}** [${kind}]${c.label ? `: ${c.label}` : ""}`);
+        });
+        lines.push("");
+      }
       if (Array.isArray(schema.companyPolicies) && schema.companyPolicies.length) {
         lines.push("## Company Policies, Punctuality & Penalties");
         schema.companyPolicies.filter(p => p.enabled !== false).forEach(pol => {
           const amt = pol.penaltyAmountIdr > 0 ? `Rp ${Number(pol.penaltyAmountIdr).toLocaleString("id-ID")}` : "No IDR deduction";
+          const linked = pol.linkedWorkflowId ? schema.workflows.find(w => w.id === pol.linkedWorkflowId) : null;
           lines.push(`- **${pol.title}** (${pol.appliesTo})`);
-          lines.push(`  - Threshold: ${pol.thresholdMinutes} ${pol.thresholdUnit} | Penalty: ${pol.penaltyType} (${amt}, Strike limit: ${pol.strikeLimit}) | Waiver: ${pol.waiverAllowed ? "Maker-Checker Allowed" : "Strict"}`);
+          lines.push(`  - Threshold: ${pol.thresholdMinutes} ${pol.thresholdUnit} | Penalty: ${pol.penaltyType} (${amt}, Strike limit: ${pol.strikeLimit}) | Waiver: ${pol.waiverAllowed ? "Maker-Checker Allowed" : "Strict"}${linked ? ` | Linked Rule: ${linked.title}` : ""}`);
           if (pol.ruleSummary) lines.push(`  - Rule: ${pol.ruleSummary}`);
         });
         lines.push("");

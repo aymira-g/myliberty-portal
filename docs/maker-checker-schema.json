@@ -151,9 +151,9 @@
       "mode": "blocking",
       "scope": "same_branch",
       "separationRequired": true,
-      "makers": ["Front Office", "Division Marketing", "Operational Admin"],
+      "makers": ["Owner", "Front Office", "Division Marketing", "Operational Admin"],
       "checkers": ["Owner", "Operational Admin"],
-      "description": "Already built! Front Office / Division Marketing / Operational Admin / Google Form submits PENDING intake; Owner or branch Op Admin approves atomically and optionally enrolls into a matched Class Batch.",
+      "description": "Already built! Owner / Front Office / Division Marketing / Operational Admin / Google Form submits PENDING intake; Owner or branch Op Admin approves atomically and optionally enrolls into a matched Class Batch.",
       "onApprove": "Atomically creates student profile (+ optional parent & guardian link + optional class seat) and locks the application as APPROVED.",
       "notes": "Already live in our Android app & firestore.rules (atomic WriteBatch, locked APPROVED status).",
       "x": 780,
@@ -269,6 +269,7 @@
       "penaltyAmountIdr": 25000,
       "strikeLimit": 3,
       "waiverAllowed": true,
+      "linkedWorkflowId": "PENALTY_WAIVER_DISPUTE",
       "ruleSummary": "Every staff member must clock in at the Kiosk on or before shift start. Any late clock-in automatically flags a punctuality penalty.",
       "ownerNotes": "Adjust penalty amount (Rp) and grace minutes to match your HR handbook."
     },
@@ -284,6 +285,7 @@
       "penaltyAmountIdr": 25000,
       "strikeLimit": 3,
       "waiverAllowed": true,
+      "linkedWorkflowId": "PENALTY_WAIVER_DISPUTE",
       "ruleSummary": "Instructors must be on-site and clocked in at least 10 minutes before their first scheduled class on the Timetable to prepare materials and welcome students.",
       "ownerNotes": "App compares Kiosk Clock-In time against the Instructor's earliest scheduled class that day."
     },
@@ -299,6 +301,7 @@
       "penaltyAmountIdr": 0,
       "strikeLimit": 3,
       "waiverAllowed": true,
+      "linkedWorkflowId": "MISSED_CLOCKOUT_FIX",
       "ruleSummary": "Staff who forget to clock out must submit a Missed Clock-Out correction for another leader to approve within 24 hours.",
       "ownerNotes": "Prevents unverified shift hours from entering monthly payroll."
     },
@@ -314,6 +317,7 @@
       "penaltyAmountIdr": 0,
       "strikeLimit": 2,
       "waiverAllowed": true,
+      "linkedWorkflowId": "STAFF_LEAVE_REQUEST",
       "ruleSummary": "Planned Annual Leave and Permitted Absence require at least 24 hours advance request and shift coverage coordination. Sick Leave (Sakit) is exempt from advance notice.",
       "ownerNotes": "Half-day leave is 1 shift date per request so shift substitutes stay clear."
     }
@@ -323,19 +327,22 @@
       "id": "conn_intake_to_level",
       "from": "STUDENT_INTAKE_APPROVAL",
       "to": "PLACEMENT_LEVEL_OVERRIDE",
-      "label": "If special placement needed"
+      "label": "If special placement needed",
+      "handoffType": "manual"
     },
     {
       "id": "conn_leave_to_sub",
       "from": "STAFF_LEAVE_REQUEST",
       "to": "SUBSTITUTE_INSTRUCTOR_ASSIGN",
-      "label": "If teacher needs class cover"
+      "label": "If teacher needs class cover",
+      "handoffType": "manual"
     },
     {
       "id": "conn_cash_to_void",
       "from": "DAILY_CASH_CLOSE_VERIFY",
       "to": "TUITION_VOID_OR_REFUND",
-      "label": "If receipt typo caused variance"
+      "label": "If receipt typo caused variance",
+      "handoffType": "manual"
     }
   ],
   "stickyNotes": [
