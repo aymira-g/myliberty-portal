@@ -153,20 +153,26 @@ fun ClassManagementScreen(
         if (selectedBranchFilter == null) base else base.filter { it.branch == selectedBranchFilter }
     }
 
-    val kpis = remember(scopedBatches) { ClassScheduleAnalyzer.computeKpis(scopedBatches) }
-    val conflicts = remember(scopedBatches) { ClassScheduleAnalyzer.findScheduleConflicts(scopedBatches) }
+    val kpis = remember(scopedBatches, state.demoUsers) {
+        ClassScheduleAnalyzer.computeKpis(scopedBatches, state.demoUsers)
+    }
+    val conflicts = remember(scopedBatches, state.demoUsers) {
+        ClassScheduleAnalyzer.findScheduleConflicts(scopedBatches, state.demoUsers)
+    }
 
     val dayOrder = remember { mapOf("Mon" to 1, "Tue" to 2, "Wed" to 3, "Thu" to 4, "Fri" to 5, "Sat" to 6, "Sun" to 7) }
-    val filteredBatches = remember(scopedBatches, selectedTab, searchQuery) {
+    val filteredBatches = remember(scopedBatches, state.demoUsers, selectedTab, searchQuery) {
         val q = searchQuery.trim().lowercase()
         scopedBatches
             .filter { b ->
                 val matchesTab = if (selectedTab == 0) b.status.isActiveBatch else !b.status.isActiveBatch
+                val liveInstructor = b.resolvedInstructorName(state.demoUsers)
+                val liveSub = b.resolvedSubstituteName(state.demoUsers)
                 val matchesQuery = q.isEmpty() ||
                     b.className.lowercase().contains(q) ||
                     b.room.lowercase().contains(q) ||
-                    b.instructorName.lowercase().contains(q) ||
-                    (b.substituteInstructorName?.lowercase()?.contains(q) == true) ||
+                    liveInstructor.lowercase().contains(q) ||
+                    (liveSub?.lowercase()?.contains(q) == true) ||
                     b.division.displayName.lowercase().contains(q) ||
                     b.branch.displayName.lowercase().contains(q)
                 matchesTab && matchesQuery
@@ -327,6 +333,7 @@ fun ClassManagementScreen(
                 }
                 ClassBatchCard(
                     batch = batch,
+                    users = state.demoUsers,
                     enrolledStudents = enrolledStudents,
                     canEdit = canEdit && (user.isOwner || batch.branch in user.allBranches),
                     canAssignSubstitute = user.canAssignSubstituteInstructor &&
@@ -428,7 +435,7 @@ fun ClassManagementScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${batch.className} (${batch.branch.displayName})\nPermanent instructor: ${batch.instructorName}",
+                        text = "${batch.className} (${batch.branch.displayName})\nPermanent instructor: ${batch.resolvedInstructorName(state.demoUsers)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -495,8 +502,10 @@ fun ClassManagementScreen(
             title = { Text("Enroll Student in ${batch.className}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val activeEnrolled = batch.activeEnrolledCount(state.demoUsers)
+                    val activeOpen = batch.activeOpenSeats(state.demoUsers)
                     Text(
-                        text = "${batch.enrolledCount}/${batch.maxCapacity} seats filled (${batch.openSeats} open). Enrolling never overwrites a student's Warrior–Epic level.",
+                        text = "$activeEnrolled/${batch.maxCapacity} seats filled ($activeOpen open). Enrolling never overwrites a student's Warrior–Epic level.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -519,7 +528,7 @@ fun ClassManagementScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = selectedStudent != null && batch.canEnrollMore,
+                    enabled = selectedStudent != null && batch.canEnrollMoreActive(state.demoUsers),
                     onClick = {
                         selectedStudent?.let { onEnrollStudent(batch.id, it.uid) }
                         enrollingBatch = null
@@ -535,11 +544,11 @@ fun ClassManagementScreen(
     }
 
     transferTarget?.let { (fromBatch, student) ->
-        val targetBatches = remember(scopedBatches, fromBatch, student) {
+        val targetBatches = remember(scopedBatches, state.demoUsers, fromBatch, student) {
             scopedBatches.filter {
                 it.id != fromBatch.id &&
                     it.branch == fromBatch.branch &&
-                    it.canEnrollMore &&
+                    it.canEnrollMoreActive(state.demoUsers) &&
                     (student.studentDivision == null || it.division == student.studentDivision) &&
                     it.enrolledStudentIds.none { id -> student.matchesUid(id) }
             }
@@ -563,9 +572,9 @@ fun ClassManagementScreen(
                     } else {
                         LibertyDropdown(
                             label = "Destination Batch",
-                            selectedText = chosenTarget?.let { "${it.className} (${it.enrolledCount}/${it.maxCapacity})" } ?: "Select batch",
+                            selectedText = chosenTarget?.let { "${it.className} (${it.activeEnrolledCount(state.demoUsers)}/${it.maxCapacity})" } ?: "Select batch",
                             options = targetBatches,
-                            optionLabel = { "${it.className} (${it.dayOfWeek} ${it.startTime} · ${it.enrolledCount}/${it.maxCapacity})" },
+                            optionLabel = { "${it.className} (${it.dayOfWeek} ${it.startTime} · ${it.activeEnrolledCount(state.demoUsers)}/${it.maxCapacity})" },
                             onSelect = { chosenTarget = it }
                         )
                     }
@@ -593,6 +602,7 @@ fun ClassManagementScreen(
 @Composable
 private fun ClassBatchCard(
     batch: TimetableEntry,
+    users: List<PortalUser>,
     enrolledStudents: List<PortalUser>,
     canEdit: Boolean,
     canAssignSubstitute: Boolean,
@@ -603,12 +613,19 @@ private fun ClassBatchCard(
     onTransferStudent: (PortalUser) -> Unit,
     onRemoveStudent: (PortalUser) -> Unit
 ) {
-    val occupancyFraction = (batch.enrolledCount.toFloat() / batch.maxCapacity.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val activeEnrolled = batch.activeEnrolledCount(users)
+    val activeOpen = batch.activeOpenSeats(users)
+    val inactiveOnRoster = (batch.enrolledCount - activeEnrolled).coerceAtLeast(0)
+    val isBatchFull = batch.isActiveFull(users)
+    val isBatchUnderQuorum = batch.isActiveUnderQuorum(users)
+    val liveInstructor = batch.resolvedInstructorName(users)
+    val liveSubstitute = batch.resolvedSubstituteName(users)
+    val occupancyFraction = (activeEnrolled.toFloat() / batch.maxCapacity.coerceAtLeast(1)).coerceIn(0f, 1f)
     val (pillText, pillBg, pillFg) = when {
         batch.status == ClassBatchStatus.CANCELLED -> Triple("Cancelled", StatusErrorContainer, StatusError)
         batch.status == ClassBatchStatus.COMPLETED -> Triple("Completed", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        batch.isFull -> Triple("Full", StatusErrorContainer, StatusError)
-        batch.isUnderQuorum -> Triple("Under Quorum", StatusWarningContainer, StatusWarning)
+        isBatchFull -> Triple("Full", StatusErrorContainer, StatusError)
+        isBatchUnderQuorum -> Triple("Under Quorum", StatusWarningContainer, StatusWarning)
         else -> Triple(batch.status.label, StatusSuccessContainer, StatusSuccess)
     }
 
@@ -636,7 +653,7 @@ private fun ClassBatchCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "${batch.dayOfWeek} ${batch.startTime}–${batch.endTime} · ${batch.room} · ${batch.instructorName}",
+                        text = "${batch.dayOfWeek} ${batch.startTime}–${batch.endTime} · ${batch.room} · $liveInstructor",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -650,15 +667,18 @@ private fun ClassBatchCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Seats: ${batch.enrolledCount} / ${batch.maxCapacity} (min quorum ${batch.minQuorum})",
+                        text = buildString {
+                            append("Seats: $activeEnrolled / ${batch.maxCapacity} (min quorum ${batch.minQuorum})")
+                            if (inactiveOnRoster > 0) append(" · $inactiveOnRoster inactive")
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${batch.openSeats} open",
+                        text = "$activeOpen open",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (batch.isFull) StatusError else StatusSuccess
+                        color = if (isBatchFull) StatusError else StatusSuccess
                     )
                 }
                 LinearProgressIndicator(
@@ -667,8 +687,8 @@ private fun ClassBatchCard(
                         .fillMaxWidth()
                         .height(6.dp),
                     color = when {
-                        batch.isFull -> StatusError
-                        batch.isUnderQuorum -> StatusWarning
+                        isBatchFull -> StatusError
+                        isBatchUnderQuorum -> StatusWarning
                         else -> MaterialTheme.colorScheme.primary
                     },
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -681,11 +701,12 @@ private fun ClassBatchCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     enrolledStudents.forEach { stu ->
+                        val chipLabel = if (stu.badgeActive) stu.displayName else "${stu.displayName} (Inactive)"
                         InputChip(
                             selected = false,
-                            onClick = { if (canEdit) onTransferStudent(stu) },
-                            label = { Text(stu.displayName, style = MaterialTheme.typography.labelSmall) },
-                            trailingIcon = if (canEdit) {
+                            onClick = { if (canEdit && stu.badgeActive) onTransferStudent(stu) },
+                            label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                            trailingIcon = if (canEdit && stu.badgeActive) {
                                 {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Icon(
@@ -702,7 +723,7 @@ private fun ClassBatchCard(
                 if (canEdit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Tap a student chip to transfer batches, or remove below:",
+                            text = "Tap an active student chip to transfer batches, or remove below:",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -728,7 +749,7 @@ private fun ClassBatchCard(
                 ) {
                     Button(
                         onClick = onEnrollClick,
-                        enabled = batch.canEnrollMore,
+                        enabled = batch.canEnrollMoreActive(users),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) {
@@ -763,13 +784,13 @@ private fun ClassBatchCard(
                 ) {
                     if (batch.hasSubstitute) {
                         LibertyStatusBadge(
-                            text = "Sub: ${batch.substituteInstructorName}",
+                            text = "Sub: ${liveSubstitute ?: batch.substituteInstructorName}",
                             containerColor = StatusWarningContainer,
                             contentColor = StatusWarning
                         )
                     } else {
                         Text(
-                            text = "Permanent: ${batch.instructorName}",
+                            text = "Permanent: $liveInstructor",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

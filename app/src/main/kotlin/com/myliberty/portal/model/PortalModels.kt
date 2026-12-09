@@ -269,6 +269,50 @@ data class TimetableEntry(
     val hasSubstitute: Boolean get() = !substituteInstructorName.isNullOrBlank()
     val effectiveInstructorName: String get() = substituteInstructorName?.takeIf { it.isNotBlank() } ?: instructorName
 
+    /**
+     * Counts seats held by active students (keeping roster history intact when a student is deactivated).
+     * Unloaded IDs (e.g. beyond directory pagination) are still counted conservatively so classes never overbook.
+     */
+    fun activeEnrolledCount(users: List<PortalUser>): Int {
+        if (users.isEmpty()) return enrolledCount
+        return enrolledStudentIds.distinct().count { enrolledId ->
+            val matched = users.firstOrNull { it.matchesUid(enrolledId) }
+            matched == null || (matched.badgeActive && UserRole.STUDENT in matched.allRoles)
+        }
+    }
+
+    fun activeOpenSeats(users: List<PortalUser>): Int =
+        (maxCapacity - activeEnrolledCount(users)).coerceAtLeast(0)
+
+    fun isActiveFull(users: List<PortalUser>): Boolean =
+        activeEnrolledCount(users) >= maxCapacity || status == ClassBatchStatus.FULL
+
+    fun isActiveUnderQuorum(users: List<PortalUser>): Boolean =
+        status.isActiveBatch && activeEnrolledCount(users) < minQuorum
+
+    fun canEnrollMoreActive(users: List<PortalUser>): Boolean =
+        status.isActiveBatch && status != ClassBatchStatus.FULL && activeEnrolledCount(users) < maxCapacity
+
+    /** Resolves the permanent instructor's live display name via [instructorUid], falling back to saved [instructorName]. */
+    fun resolvedInstructorName(users: List<PortalUser>): String {
+        if (!instructorUid.isNullOrBlank() && users.isNotEmpty()) {
+            users.firstOrNull { it.matchesUid(instructorUid) }?.displayName?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return instructorName
+    }
+
+    /** Resolves the temporary substitute's live display name via [substituteInstructorUid], falling back to saved name. */
+    fun resolvedSubstituteName(users: List<PortalUser>): String? {
+        if (!substituteInstructorUid.isNullOrBlank() && users.isNotEmpty()) {
+            users.firstOrNull { it.matchesUid(substituteInstructorUid) }?.displayName?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return substituteInstructorName?.takeIf { it.isNotBlank() }
+    }
+
+    /** Resolves whoever is actively teaching this batch (substitute first, then permanent instructor). */
+    fun resolvedEffectiveInstructorName(users: List<PortalUser>): String =
+        resolvedSubstituteName(users) ?: resolvedInstructorName(users)
+
     /** Matches either the permanent instructor or an active temporary substitute (UID first, name fallback). */
     fun isTaughtBy(user: PortalUser): Boolean {
         if (!substituteInstructorUid.isNullOrBlank() && user.matchesUid(substituteInstructorUid)) return true

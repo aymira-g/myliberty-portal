@@ -46,6 +46,7 @@ import com.myliberty.portal.model.ApplicationStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.Division
 import com.myliberty.portal.model.PaymentPlan
+import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.StudentApplication
 import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.model.UserRole
@@ -214,14 +215,15 @@ fun StudentIntakeCockpit(
         val dupWarnings = remember(app, state.demoUsers, state.studentApplications) {
             computeDuplicateWarnings(app, state)
         }
-        val availableBatches = remember(state.timetable, app.branch, user) {
+        val availableBatches = remember(state.timetable, state.demoUsers, app.branch, user) {
             if (!user.canManageClasses) emptyList()
-            else state.timetable.filter { it.branch == app.branch && it.canEnrollMore }
+            else state.timetable.filter { it.branch == app.branch && it.canEnrollMoreActive(state.demoUsers) }
         }
         ApprovePlacementDialog(
             app = app,
             duplicateWarnings = dupWarnings,
             availableBatches = availableBatches,
+            users = state.demoUsers,
             onDismiss = { approvingApp = null },
             onConfirm = { div, age, lvl, plan, createParent, batchId ->
                 onApproveApplication(app.id, div, age, lvl, plan, createParent, batchId)
@@ -651,6 +653,7 @@ private fun ApprovePlacementDialog(
     app: StudentApplication,
     duplicateWarnings: List<String>,
     availableBatches: List<TimetableEntry>,
+    users: List<PortalUser> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (Division, AgeGroup?, AcademicLevel?, PaymentPlan, Boolean, String?) -> Unit
 ) {
@@ -741,11 +744,11 @@ private fun ApprovePlacementDialog(
                     val batchOptions: List<TimetableEntry?> = listOf(null) + matchingBatches
                     LibertyDropdown(
                         label = "Enroll into Class Batch (Optional)",
-                        selectedText = validSelectedBatch?.let { "${it.className} (${it.enrolledCount}/${it.maxCapacity})" }
+                        selectedText = validSelectedBatch?.let { "${it.className} (${it.activeEnrolledCount(users)}/${it.maxCapacity})" }
                             ?: "Don't assign a class yet",
                         options = batchOptions,
                         optionLabel = { b ->
-                            b?.let { "${it.className} (${it.dayOfWeek} ${it.startTime} · ${it.enrolledCount}/${it.maxCapacity})" }
+                            b?.let { "${it.className} (${it.dayOfWeek} ${it.startTime} · ${it.activeEnrolledCount(users)}/${it.maxCapacity})" }
                                 ?: "Don't assign a class yet"
                         },
                         onSelect = { selectedBatch = it }

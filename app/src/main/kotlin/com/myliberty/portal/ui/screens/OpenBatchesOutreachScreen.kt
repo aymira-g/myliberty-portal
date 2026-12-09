@@ -65,6 +65,7 @@ private enum class OutreachFilter(val label: String) {
 fun OpenBatchesOutreachScreen(
     user: PortalUser,
     timetables: List<TimetableEntry>,
+    users: List<PortalUser> = emptyList(),
     onBack: () -> Unit,
     isLiveFirebaseSession: Boolean = false
 ) {
@@ -100,13 +101,13 @@ fun OpenBatchesOutreachScreen(
             else timetables.filter { it.branch in user.allBranches }
             selectedBranchFilter?.let { branch -> base.filter { it.branch == branch } } ?: base
         }
-        val summary = remember(scopedBatches) {
-            BatchOutreachFormatter.summarizeOpenBatches(scopedBatches)
+        val summary = remember(scopedBatches, users) {
+            BatchOutreachFormatter.summarizeOpenBatches(scopedBatches, users)
         }
-        val filtered = remember(summary.openBatches, filter, divisionFilter, searchQuery) {
+        val filtered = remember(summary.openBatches, users, filter, divisionFilter, searchQuery) {
             val q = searchQuery.trim().lowercase()
             summary.openBatches
-                .filter { filter != OutreachFilter.NEEDS_QUORUM || it.isUnderQuorum }
+                .filter { filter != OutreachFilter.NEEDS_QUORUM || it.isActiveUnderQuorum(users) }
                 .filter { divisionFilter == null || it.division == divisionFilter }
                 .filter { b ->
                     if (q.isBlank()) true
@@ -281,14 +282,15 @@ fun OpenBatchesOutreachScreen(
                 items(filtered, key = { it.id }) { batch ->
                     OpenBatchOutreachCard(
                         batch = batch,
+                        users = users,
                         promoLanguage = promoLanguage,
                         onCopyPromo = {
-                            val promo = BatchOutreachFormatter.buildPromoMessage(batch, promoLanguage)
+                            val promo = BatchOutreachFormatter.buildPromoMessage(batch, promoLanguage, users)
                             clipboard.setText(AnnotatedString(promo))
                             feedbackBanner = "Copied ${promoLanguage.label} promo for ${batch.className}." to false
                         },
                         onSharePromo = {
-                            val promo = BatchOutreachFormatter.buildPromoMessage(batch, promoLanguage)
+                            val promo = BatchOutreachFormatter.buildPromoMessage(batch, promoLanguage, users)
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, promo)
@@ -321,12 +323,15 @@ fun OpenBatchesOutreachScreen(
 @Composable
 private fun OpenBatchOutreachCard(
     batch: TimetableEntry,
+    users: List<PortalUser>,
     promoLanguage: PromoLanguage,
     onCopyPromo: () -> Unit,
     onSharePromo: () -> Unit
 ) {
+    val activeEnrolled = batch.activeEnrolledCount(users)
+    val underQuorum = batch.isActiveUnderQuorum(users)
     val fillRatio = if (batch.maxCapacity > 0) {
-        (batch.enrolledCount.toFloat() / batch.maxCapacity.toFloat()).coerceIn(0f, 1f)
+        (activeEnrolled.toFloat() / batch.maxCapacity.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     Card(
@@ -342,17 +347,17 @@ private fun OpenBatchOutreachCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LibertyStatusBadge(
-                    text = if (batch.isUnderQuorum) {
-                        "Needs ${BatchOutreachFormatter.neededForQuorum(batch)} for Quorum"
+                    text = if (underQuorum) {
+                        "Needs ${BatchOutreachFormatter.neededForQuorum(batch, users)} for Quorum"
                     } else {
-                        "${BatchOutreachFormatter.openSeatsFor(batch)} Seats Left"
+                        "${BatchOutreachFormatter.openSeatsFor(batch, users)} Seats Left"
                     },
-                    containerColor = if (batch.isUnderQuorum) {
+                    containerColor = if (underQuorum) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
                         MaterialTheme.colorScheme.primaryContainer
                     },
-                    contentColor = if (batch.isUnderQuorum) {
+                    contentColor = if (underQuorum) {
                         MaterialTheme.colorScheme.onErrorContainer
                     } else {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -389,14 +394,14 @@ private fun OpenBatchOutreachCard(
             LinearProgressIndicator(
                 progress = { fillRatio },
                 modifier = Modifier.fillMaxWidth(),
-                color = if (batch.isUnderQuorum) {
+                color = if (underQuorum) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.primary
                 }
             )
             Text(
-                text = "${batch.enrolledCount} / ${batch.maxCapacity} enrolled (Min quorum: ${batch.minQuorum})",
+                text = "$activeEnrolled / ${batch.maxCapacity} enrolled (Min quorum: ${batch.minQuorum})",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

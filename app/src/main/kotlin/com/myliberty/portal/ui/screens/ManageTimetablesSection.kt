@@ -349,7 +349,7 @@ internal fun ManageTimetablesSection(
                     entry.academicLevel?.let { append(" · ${it.displayName}") }
                 }
                 Text(
-                    text = "$meta · Instructor: ${entry.instructorName} · ${entry.branch.displayName}",
+                    text = "$meta · Instructor: ${entry.resolvedInstructorName(state.demoUsers)} · ${entry.branch.displayName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

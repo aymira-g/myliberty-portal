@@ -52,6 +52,7 @@ import com.myliberty.portal.model.StaffLeaveDayPortion
 import com.myliberty.portal.model.StaffLeaveRequest
 import com.myliberty.portal.model.StaffLeaveStatus
 import com.myliberty.portal.model.StaffLeaveType
+import com.myliberty.portal.model.TimetableEntry
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
 import com.myliberty.portal.ui.components.LibertyMetricCard
@@ -70,6 +71,8 @@ private enum class LeaveFilter(val label: String) {
 fun StaffLeaveScreen(
     user: PortalUser,
     requests: List<StaffLeaveRequest>,
+    timetables: List<TimetableEntry> = emptyList(),
+    users: List<PortalUser> = emptyList(),
     onBack: () -> Unit,
     onSubmitLeave: (
         branch: Branch,
@@ -301,6 +304,55 @@ fun StaffLeaveScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     if (approve) {
+                        val affectedClasses = remember(req, timetables, users) {
+                            val staffProfile = users.firstOrNull { it.matchesUid(req.staffUid) }
+                            timetables.filter { batch ->
+                                batch.status.isActiveBatch && (
+                                    if (staffProfile != null) {
+                                        batch.isTaughtBy(staffProfile)
+                                    } else {
+                                        batch.instructorUid == req.staffUid ||
+                                            batch.substituteInstructorUid == req.staffUid ||
+                                            batch.instructorName.equals(req.staffName, ignoreCase = true) ||
+                                            batch.substituteInstructorName.equals(req.staffName, ignoreCase = true)
+                                    }
+                                )
+                            }
+                        }
+                        if (affectedClasses.isNotEmpty()) {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "Affected Active Classes (${affectedClasses.size}) — Assign a Substitute in Class Batches:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    affectedClasses.take(4).forEach { cls ->
+                                        Text(
+                                            text = "• ${cls.className} (${cls.branch.displayName} · ${cls.dayOfWeek} ${cls.startTime}–${cls.endTime})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    if (affectedClasses.size > 4) {
+                                        Text(
+                                            text = "+ ${affectedClasses.size - 4} more class(es)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Text(
                             text = "Tip: Note shift coverage below (e.g. who covers the next shift), or assign a Substitute Instructor in Class Batches.",
                             style = MaterialTheme.typography.labelSmall,

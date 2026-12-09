@@ -2671,4 +2671,118 @@ class PortalGovernanceAuditTest {
         repo.rollbackCreatedTimetable(tt.id, null)
         assertFalse(repo.timetableEntries.any { it.id == tt.id })
     }
+
+    @Test
+    fun crossScreenPolish_activeSeatCountsAndLiveInstructorNamesStayConsistent() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+
+        val instructor = repo.addPerson(
+            displayName = "Ms. Original Name",
+            email = "orig.instructor@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val stu1 = repo.addPerson(
+            displayName = "Active Student One",
+            email = "active.one@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        val stu2 = repo.addPerson(
+            displayName = "Active Student Two",
+            email = "active.two@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+
+        // Create a 1-seat batch (auto-links instructorUid by matching instructor.displayName)
+        val batch = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Cross-Screen Polish Batch",
+            room = "Room 9",
+            instructorName = instructor.displayName,
+            dayOfWeek = "Wed",
+            startTime = "15:00",
+            endTime = "16:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName,
+            maxCapacity = 1,
+            minQuorum = 1
+        )
+        assertEquals(instructor.uid, batch.instructorUid)
+        assertTrue(repo.enrollStudentInClass(batch.id, stu1.uid, owner) != null)
+
+        // 1. Deactivating stu1 preserves roster history, frees active seat, and allows enrolling stu2
+        assertTrue(
+            repo.setPersonActiveStatus(
+                targetUid = stu1.uid,
+                active = false,
+                actorUid = owner.uid,
+                actorIsOwner = true,
+                actorName = owner.displayName
+            ) != null
+        )
+        val afterDeactivate = repo.timetableEntries.first { it.id == batch.id }
+        assertTrue("Roster history should still include deactivated student until freed", stu1.uid in afterDeactivate.enrolledStudentIds)
+        assertEquals(0, afterDeactivate.activeEnrolledCount(repo.demoUsers))
+        assertEquals(1, afterDeactivate.activeOpenSeats(repo.demoUsers))
+        assertEquals(1, BatchOutreachFormatter.openSeatsFor(afterDeactivate, repo.demoUsers))
+        assertEquals(0, ClassScheduleAnalyzer.computeKpis(listOf(afterDeactivate), repo.demoUsers).totalEnrolled)
+
+        // When batch is reopened, enrolling stu2 prunes deactivated stu1 so list size stays <= maxCapacity
+        val reopened = repo.updateTimetableEntry(
+            entryId = batch.id,
+            branch = batch.branch,
+            division = batch.division,
+            className = batch.className,
+            room = batch.room,
+            instructorName = batch.instructorName,
+            dayOfWeek = batch.dayOfWeek,
+            startTime = batch.startTime,
+            endTime = batch.endTime,
+            ageGroup = batch.ageGroup,
+            academicLevel = batch.academicLevel,
+            actorName = owner.displayName,
+            status = ClassBatchStatus.OPEN
+        )!!
+        val enrolledStu2 = repo.enrollStudentInClass(reopened.id, stu2.uid, owner)
+        assertTrue("New active student must be able to take the freed seat", enrolledStu2 != null)
+        assertEquals(1, enrolledStu2!!.enrolledStudentIds.size)
+        assertTrue(stu2.uid in enrolledStu2.enrolledStudentIds)
+        assertFalse(stu1.uid in enrolledStu2.enrolledStudentIds)
+
+        // 2. Renaming instructor in Directory resolves live name without rewriting /timetables
+        val renamed = repo.updatePerson(
+            targetUid = instructor.uid,
+            displayName = "Ms. Updated Name",
+            email = instructor.email,
+            roles = instructor.allRoles.toList(),
+            branches = instructor.allBranches.toList(),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorUid = owner.uid,
+            actorIsOwner = true,
+            actorName = owner.displayName
+        )
+        assertTrue(renamed != null)
+        val latestBatch = repo.timetableEntries.first { it.id == batch.id }
+        assertEquals("Ms. Updated Name", latestBatch.resolvedInstructorName(repo.demoUsers))
+        assertEquals("Ms. Updated Name", latestBatch.resolvedEffectiveInstructorName(repo.demoUsers))
+    }
 }

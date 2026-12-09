@@ -278,9 +278,13 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                     val missingOuts = state.staffTimeLogs.count {
                         it.isMissingClockOut && (user.canViewAllBranches || it.branch in user.allBranches)
                     }
-                    val pendingExc = state.excuseRequests.count {
-                        it.status == ExcuseStatus.PENDING && (user.canViewAllBranches || it.branch in user.allBranches)
-                    }
+                    val pendingExc = if (user.canManageDirectory) {
+                        state.excuseRequests.count {
+                            it.status == ExcuseStatus.PENDING &&
+                                (user.canViewAllBranches || it.branch in user.allBranches) &&
+                                !user.matchesUid(it.parentUid)
+                        }
+                    } else 0
                     missingOuts + pendingExc
                 }
             }
@@ -812,6 +816,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                             "overlay_${PortalOverlay.STAFF_LEAVE.name}" -> StaffLeaveScreen(
                                                 user = user,
                                                 requests = state.staffLeaveRequests,
+                                                timetables = state.timetable,
+                                                users = state.demoUsers,
                                                 onBack = viewModel::closeAllOverlays,
                                                 onSubmitLeave = viewModel::submitStaffLeaveRequest,
                                                 onReviewLeave = viewModel::reviewStaffLeaveRequest,
@@ -828,6 +834,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                             "overlay_${PortalOverlay.OPEN_BATCHES.name}" -> OpenBatchesOutreachScreen(
                                                 user = user,
                                                 timetables = state.timetable,
+                                                users = state.demoUsers,
                                                 onBack = viewModel::closeAllOverlays,
                                                 isLiveFirebaseSession = state.isLiveFirebaseSession
                                             )

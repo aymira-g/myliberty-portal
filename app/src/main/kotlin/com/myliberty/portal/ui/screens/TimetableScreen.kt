@@ -386,10 +386,12 @@ fun TimetableScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)
                                 )
+                                val liveInstructor = entry.resolvedInstructorName(state.demoUsers)
+                                val liveSub = entry.resolvedSubstituteName(state.demoUsers)
                                 val instructorLabel = if (entry.hasSubstitute) {
-                                    "Sub: ${entry.substituteInstructorName} (for ${entry.instructorName})"
+                                    "Sub: ${liveSub ?: entry.substituteInstructorName} (for $liveInstructor)"
                                 } else {
-                                    entry.instructorName
+                                    liveInstructor
                                 }
                                 val roomLine = if (selectedBranchFilter == null && branchOptions.size > 1) {
                                     "${entry.branch.displayName} · ${entry.room} · $instructorLabel"
@@ -405,7 +407,7 @@ fun TimetableScreen(
                             val tags = buildList {
                                 entry.ageGroup?.let { add("${it.displayName} (${it.ageOrGradeHint})") }
                                 entry.academicLevel?.let { add("Level: ${it.displayName}") }
-                                add("${entry.enrolledCount} / ${entry.maxCapacity} seats")
+                                add("${entry.activeEnrolledCount(state.demoUsers)} / ${entry.maxCapacity} seats")
                             }
                             if (tags.isNotEmpty()) {
                                 Text(
@@ -460,16 +462,17 @@ private fun ClassRollCallView(
         state.demoUsers.filter { entry.includesStudent(it) }
     }
 
-    val classRecordsByStudent = remember(state.studentAttendance, entry, today) {
+    val classRecordsToday = remember(state.studentAttendance, entry, today) {
         state.studentAttendance
             .filter { it.id == "cls_${entry.id}_${it.studentUid}_$today" }
-            .associateBy { it.studentUid }
     }
+    fun recordFor(student: com.myliberty.portal.model.PortalUser) =
+        classRecordsToday.firstOrNull { student.matchesUid(it.studentUid) }
 
-    val presentCount = classRecordsByStudent.values.count { it.status == AttendanceStatus.PRESENT }
-    val lateCount = classRecordsByStudent.values.count { it.status == AttendanceStatus.LATE }
-    val absentCount = classRecordsByStudent.values.count { it.status == AttendanceStatus.ABSENT }
-    val excusedCount = classRecordsByStudent.values.count { it.status == AttendanceStatus.EXCUSED }
+    val presentCount = classRecordsToday.count { it.status == AttendanceStatus.PRESENT }
+    val lateCount = classRecordsToday.count { it.status == AttendanceStatus.LATE }
+    val absentCount = classRecordsToday.count { it.status == AttendanceStatus.ABSENT }
+    val excusedCount = classRecordsToday.count { it.status == AttendanceStatus.EXCUSED }
 
     Column(
         modifier = Modifier
@@ -516,7 +519,7 @@ private fun ClassRollCallView(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                val unmarkedStudents = classStudents.filter { it.uid !in classRecordsByStudent }
+                val unmarkedStudents = classStudents.filter { recordFor(it) == null }
                 val haptics = LocalHapticFeedback.current
                 if (unmarkedStudents.isNotEmpty()) {
                     Button(
@@ -547,12 +550,12 @@ private fun ClassRollCallView(
             }
         } else {
             classStudents.forEach { student ->
-                val currentStatus = classRecordsByStudent[student.uid]?.status
+                val currentStatus = recordFor(student)?.status
                 val frontOfficeArrival = state.studentAttendance.firstOrNull {
-                    it.studentUid == student.uid && it.date == today && it.scope == CheckInScope.BRANCH_ARRIVAL
+                    student.matchesUid(it.studentUid) && it.date == today && it.scope == CheckInScope.BRANCH_ARRIVAL
                 }
                 val approvedExcuse = state.excuseRequests.firstOrNull {
-                    it.studentUid == student.uid && it.date == today && it.status == ExcuseStatus.APPROVED
+                    student.matchesUid(it.studentUid) && it.date == today && it.status == ExcuseStatus.APPROVED
                 }
 
                 Card(

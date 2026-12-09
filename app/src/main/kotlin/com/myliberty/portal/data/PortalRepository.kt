@@ -896,7 +896,7 @@ class PortalRepository {
         if (idx < 0) return null
         val batch = timetableEntries[idx]
         if (!actor.isOwner && batch.branch !in actor.allBranches) return null
-        if (!batch.canEnrollMore) return null
+        if (!batch.canEnrollMoreActive(demoUsers)) return null
         val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
         if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
         if (batch.branch !in student.allBranches) return null
@@ -905,14 +905,24 @@ class PortalRepository {
         if (batch.academicLevel != null && student.academicLevel != null && batch.academicLevel != student.academicLevel) return null
         if (batch.enrolledStudentIds.any { student.matchesUid(it) }) return batch
 
-        val updatedIds = batch.enrolledStudentIds + student.uid
-        val updatedStatus = if (updatedIds.size >= batch.maxCapacity) ClassBatchStatus.FULL else batch.status
+        // Prune deactivated student IDs only if needed to stay within Firestore's maxCapacity list bound.
+        val baseIds = if (batch.enrolledStudentIds.distinct().size >= batch.maxCapacity) {
+            batch.enrolledStudentIds.distinct().filter { enrolledId ->
+                val matched = demoUsers.firstOrNull { it.matchesUid(enrolledId) }
+                matched == null || (matched.badgeActive && UserRole.STUDENT in matched.allRoles)
+            }
+        } else {
+            batch.enrolledStudentIds.distinct()
+        }
+        val updatedIds = baseIds + student.uid
+        val updatedActiveCount = batch.copy(enrolledStudentIds = updatedIds).activeEnrolledCount(demoUsers)
+        val updatedStatus = if (updatedActiveCount >= batch.maxCapacity) ClassBatchStatus.FULL else batch.status
         val updated = batch.copy(enrolledStudentIds = updatedIds, status = updatedStatus)
         timetableEntries[idx] = updated
         appendAudit(
             actorName = "${actor.displayName} (${actor.rolesSummary})",
             action = "Student Enrolled in Class",
-            detail = "${student.displayName} -> ${batch.className} (${updated.enrolledCount}/${updated.maxCapacity})",
+            detail = "${student.displayName} -> ${batch.className} ($updatedActiveCount/${updated.maxCapacity})",
             reason = "Class roster placement"
         )
         return updated
@@ -964,7 +974,7 @@ class PortalRepository {
         if (!actor.isOwner && (fromBatch.branch !in actor.allBranches || toBatch.branch !in actor.allBranches)) {
             return null
         }
-        if (!toBatch.canEnrollMore) return null
+        if (!toBatch.canEnrollMoreActive(demoUsers)) return null
         val student = demoUsers.firstOrNull { it.matchesUid(studentUid) } ?: return null
         if (!student.badgeActive || UserRole.STUDENT !in student.allRoles) return null
         if (fromBatch.enrolledStudentIds.none { student.matchesUid(it) }) return null
@@ -973,19 +983,29 @@ class PortalRepository {
         if (student.studentDivision != null && student.studentDivision != toBatch.division) return null
 
         val nextFromIds = fromBatch.enrolledStudentIds.filterNot { student.matchesUid(it) }
-        val nextFromStatus = if (fromBatch.status == ClassBatchStatus.FULL && nextFromIds.size < fromBatch.maxCapacity) {
+        val nextFromActiveCount = fromBatch.copy(enrolledStudentIds = nextFromIds).activeEnrolledCount(demoUsers)
+        val nextFromStatus = if (fromBatch.status == ClassBatchStatus.FULL && nextFromActiveCount < fromBatch.maxCapacity) {
             ClassBatchStatus.OPEN
         } else {
             fromBatch.status
         }
         val updatedFrom = fromBatch.copy(enrolledStudentIds = nextFromIds, status = nextFromStatus)
 
-        val nextToIds = if (toBatch.enrolledStudentIds.any { student.matchesUid(it) }) {
-            toBatch.enrolledStudentIds
+        val baseToIds = if (toBatch.enrolledStudentIds.distinct().size >= toBatch.maxCapacity) {
+            toBatch.enrolledStudentIds.distinct().filter { enrolledId ->
+                val matched = demoUsers.firstOrNull { it.matchesUid(enrolledId) }
+                matched == null || (matched.badgeActive && UserRole.STUDENT in matched.allRoles)
+            }
         } else {
-            toBatch.enrolledStudentIds + student.uid
+            toBatch.enrolledStudentIds.distinct()
         }
-        val nextToStatus = if (nextToIds.size >= toBatch.maxCapacity) ClassBatchStatus.FULL else toBatch.status
+        val nextToIds = if (baseToIds.any { student.matchesUid(it) }) {
+            baseToIds
+        } else {
+            baseToIds + student.uid
+        }
+        val nextToActiveCount = toBatch.copy(enrolledStudentIds = nextToIds).activeEnrolledCount(demoUsers)
+        val nextToStatus = if (nextToActiveCount >= toBatch.maxCapacity) ClassBatchStatus.FULL else toBatch.status
         val updatedTo = toBatch.copy(enrolledStudentIds = nextToIds, status = nextToStatus)
 
         timetableEntries[fromIdx] = updatedFrom

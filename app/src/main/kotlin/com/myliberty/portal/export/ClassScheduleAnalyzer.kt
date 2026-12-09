@@ -1,6 +1,7 @@
 package com.myliberty.portal.export
 
 import com.myliberty.portal.model.Branch
+import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.TimetableEntry
 
 data class ScheduleConflict(
@@ -42,13 +43,17 @@ object ClassScheduleAnalyzer {
         return startA < endB && startB < endA
     }
 
-    fun findScheduleConflicts(entries: List<TimetableEntry>): List<ScheduleConflict> {
+    fun findScheduleConflicts(
+        entries: List<TimetableEntry>,
+        users: List<PortalUser> = emptyList()
+    ): List<ScheduleConflict> {
         val active = entries.filter { it.status.isActiveBatch }
         val conflicts = mutableListOf<ScheduleConflict>()
         for (i in active.indices) {
             val a = active[i]
             val startA = parseMinutes(a.startTime) ?: continue
             val endA = parseMinutes(a.endTime) ?: continue
+            val instructorA = a.resolvedEffectiveInstructorName(users)
             for (j in i + 1 until active.size) {
                 val b = active[j]
                 if (a.branch != b.branch || !a.dayOfWeek.equals(b.dayOfWeek, ignoreCase = true)) continue
@@ -69,13 +74,14 @@ object ClassScheduleAnalyzer {
                         )
                     )
                 }
-                if (a.effectiveInstructorName.isNotBlank() && a.effectiveInstructorName.equals(b.effectiveInstructorName, ignoreCase = true)) {
+                val instructorB = b.resolvedEffectiveInstructorName(users)
+                if (instructorA.isNotBlank() && instructorA.equals(instructorB, ignoreCase = true)) {
                     conflicts.add(
                         ScheduleConflict(
                             type = "Instructor",
                             branch = a.branch,
                             dayOfWeek = a.dayOfWeek,
-                            resourceName = a.effectiveInstructorName,
+                            resourceName = instructorA,
                             firstClassName = a.className,
                             secondClassName = b.className,
                             timeSummary = "${a.dayOfWeek} ${a.startTime}-${a.endTime} vs ${b.startTime}-${b.endTime}"
@@ -87,17 +93,20 @@ object ClassScheduleAnalyzer {
         return conflicts
     }
 
-    fun computeKpis(entries: List<TimetableEntry>): ClassManagementKpis {
+    fun computeKpis(
+        entries: List<TimetableEntry>,
+        users: List<PortalUser> = emptyList()
+    ): ClassManagementKpis {
         val active = entries.filter { it.status.isActiveBatch }
-        val totalEnrolled = active.sumOf { it.enrolledCount }
+        val totalEnrolled = active.sumOf { it.activeEnrolledCount(users) }
         val totalCapacity = active.sumOf { it.maxCapacity }
         return ClassManagementKpis(
             activeBatches = active.size,
             totalEnrolled = totalEnrolled,
             totalCapacity = totalCapacity,
             openSeats = (totalCapacity - totalEnrolled).coerceAtLeast(0),
-            underQuorumCount = active.count { it.isUnderQuorum },
-            conflictCount = findScheduleConflicts(active).size
+            underQuorumCount = active.count { it.isActiveUnderQuorum(users) },
+            conflictCount = findScheduleConflicts(active, users).size
         )
     }
 }

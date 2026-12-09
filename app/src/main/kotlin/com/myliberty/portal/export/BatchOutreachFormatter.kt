@@ -1,5 +1,6 @@
 package com.myliberty.portal.export
 
+import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.TimetableEntry
 
 data class OpenBatchOutreachSummary(
@@ -20,39 +21,46 @@ enum class PromoLanguage(val code: String, val label: String) {
  */
 object BatchOutreachFormatter {
 
-    fun openSeatsFor(batch: TimetableEntry): Int = (batch.maxCapacity - batch.enrolledCount).coerceAtLeast(0)
+    fun openSeatsFor(batch: TimetableEntry, users: List<PortalUser> = emptyList()): Int =
+        batch.activeOpenSeats(users)
 
-    fun neededForQuorum(batch: TimetableEntry): Int = (batch.minQuorum - batch.enrolledCount).coerceAtLeast(0)
+    fun neededForQuorum(batch: TimetableEntry, users: List<PortalUser> = emptyList()): Int =
+        (batch.minQuorum - batch.activeEnrolledCount(users)).coerceAtLeast(0)
 
-    fun summarizeOpenBatches(batches: List<TimetableEntry>): OpenBatchOutreachSummary {
+    fun summarizeOpenBatches(
+        batches: List<TimetableEntry>,
+        users: List<PortalUser> = emptyList()
+    ): OpenBatchOutreachSummary {
         val open = batches
-            .filter { it.canEnrollMore && openSeatsFor(it) > 0 }
+            .filter { it.canEnrollMoreActive(users) && openSeatsFor(it, users) > 0 }
             .sortedWith(
-                compareByDescending<TimetableEntry> { it.isUnderQuorum }
-                    .thenByDescending { openSeatsFor(it) }
+                compareByDescending<TimetableEntry> { it.isActiveUnderQuorum(users) }
+                    .thenByDescending { openSeatsFor(it, users) }
                     .thenBy { it.branch.displayName }
                     .thenBy { it.className }
             )
         return OpenBatchOutreachSummary(
             openBatches = open,
-            needsQuorumCount = open.count { it.isUnderQuorum },
-            totalOpenSeats = open.sumOf { openSeatsFor(it) }
+            needsQuorumCount = open.count { it.isActiveUnderQuorum(users) },
+            totalOpenSeats = open.sumOf { openSeatsFor(it, users) }
         )
     }
 
     fun buildPromoMessage(
         batch: TimetableEntry,
-        language: PromoLanguage = PromoLanguage.INDONESIAN
+        language: PromoLanguage = PromoLanguage.INDONESIAN,
+        users: List<PortalUser> = emptyList()
     ): String {
         val showLevel = batch.division.hasAcademicLevels && batch.academicLevel != null
         val showAge = batch.division.hasAgeGroups && batch.ageGroup != null
-        val openSeats = openSeatsFor(batch)
-        val needed = neededForQuorum(batch)
+        val openSeats = openSeatsFor(batch, users)
+        val needed = neededForQuorum(batch, users)
+        val underQuorum = batch.isActiveUnderQuorum(users)
 
         if (language == PromoLanguage.ENGLISH) {
             val levelLine = if (showLevel) "Level: ${batch.academicLevel!!.displayName}\n" else ""
             val ageLine = if (showAge) "Age Group: ${batch.ageGroup!!.displayName} (${batch.ageGroup.ageOrGradeHint})\n" else ""
-            val urgency = if (batch.isUnderQuorum) {
+            val urgency = if (underQuorum) {
                 "Opening soon — $needed more student(s) needed to launch!"
             } else {
                 "Limited availability — only $openSeats seat(s) left!"
@@ -75,7 +83,7 @@ object BatchOutreachFormatter {
 
         val levelLine = if (showLevel) "Level: ${batch.academicLevel!!.displayName}\n" else ""
         val ageLine = if (showAge) "Kelompok Usia: ${batch.ageGroup!!.displayName} (${batch.ageGroup.ageOrGradeHint})\n" else ""
-        val urgency = if (batch.isUnderQuorum) {
+        val urgency = if (underQuorum) {
             "Segera dibuka — butuh $needed siswa lagi untuk mulai kelas!"
         } else {
             "Kuota terbatas — tersisa $openSeats kursi lagi!"
