@@ -303,6 +303,19 @@ rules_version = '2';
 //   - createdAtMillis: int (required)
 //   - createdAt: timestamp (required, == request.time on create)
 //
+// Collection: appConfig (Owner-Only Live App Configuration — NO DELETE)
+// Document ID: 'governancePolicy' (only allowed docId)
+// Fields:
+//   - schemaVersion: int | null (optional, 1..1000)
+//   - updatedAt: timestamp (required, == request.time on create & update)
+//   - updatedByUid: string (optional, == request.auth.uid when present)
+//   - updatedByEmail: string | null (optional, valid email <= 254 chars)
+//   - governanceDefaults: map | null (optional, <= 30 keys)
+//   - workflows: list (required, <= 60 items)
+//   - companyPolicies: list | null (optional, <= 40 items)
+//   - connections: list | null (optional, <= 100 items)
+//   - stickyNotes: list | null (optional, <= 50 items)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1809,6 +1822,54 @@ service cloud.firestore {
                branchId in branches));
     }
 
+    function isActiveOwner() {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      return userExists &&
+             'roles' in u &&
+             u.roles is list &&
+             'owner' in u.roles &&
+             (!('badgeActive' in u) || u.badgeActive == true);
+    }
+
+    function isValidGovernancePolicy(data) {
+      return hasOnlyAllowedFields([
+               'schemaVersion', 'updatedAt', 'updatedByUid', 'updatedByEmail',
+               'governanceDefaults', 'workflows', 'companyPolicies',
+               'connections', 'stickyNotes'
+             ]) &&
+             hasRequiredFields(['workflows', 'updatedAt']) &&
+             (!('schemaVersion' in data) ||
+              data.schemaVersion == null ||
+              (data.schemaVersion is int &&
+               data.schemaVersion >= 1 &&
+               data.schemaVersion <= 1000)) &&
+             data.updatedAt == request.time &&
+             (!('updatedByUid' in data) || data.updatedByUid == request.auth.uid) &&
+             (!('updatedByEmail' in data) ||
+              data.updatedByEmail == null ||
+              isValidEmail(data.updatedByEmail)) &&
+             (!('governanceDefaults' in data) ||
+              data.governanceDefaults == null ||
+              (data.governanceDefaults is map &&
+               data.governanceDefaults.size() <= 30)) &&
+             data.workflows is list &&
+             data.workflows.size() <= 60 &&
+             (!('companyPolicies' in data) ||
+              data.companyPolicies == null ||
+              (data.companyPolicies is list &&
+               data.companyPolicies.size() <= 40)) &&
+             (!('connections' in data) ||
+              data.connections == null ||
+              (data.connections is list &&
+               data.connections.size() <= 100)) &&
+             (!('stickyNotes' in data) ||
+              data.stickyNotes == null ||
+              (data.stickyNotes is list &&
+               data.stickyNotes.size() <= 50));
+    }
+
     // ===============================================================
     // 1. /branches/{branchId}
     // ===============================================================
@@ -2434,7 +2495,24 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 19. Default Deny Catch-All
+    // 19. /appConfig/{docId} (Owner-Only Live Governance Policy Config)
+    // ===============================================================
+    match /appConfig/{docId} {
+      // Only an active Owner may read the live governance policy document.
+      allow read: if isActiveOwner() && docId == 'governancePolicy';
+
+      // Only an active Owner may create or update /appConfig/governancePolicy
+      // with a strictly validated payload and server-authoritative updatedAt.
+      allow create, update: if isActiveOwner() &&
+                               docId == 'governancePolicy' &&
+                               isValidGovernancePolicy(request.resource.data);
+
+      // Never allow deleting the live governance policy config.
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 20. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

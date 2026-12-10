@@ -1349,3 +1349,111 @@ test('20. Substitute Instructor (/timetables): Instructor Leader narrow sub-only
     }),
   );
 });
+
+test('21. /appConfig/governancePolicy: active Owner-only read/write, strict schema, blocks other docIds & delete', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_inactive_owner'), {
+      displayName: 'Former Owner',
+      email: 'former.owner@myliberty.sch.id',
+      roles: ['owner'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-DEAD-9999',
+      badgeActive: false,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const inactiveOwnerDb = testEnv.authenticatedContext('uid_inactive_owner').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
+
+  const validPayload = {
+    schemaVersion: 1,
+    updatedAt: serverTimestamp(),
+    updatedByUid: 'uid_owner',
+    updatedByEmail: 'owner@myliberty.sch.id',
+    governanceDefaults: {
+      makerCanWithdrawWhilePending: true,
+    },
+    workflows: [
+      { id: 'TUITION_VOID_OR_REFUND', title: 'Tuition Receipt Void', separationRequired: true },
+    ],
+    companyPolicies: [
+      { id: 'POL_1', title: 'Equal Branches Policy' },
+    ],
+    connections: [],
+    stickyNotes: [],
+  };
+
+  const policyRef = doc(ownerDb, 'appConfig', 'governancePolicy');
+
+  // Active Owner CAN create, read, and update /appConfig/governancePolicy with valid payload
+  await assertSucceeds(setDoc(policyRef, validPayload));
+  await assertSucceeds(getDoc(policyRef));
+  await assertSucceeds(
+    updateDoc(policyRef, {
+      workflows: [
+        { id: 'TUITION_VOID_OR_REFUND', title: 'Tuition Receipt Void', separationRequired: true },
+        { id: 'STAFF_LEAVE', title: 'Staff Leave Request', separationRequired: true },
+      ],
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Non-Owners (Front Office, Operational Admin, Instructor) and deactivated Owner are DENIED read & write
+  await assertFails(getDoc(doc(foDb, 'appConfig', 'governancePolicy')));
+  await assertFails(getDoc(doc(opsDb, 'appConfig', 'governancePolicy')));
+  await assertFails(getDoc(doc(instrDb, 'appConfig', 'governancePolicy')));
+  await assertFails(getDoc(doc(inactiveOwnerDb, 'appConfig', 'governancePolicy')));
+
+  await assertFails(
+    setDoc(doc(foDb, 'appConfig', 'governancePolicy'), {
+      workflows: [],
+      updatedByUid: 'uid_fo_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    setDoc(doc(opsDb, 'appConfig', 'governancePolicy'), {
+      workflows: [],
+      updatedByUid: 'uid_ops_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    setDoc(doc(instrDb, 'appConfig', 'governancePolicy'), {
+      workflows: [],
+      updatedByUid: 'uid_instr_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    setDoc(doc(inactiveOwnerDb, 'appConfig', 'governancePolicy'), {
+      workflows: [],
+      updatedByUid: 'uid_inactive_owner',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner is DENIED writing unknown docId (/appConfig/other)
+  await assertFails(setDoc(doc(ownerDb, 'appConfig', 'other'), validPayload));
+
+  // Owner is DENIED deleting /appConfig/governancePolicy
+  await assertFails(deleteDoc(policyRef));
+
+  // Owner is DENIED schema pollution or spoofed updatedByUid
+  await assertFails(
+    setDoc(policyRef, {
+      ...validPayload,
+      unexpectedField: 'malicious',
+    }),
+  );
+  await assertFails(
+    setDoc(policyRef, {
+      ...validPayload,
+      updatedByUid: 'uid_fo_kota',
+    }),
+  );
+});

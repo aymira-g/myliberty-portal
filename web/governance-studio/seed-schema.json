@@ -1,0 +1,433 @@
+{
+  "schemaVersion": 1,
+  "project": "MyLiberty Portal (Android — 6 Equal Gorontalo Branches)",
+  "updatedAt": "2026-12-09T09:53:23.549Z",
+  "ownerSummaryNote": "Edit, drag, connect, or toggle any rule below, then click 'Save to Project'. All 6 Gorontalo branches are equal.",
+  "governanceDefaults": {
+    "allowedTransitions": [
+      "PENDING -> APPROVED (authorized Checker != Maker; decision permanently locked)",
+      "PENDING -> REJECTED (authorized Checker != Maker; rejection reason required; decision permanently locked)",
+      "PENDING -> WITHDRAWN (Maker only while still PENDING, or Owner)"
+    ],
+    "identitySeparationRule": "Whenever separationRequired is true, Checker identity must never match Maker identity across both live UID and pre-created claimedFromUid (enforced in Kotlin and firestore.rules).",
+    "onRejectDefault": "Requires a short rejection reason, leaves the underlying business record untouched, and logs an immutable Audit Trail entry.",
+    "makerCanWithdrawWhilePending": true,
+    "stalePendingPolicy": "Never auto-approves. Pending requests older than 48 hours are highlighted as Overdue in the Approval Inbox for Executive follow-up."
+  },
+  "workflows": [
+    {
+      "id": "TUITION_VOID_OR_REFUND",
+      "title": "Tuition Receipt Void",
+      "domain": "finance",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "all_branches",
+      "separationRequired": true,
+      "makers": [
+        "Front Office"
+      ],
+      "checkers": [
+        "Operational Leader",
+        "Division Manager"
+      ],
+      "description": "Request to void a mistakenly recorded tuition receipt (e.g., duplicate entry or wrong amount).",
+      "onApprove": "Creates a linked Void Adjustment contra-entry for the original receipt (keeping /tuitionPayments strictly immutable) and updates the Audit Trail.",
+      "notes": "Original /tuitionPayments receipts stay strictly immutable (allow update: if false); adjustments/refunds are tracked as linked contra-entries.",
+      "x": 60,
+      "y": 70,
+      "notify": [
+        "Vice Director",
+        "Director",
+        "Owner",
+        "Parent / Guardian"
+      ]
+    },
+    {
+      "id": "STAFF_MISSED_CLOCKOUT",
+      "title": "Tuition Refund",
+      "domain": "finance",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Front Office"
+      ],
+      "checkers": [
+        "Vice Director",
+        "Director"
+      ],
+      "description": "Request to refund tuition money back to a parent/student (e.g., withdrawal or overpayment).",
+      "onApprove": "Creates a linked Refund contra-entry referencing the original receipt number and updates branch cash/finance reporting.",
+      "notes": "Strict No Self-Approval: a leader who forgets their own Clock-Out must be approved by another leader or Owner.",
+      "x": 420,
+      "y": 70,
+      "notify": [
+        "Operational Leader",
+        "Owner",
+        "Division Manager",
+        "Parent / Guardian"
+      ]
+    },
+    {
+      "id": "STAFF_ROLE_OR_DEACTIVATION",
+      "title": "Tuition Special Discount",
+      "domain": "finance",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "all_branches",
+      "separationRequired": true,
+      "makers": [
+        "Operational Leader",
+        "Division Manager"
+      ],
+      "checkers": [
+        "Director",
+        "Owner",
+        "Parent / Guardian"
+      ],
+      "description": "Request to apply a special tuition discount or scholarship reduction before or during billing.",
+      "onApprove": "Records the approved special discount amount/percentage for the student and logs an Audit Trail entry.",
+      "notes": "Operational Admin can never grant Executive roles directly.",
+      "x": 780,
+      "y": 70,
+      "notify": [
+        "Vice Director",
+        "Division Manager"
+      ]
+    },
+    {
+      "id": "NEW_STAFF_ACCOUNT",
+      "title": "Front Office Daily Cash Close Verification (Already Live)",
+      "domain": "finance",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "all_branches",
+      "separationRequired": true,
+      "makers": [
+        "Front Office"
+      ],
+      "checkers": [
+        "Operational Leader",
+        "Division Manager"
+      ],
+      "description": "Front Office counts end-of-day cash drawer against today's Cash Tuition receipts; a different Executive verifies.",
+      "onApprove": "Marks Daily Cash Close VERIFIED in /dailyCashCloses and logs an Audit Trail entry.",
+      "notes": "Optional if you prefer Operational Admin to keep creating non-executive staff directly.",
+      "x": 780,
+      "y": 330,
+      "notify": [
+        "Director",
+        "Vice Director",
+        "Owner"
+      ]
+    },
+    {
+      "id": "STUDENT_WITHDRAWAL_OR_FREEZE",
+      "title": "Staff Role Change",
+      "domain": "staff",
+      "phase": "phase2",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Operational Admin"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director"
+      ],
+      "description": "Request to promote, demote, or change a staff member's assigned roles or branch access.",
+      "onApprove": "Updates the staff member's role/branch assignments in /users and logs the change in the Audit Trail.",
+      "notes": "Helps leadership spot retention drops early.",
+      "x": 60,
+      "y": 330,
+      "notify": [
+        "Operational Leader",
+        "Division Manager",
+        "Instructor Leader"
+      ]
+    },
+    {
+      "id": "PLACEMENT_LEVEL_OVERRIDE",
+      "title": "Staff Account Deactivation",
+      "domain": "staff",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Operational Admin"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director"
+      ],
+      "description": "Request to deactivate an employee's account and revoke their Kiosk QR badge when leaving or suspended.",
+      "onApprove": "Sets badgeActive = false on the staff profile (blocking Kiosk & app access while preserving history) and logs an Audit Trail entry.",
+      "notes": "Instructor Leader has province-wide academic scope across all 6 branches.",
+      "x": 420,
+      "y": 330,
+      "notify": [
+        "Division Manager",
+        "Operational Leader",
+        "Instructor Leader"
+      ]
+    },
+    {
+      "id": "CLASS_CANCEL_OR_RESCHEDULE",
+      "title": "New Staff Account Activation",
+      "domain": "staff",
+      "phase": "phase1",
+      "mode": "logged",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Operational Admin"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director"
+      ],
+      "description": "Request to activate a newly hired employee's portal profile and Kiosk badge.",
+      "onApprove": "Activates the new staff profile with approved roles and branch access and logs an Audit Trail entry.",
+      "notes": "Logged mode lets urgent cancellations proceed while notifying the Checker.",
+      "x": 60,
+      "y": 590,
+      "notify": [
+        "Division Manager",
+        "Operational Leader",
+        "Instructor Leader"
+      ]
+    },
+    {
+      "id": "RETROACTIVE_STUDENT_ATTENDANCE",
+      "title": "Staff Leave Request — Sick/Permitted/Annual/Duty (Already Live)",
+      "domain": "staff",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Operational Admin"
+      ],
+      "checkers": [
+        "Division Manager",
+        "Vice Director",
+        "Director"
+      ],
+      "description": "Staff submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty requests; a different leader approves or rejects.",
+      "onApprove": "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry.",
+      "notes": "Prevents quiet backdating of classroom attendance records.",
+      "x": 420,
+      "y": 590,
+      "notify": [
+        "Owner",
+        "Operational Leader",
+        "Instructor Leader"
+      ]
+    },
+    {
+      "id": "STUDENT_INTAKE_APPROVAL",
+      "title": "Student Withdrawal",
+      "domain": "students",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Front Office"
+      ],
+      "checkers": [
+        "Vice Director",
+        "Director",
+        "Owner"
+      ],
+      "description": "Request to permanently withdraw a student from MyLiberty and deactivate their badge.",
+      "onApprove": "Marks the student inactive (preserving history while freeing active class seats) and records the withdrawal reason in the Audit Trail.",
+      "notes": "Already live in our Android app & firestore.rules (atomic WriteBatch, locked APPROVED status).",
+      "x": 780,
+      "y": 590,
+      "notify": [
+        "Instructor Leader"
+      ]
+    },
+    {
+      "id": "PARENT_EXCUSE_REVIEW",
+      "title": "Student Enrollment Freeze",
+      "domain": "students",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Parent / Guardian"
+      ],
+      "checkers": [
+        "Owner",
+        "Operational Admin"
+      ],
+      "description": "Request to temporarily pause/freeze a student's active enrollment for a leave period.",
+      "onApprove": "Marks the student temporarily paused/inactive (preserving class roster history for easy return) and logs the freeze period.",
+      "notes": "Already live with strict No Self-Approval if a staff member is also a parent.",
+      "x": 1140,
+      "y": 590
+    },
+    {
+      "id": "STAFF_LEAVE_REQUEST",
+      "title": "Staff Leave Request — Sick/Permitted/Annual/Duty (Already Live)",
+      "domain": "staff",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Any Staff"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director",
+        "Division Manager",
+        "Operational Leader",
+        "Operational Admin",
+        "Instructor Leader"
+      ],
+      "description": "Already built! Staff submit Sick Leave, Permitted Absence, Annual Leave, or Official Duty requests; a different leader approves or rejects.",
+      "onApprove": "Marks leave APPROVED in /staffLeaveRequests and logs an Audit Trail entry.",
+      "notes": "Already live with strict Maker-Checker No Self-Approval, single-day Half-Day lock, shift-coverage note tip, and 100% pending queue reachability in firestore.rules.",
+      "x": 60,
+      "y": 850
+    },
+    {
+      "id": "DAILY_CASH_CLOSE_VERIFY",
+      "title": "Front Office Daily Cash Close Verification (Already Live)",
+      "domain": "finance",
+      "phase": "existing",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Front Office",
+        "Owner"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director"
+      ],
+      "description": "Already built! Front Office counts end-of-day cash drawer against today's Cash Tuition receipts (note required on discrepancy); a different Executive verifies.",
+      "onApprove": "Marks Daily Cash Close VERIFIED in /dailyCashCloses and logs an Audit Trail entry.",
+      "notes": "Already live! Operational Admin is explicitly excluded from /dailyCashCloses, and submitting fetches 100% of today's live branch cash receipts directly from Firestore.",
+      "x": 420,
+      "y": 850
+    },
+    {
+      "id": "SUBSTITUTE_INSTRUCTOR_ASSIGN",
+      "title": "Temporary Substitute Instructor Coverage",
+      "domain": "classes",
+      "phase": "phase2",
+      "mode": "logged",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Front Office",
+        "Operational Leader",
+        "Instructor Leader"
+      ],
+      "checkers": [
+        "Owner",
+        "Instructor Leader",
+        "Vice Director"
+      ],
+      "description": "Temporary substitute assigned to cover a Class Batch while the permanent instructor is on leave (feature already live on /timetables).",
+      "onApprove": "Logs coverage approval in the Approval Inbox & Audit Trail without overwriting the permanent teacher.",
+      "notes": "Toggle to Phase 1 if you want every substitute assignment routed through Approval Inbox, or keep Off/Logged for fast coverage.",
+      "x": 780,
+      "y": 850
+    },
+    {
+      "id": "BRANCH_HOLIDAY_SUSPENSION",
+      "title": "Branch Holiday / Classes Suspended Event",
+      "domain": "classes",
+      "phase": "phase2",
+      "mode": "logged",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Front Office",
+        "Operational Leader",
+        "Operational Admin",
+        "Division Manager"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Vice Director"
+      ],
+      "description": "Posting a branch event that suspends classes ('No Classes' flag in Events & Holidays).",
+      "onApprove": "Confirms class suspension across the branch calendar and notifies leadership.",
+      "notes": "Events & Holidays screen is already live — switch to Phase 1 if you want No-Classes days to require Executive approval first.",
+      "x": 1140,
+      "y": 850
+    },
+    {
+      "id": "PENALTY_WAIVER_DISPUTE",
+      "title": "Punctuality / Attendance Penalty Waiver",
+      "domain": "attendance",
+      "phase": "phase1",
+      "mode": "blocking",
+      "scope": "same_branch",
+      "separationRequired": true,
+      "makers": [
+        "Any Staff"
+      ],
+      "checkers": [
+        "Owner",
+        "Director",
+        "Operational Leader"
+      ],
+      "description": "Staff member requests a waiver for a late arrival, late instructor prep, or missed clock-out penalty (e.g., school errand, power/kiosk outage, or emergency).",
+      "onApprove": "Waives the penalty deduction/strike on the staff attendance record and writes a permanent Audit Trail entry.",
+      "notes": "Connects directly to Company Policies (Punctuality & 10-Min Instructor Prep rules).",
+      "x": 1140,
+      "y": 330
+    }
+  ],
+  "companyPolicies": [],
+  "connections": [
+    {
+      "id": "conn_intake_to_level",
+      "from": "STUDENT_INTAKE_APPROVAL",
+      "to": "PLACEMENT_LEVEL_OVERRIDE",
+      "label": "If special placement needed",
+      "handoffType": "manual"
+    },
+    {
+      "id": "conn_leave_to_sub",
+      "from": "STAFF_LEAVE_REQUEST",
+      "to": "SUBSTITUTE_INSTRUCTOR_ASSIGN",
+      "label": "If teacher needs class cover",
+      "handoffType": "manual"
+    },
+    {
+      "id": "conn_cash_to_void",
+      "from": "DAILY_CASH_CLOSE_VERIFY",
+      "to": "TUITION_VOID_OR_REFUND",
+      "label": "If receipt typo caused variance",
+      "handoffType": "manual"
+    }
+  ],
+  "stickyNotes": [
+    {
+      "id": "note_welcome",
+      "text": "Welcome! Drag cards around, click any card to change Makers/Checkers/Phase, or click '+ Add Rule' / 'Connect' in the top bar. Click 'Save to Project' when done!",
+      "color": "yellow",
+      "x": 1140,
+      "y": 70
+    }
+  ]
+}

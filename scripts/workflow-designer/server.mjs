@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
 const SCHEMA_PATH = path.join(PROJECT_ROOT, "docs", "maker-checker-schema.json");
-const INDEX_PATH = path.join(__dirname, "index.html");
+const INDEX_PATH = path.join(PROJECT_ROOT, "web", "governance-studio", "index.html");
 const PORT = Number(process.env.PORT || 4173);
 
 function sendJson(res, status, data) {

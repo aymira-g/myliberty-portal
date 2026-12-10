@@ -448,15 +448,61 @@
       transition: all 0.2s ease; z-index: 100;
     }
     .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Cloud Owner Sign-In Gate */
+    .auth-gate {
+      position: fixed; inset: 0; z-index: 200;
+      background: linear-gradient(135deg, #0D2542 0%, #12355B 60%, #1B4A7A 100%);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .auth-gate.show { display: flex; }
+    .auth-card {
+      background: #FFFFFF; border-radius: 20px; max-width: 440px; width: 100%;
+      padding: 32px 28px; box-shadow: 0 24px 60px rgba(0,0,0,0.35);
+      text-align: center;
+    }
+    .auth-badge {
+      display: inline-block; background: #FEF3C7; color: #92400E;
+      font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;
+      padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;
+    }
+    .auth-btn {
+      width: 100%; border: none; border-radius: 12px; padding: 13px 18px;
+      background: #12355B; color: #FFFFFF; font-size: 14px; font-weight: 700;
+      cursor: pointer; margin-top: 16px; transition: background 0.15s;
+    }
+    .auth-btn:hover { background: #1B4A7A; }
+    .auth-btn.secondary {
+      background: #F1F5F9; color: #334155; margin-top: 10px;
+    }
+    .auth-btn.secondary:hover { background: #E2E8F0; }
+    .auth-error {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B;
+      font-size: 12.5px; font-weight: 600; display: none; text-align: left;
+    }
+    .auth-error.show { display: block; }
   </style>
 </head>
 <body>
+  <div class="auth-gate" id="authGate">
+    <div class="auth-card">
+      <div class="auth-badge">MyLiberty Governance Studio · Owner Only</div>
+      <h2 style="margin:0 0 8px;color:#0F172A;font-size:21px;">Sign In to Manage Rules</h2>
+      <p id="authSubtitle" style="margin:0;color:#475569;font-size:13.5px;line-height:1.5;">
+        Sign in with your <strong>Owner Google Account</strong> to view and edit MyLiberty's Maker-Checker workflows and Company Policies across all 6 Gorontalo branches.
+      </p>
+      <div class="auth-error" id="authError"></div>
+      <button class="auth-btn" id="btnGoogleSignIn">Sign in with Google</button>
+      <button class="auth-btn secondary" id="btnGateSignOut" style="display:none;">Sign Out &amp; Switch Account</button>
+    </div>
+  </div>
   <div class="topbar">
     <div class="brand-group">
       <div class="brand-logo">ML</div>
       <div>
-        <div class="brand-title">MyLiberty Portal — Maker-Checker Workflow Designer</div>
-        <div class="brand-sub">Visual schema for all 6 equal Gorontalo branches · Saves straight to docs/maker-checker-schema.json</div>
+        <div class="brand-title">MyLiberty Portal — Governance &amp; Workflow Studio</div>
+        <div class="brand-sub" id="brandSub">Visual schema for all 6 equal Gorontalo branches · Saves straight to docs/maker-checker-schema.json</div>
       </div>
     </div>
     <div class="toolbar">
@@ -468,7 +514,9 @@
       <button class="btn" id="btnConnect">Connect Arrows</button>
       <button class="btn" id="btnAutoLayout">Auto-Arrange</button>
       <button class="btn" id="btnCopySummary">Copy Summary</button>
-      <button class="btn save" id="btnSave"><span class="unsaved-dot" id="unsavedDot"></span>Save to Project</button>
+      <button class="btn" id="btnDownloadJson" style="display:none;" title="Download a local JSON backup">Export JSON</button>
+      <button class="btn save" id="btnSave"><span class="unsaved-dot" id="unsavedDot"></span><span id="saveBtnLabel">Save to Project</span></button>
+      <button class="btn" id="btnCloudSignOut" style="display:none;" title="Sign out of Owner session">Sign Out</button>
     </div>
   </div>
 
@@ -681,7 +729,20 @@
 
   <div class="toast" id="toast"></div>
 
-  <script>
+  <script type="module">
+    const IS_LOCAL_SERVER = (location.hostname === "localhost" || location.hostname === "127.0.0.1") && location.port === "4173";
+    const FIREBASE_CONFIG = {
+      projectId: "myliberty-portal-gtlo",
+      appId: "1:742294408247:web:f85e7924500ad346dfc3b2",
+      storageBucket: "myliberty-portal-gtlo.firebasestorage.app",
+      apiKey: "AIzaSyAa2BuSzjI3lNkM5UYSIWVVVcogNFUG64Y",
+      authDomain: "myliberty-portal-gtlo.firebaseapp.com",
+      messagingSenderId: "742294408247"
+    };
+    let fbAuth = null;
+    let fbDb = null;
+    let fbMod = null;
+    let currentOwnerUser = null;
     const ALL_ROLES = [
       "Owner", "Director", "Vice Director", "Division Manager",
       "Operational Leader", "Operational Admin", "Front Office",
@@ -840,12 +901,158 @@
       document.getElementById("zoomLabel").textContent = Math.round(zoom * 100) + "%";
     }
 
+    function validateSchemaClient(parsed) {
+      if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.workflows)) {
+        return "Schema must include a 'workflows' array.";
+      }
+      const validDomains = new Set(["finance", "staff", "students", "classes", "attendance"]);
+      const validPhases = new Set(["phase1", "phase2", "existing", "off"]);
+      const validModes = new Set(["blocking", "logged"]);
+      const validScopes = new Set(["same_branch", "all_branches"]);
+      const validRoles = new Set(ALL_ROLES);
+      const ids = new Set();
+      for (const wf of parsed.workflows) {
+        if (!wf || !String(wf.id || "").trim() || !String(wf.title || "").trim()) {
+          return "Every workflow must have a non-empty Title.";
+        }
+        if (ids.has(wf.id)) return `Duplicate workflow id: ${wf.id}`;
+        ids.add(wf.id);
+        if (!validDomains.has(wf.domain)) return `Workflow '${wf.title}' has invalid Area/Domain.`;
+        if (!validPhases.has(wf.phase)) return `Workflow '${wf.title}' has invalid Phase.`;
+        if (!validModes.has(wf.mode)) return `Workflow '${wf.title}' has invalid Mode.`;
+        if (!validScopes.has(wf.scope)) return `Workflow '${wf.title}' has invalid Branch Scope.`;
+        const makers = Array.isArray(wf.makers) ? wf.makers : [];
+        const checkers = Array.isArray(wf.checkers) ? wf.checkers : [];
+        const notify = Array.isArray(wf.notify) ? wf.notify : [];
+        for (const r of [...makers, ...checkers, ...notify]) {
+          if (!validRoles.has(r)) return `Workflow '${wf.title}' has unknown role '${r}'.`;
+        }
+        if (wf.phase !== "off" && (makers.length === 0 || checkers.length === 0)) {
+          return `Active rule '${wf.title}' must have at least 1 Maker and 1 Checker (or set Phase to Off / Skip).`;
+        }
+      }
+      for (const c of (parsed.connections || [])) {
+        if (!c || !ids.has(c.from) || !ids.has(c.to)) return "Every connection must link two existing rules.";
+      }
+      for (const pol of (parsed.companyPolicies || [])) {
+        if (!pol || !String(pol.title || "").trim()) return "Every company policy must have a Title.";
+        if (pol.linkedWorkflowId && !ids.has(pol.linkedWorkflowId)) {
+          return `Policy '${pol.title}' links to a deleted/unknown workflow.`;
+        }
+      }
+      return null;
+    }
+
+    function downloadSchemaJson() {
+      const blob = new Blob([JSON.stringify(schema, null, 2) + "\n"], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "maker-checker-schema.json";
+      a.click();
+      showToast("Downloaded maker-checker-schema.json");
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById("authError");
+      el.textContent = msg;
+      el.classList.add("show");
+    }
+
+    async function initCloudMode() {
+      document.getElementById("authGate").classList.add("show");
+      document.getElementById("saveBtnLabel").textContent = "Save to Cloud";
+      document.getElementById("btnDownloadJson").style.display = "";
+      document.getElementById("btnDownloadJson").onclick = downloadSchemaJson;
+      document.getElementById("brandSub").textContent = "Live Owner Control Panel · Synced to Firebase (myliberty-portal-gtlo)";
+
+      const [appMod, authMod, fsMod] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js"),
+        import("https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js")
+      ]);
+      fbMod = { ...appMod, ...authMod, ...fsMod };
+      const fbApp = fbMod.initializeApp(FIREBASE_CONFIG);
+      fbAuth = fbMod.getAuth(fbApp);
+      fbDb = fbMod.getFirestore(fbApp);
+
+      const provider = new fbMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+
+      document.getElementById("btnGoogleSignIn").onclick = async () => {
+        document.getElementById("authError").classList.remove("show");
+        try {
+          await fbMod.signInWithPopup(fbAuth, provider);
+        } catch (err) {
+          showAuthError("Sign-in failed: " + (err.message || err));
+        }
+      };
+
+      const doSignOut = async () => {
+        if (dirty && !confirm("You have unsaved changes. Sign out anyway?")) return;
+        dirty = false;
+        unsavedDot.classList.remove("show");
+        await fbMod.signOut(fbAuth);
+        location.reload();
+      };
+      document.getElementById("btnCloudSignOut").onclick = doSignOut;
+      document.getElementById("btnGateSignOut").onclick = doSignOut;
+
+      fbMod.onAuthStateChanged(fbAuth, async (user) => {
+        const errBox = document.getElementById("authError");
+        errBox.classList.remove("show");
+        if (!user) {
+          currentOwnerUser = null;
+          document.getElementById("authGate").classList.add("show");
+          document.getElementById("btnGoogleSignIn").style.display = "";
+          document.getElementById("btnGateSignOut").style.display = "none";
+          document.getElementById("btnCloudSignOut").style.display = "none";
+          return;
+        }
+        try {
+          const ref = fbMod.doc(fbDb, "appConfig", "governancePolicy");
+          const snap = await fbMod.getDoc(ref);
+          currentOwnerUser = user;
+          document.getElementById("authGate").classList.remove("show");
+          document.getElementById("btnCloudSignOut").style.display = "";
+          document.getElementById("brandSub").textContent =
+            `Live Owner Cloud Mode (${user.email}) · Synced to Firestore`;
+
+          if (snap.exists()) {
+            schema = snap.data();
+          } else {
+            const seedRes = await fetch("./seed-schema.json", { cache: "no-store" });
+            schema = seedRes.ok ? await seedRes.json() : { workflows: [], companyPolicies: [], connections: [], stickyNotes: [] };
+            showToast("Loaded starter plan — click Save to Cloud to publish to Firebase!");
+            markDirty();
+          }
+          schema.workflows = schema.workflows || [];
+          schema.companyPolicies = schema.companyPolicies || [];
+          schema.connections = schema.connections || [];
+          schema.stickyNotes = schema.stickyNotes || [];
+          renderAll();
+        } catch (err) {
+          currentOwnerUser = null;
+          document.getElementById("authGate").classList.add("show");
+          document.getElementById("btnGoogleSignIn").style.display = "none";
+          document.getElementById("btnGateSignOut").style.display = "";
+          showAuthError(
+            `Access restricted to MyLiberty Owner accounts. Signed in as ${user.email || user.uid}, which does not have Owner permission in Firestore.`
+          );
+        }
+      });
+    }
+
     async function loadSchema() {
+      if (!IS_LOCAL_SERVER) {
+        await initCloudMode();
+        return;
+      }
       try {
         const res = await fetch("/api/schema");
         if (!res.ok) throw new Error("Failed to load");
         schema = await res.json();
         schema.workflows = schema.workflows || [];
+        schema.companyPolicies = schema.companyPolicies || [];
         schema.connections = schema.connections || [];
         schema.stickyNotes = schema.stickyNotes || [];
         renderAll();
@@ -855,6 +1062,40 @@
     }
 
     async function saveSchema() {
+      const clientErr = validateSchemaClient(schema);
+      if (clientErr) {
+        showToast("Save blocked: " + clientErr);
+        alert("Could not save:\n\n" + clientErr);
+        return;
+      }
+      if (!IS_LOCAL_SERVER) {
+        if (!fbDb || !currentOwnerUser) {
+          showToast("Please sign in with your Owner Google Account first.");
+          return;
+        }
+        try {
+          const ref = fbMod.doc(fbDb, "appConfig", "governancePolicy");
+          const payload = {
+            schemaVersion: schema.schemaVersion || 1,
+            updatedAt: fbMod.serverTimestamp(),
+            updatedByUid: currentOwnerUser.uid,
+            updatedByEmail: currentOwnerUser.email || "",
+            governanceDefaults: schema.governanceDefaults || {},
+            workflows: schema.workflows || [],
+            companyPolicies: schema.companyPolicies || [],
+            connections: schema.connections || [],
+            stickyNotes: schema.stickyNotes || []
+          };
+          await fbMod.setDoc(ref, payload);
+          dirty = false;
+          unsavedDot.classList.remove("show");
+          showToast("Saved live to Firebase Cloud (/appConfig/governancePolicy)!");
+        } catch (err) {
+          showToast("Cloud save failed: " + (err.message || err));
+          alert("Cloud save failed:\n\n" + (err.message || err));
+        }
+        return;
+      }
       try {
         const res = await fetch("/api/schema", {
           method: "POST",
@@ -872,11 +1113,7 @@
         showToast("Saved directly to docs/maker-checker-schema.json!");
       } catch (e) {
         showToast("Local server unreachable (" + e.message + ") — downloading JSON backup instead.");
-        const blob = new Blob([JSON.stringify(schema, null, 2)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "maker-checker-schema.json";
-        a.click();
+        downloadSchemaJson();
       }
     }
 
