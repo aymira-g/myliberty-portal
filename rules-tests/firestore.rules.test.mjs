@@ -1060,10 +1060,41 @@ test('16. Staff Leave Requests (/staffLeaveRequests): Maker-Checker no self-appr
   await assertSucceeds(deleteDoc(doc(foDb, 'staffLeaveRequests', 'lv_fo_1')));
 });
 
-test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin excluded) & Maker-Checker verify', async () => {
+test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin excluded), Op Leader/Div Mgr/Owner verify & Maker-Checker', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_div_mgr_kota'), {
+      displayName: 'Div Manager Kota',
+      email: 'divmgr@myliberty.sch.id',
+      roles: ['division_manager'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8D7M-6G5R',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_director'), {
+      displayName: 'Branch Director',
+      email: 'director@myliberty.sch.id',
+      roles: ['director'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7D6I-5R4C',
+      badgeActive: true,
+    });
+  });
+
   const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
   const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
   const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
+  const divMgrDb = testEnv.authenticatedContext('uid_div_mgr_kota').firestore();
+  const directorDb = testEnv.authenticatedContext('uid_director').firestore();
 
   const makeClose = (branchId, dateWita, submittedByUid, submittedByName, expected, counted, note) => ({
     id: `${branchId}_${dateWita}`,
@@ -1109,10 +1140,31 @@ test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin exc
     ),
   );
 
-  // Operational Admin CANNOT read Daily Cash Close
+  // Operational Admin CANNOT read or verify Daily Cash Close
   await assertFails(getDoc(doc(opsDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10')));
+  await assertFails(
+    updateDoc(doc(opsDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_ops_kota',
+      verifiedByName: 'Siti Rahmawati',
+      verifyNote: 'Ops admin attempt',
+      updatedAt: serverTimestamp(),
+    }),
+  );
 
-  // Front Office CANNOT verify
+  // Director CAN read for province-wide visibility, but CANNOT verify
+  await assertSucceeds(getDoc(doc(directorDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10')));
+  await assertFails(
+    updateDoc(doc(directorDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_director',
+      verifiedByName: 'Branch Director',
+      verifyNote: 'Director attempt',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Front Office CANNOT self-verify
   await assertFails(
     updateDoc(doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
       status: 'VERIFIED',
@@ -1123,13 +1175,48 @@ test('17. Daily Cash Close (/dailyCashCloses): strict Finance RBAC (Op Admin exc
     }),
   );
 
-  // Owner (Executive, different person) CAN verify
+  // Operational Leader (branch Checker) CAN read and verify
+  await assertSucceeds(getDoc(doc(opLeaderDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10')));
   await assertSucceeds(
-    updateDoc(doc(ownerDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+    updateDoc(doc(opLeaderDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-10'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_op_leader_kota',
+      verifiedByName: 'Op Leader Kota',
+      verifyNote: 'Verified by Op Leader',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Division Manager (branch Checker) CAN verify another branch close
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-11'),
+      makeClose('kota_gorontalo', '2026-12-11', 'uid_fo_kota', 'Dedi Hamzah', 400000, 400000, 'Matched'),
+    ),
+  );
+  await assertSucceeds(
+    updateDoc(doc(divMgrDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-11'), {
+      status: 'VERIFIED',
+      verifiedByUid: 'uid_div_mgr_kota',
+      verifiedByName: 'Div Manager Kota',
+      verifyNote: 'Verified by Div Manager',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Owner (backup Checker, different person) CAN verify Front Office close
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-12'),
+      makeClose('kota_gorontalo', '2026-12-12', 'uid_fo_kota', 'Dedi Hamzah', 350000, 350000, 'Matched'),
+    ),
+  );
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'dailyCashCloses', 'kota_gorontalo_2026-12-12'), {
       status: 'VERIFIED',
       verifiedByUid: 'uid_owner',
       verifiedByName: 'Hendra Podungge',
-      verifyNote: 'Verified',
+      verifyNote: 'Owner backup verify',
       updatedAt: serverTimestamp(),
     }),
   );
@@ -1456,4 +1543,241 @@ test('21. /appConfig/governancePolicy: active Owner-only read/write, strict sche
       updatedByUid: 'uid_fo_kota',
     }),
   );
+});
+
+test('22. /approvalRequests (Phase 1 Maker-Checker Inbox): Maker create, Checker approve/reject, No Self-Approval, Maker withdraw, Parent read & delete denied', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_director'), {
+      displayName: 'Director',
+      email: 'director@myliberty.sch.id',
+      roles: ['director'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7D6I-5R4C',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_vice_director'), {
+      displayName: 'Vice Director',
+      email: 'vicedir@myliberty.sch.id',
+      roles: ['vice_director'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-6V5D-4I3R',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_parent_aisyah'), {
+      displayName: 'Ibu Aisyah',
+      email: 'ibu.aisyah@example.com',
+      roles: ['parent'],
+      branchIds: ['kota_gorontalo'],
+      linkedStudentIds: ['uid_child_aisyah'],
+      badgeToken: 'MLB-1P2A-3R4E',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_parent_other'), {
+      displayName: 'Bapak Other',
+      email: 'bapak.other@example.com',
+      roles: ['parent'],
+      branchIds: ['kota_gorontalo'],
+      linkedStudentIds: ['uid_other_child'],
+      badgeToken: 'MLB-5P6A-7R8E',
+      badgeActive: true,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext('uid_owner').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
+  const directorDb = testEnv.authenticatedContext('uid_director').firestore();
+  const viceDirDb = testEnv.authenticatedContext('uid_vice_director').firestore();
+  const parentAisyahDb = testEnv.authenticatedContext('uid_parent_aisyah').firestore();
+  const parentOtherDb = testEnv.authenticatedContext('uid_parent_other').firestore();
+
+  const makeReq = (overrides) => ({
+    type: 'TUITION_RECEIPT_VOID',
+    branchId: 'kota_gorontalo',
+    status: 'PENDING',
+    makerUid: 'uid_fo_kota',
+    makerName: 'Dedi Hamzah',
+    makerRoleLabel: 'Front Office',
+    targetEntityId: 'pay_001',
+    targetLabel: 'Receipt MLB-RCP-202612-001 (Aisyah)',
+    studentUid: 'uid_child_aisyah',
+    amountIdr: 250000,
+    reason: 'Duplicate cash receipt entry',
+    notifyRoles: ['owner', 'director', 'parent'],
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  // Wrong Maker role (Operational Admin) CANNOT create TUITION_RECEIPT_VOID
+  await assertFails(
+    setDoc(
+      doc(opsDb, 'approvalRequests', 'req_bad_maker'),
+      makeReq({ makerUid: 'uid_ops_kota', makerName: 'Siti Rahmawati', makerRoleLabel: 'Operational Admin' }),
+    ),
+  );
+
+  // Non-activation type CANNOT be created as LOGGED
+  await assertFails(
+    setDoc(doc(foDb, 'approvalRequests', 'req_bad_logged'), makeReq({ status: 'LOGGED' })),
+  );
+
+  // Front Office CAN create PENDING TUITION_RECEIPT_VOID
+  await assertSucceeds(
+    setDoc(doc(foDb, 'approvalRequests', 'req_void_1'), makeReq({})),
+  );
+
+  // Parent CANNOT read while PENDING
+  await assertFails(getDoc(doc(parentAisyahDb, 'approvalRequests', 'req_void_1')));
+
+  // Maker (Front Office) CANNOT self-approve
+  await assertFails(
+    updateDoc(doc(foDb, 'approvalRequests', 'req_void_1'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_fo_kota',
+      checkerName: 'Dedi Hamzah',
+      decisionNote: 'Self approve',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Director is NOT a Checker for TUITION_RECEIPT_VOID (must be Op Leader, Div Manager, or Owner)
+  await assertFails(
+    updateDoc(doc(directorDb, 'approvalRequests', 'req_void_1'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_director',
+      checkerName: 'Director',
+      decisionNote: 'Director attempt',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Operational Leader (branch Checker) CAN approve TUITION_RECEIPT_VOID
+  await assertSucceeds(
+    updateDoc(doc(opLeaderDb, 'approvalRequests', 'req_void_1'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_op_leader_kota',
+      checkerName: 'Op Leader Kota',
+      decisionNote: 'Verified duplicate receipt',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Once APPROVED, permanently locked (cannot be updated again)
+  await assertFails(
+    updateDoc(doc(ownerDb, 'approvalRequests', 'req_void_1'), {
+      status: 'REJECTED',
+      checkerUid: 'uid_owner',
+      checkerName: 'Hendra Podungge',
+      decisionNote: 'Attempted overwrite',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Parent of Aisyah CAN read APPROVED TUITION_RECEIPT_VOID for own child; other parent is DENIED
+  await assertSucceeds(getDoc(doc(parentAisyahDb, 'approvalRequests', 'req_void_1')));
+  await assertFails(getDoc(doc(parentOtherDb, 'approvalRequests', 'req_void_1')));
+
+  // Front Office creates TUITION_REFUND -> Vice Director CANNOT reject without note, CAN reject with note
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'approvalRequests', 'req_refund_1'),
+      makeReq({ type: 'TUITION_REFUND', targetLabel: 'Refund Aisyah Term 1' }),
+    ),
+  );
+  await assertFails(
+    updateDoc(doc(viceDirDb, 'approvalRequests', 'req_refund_1'), {
+      status: 'REJECTED',
+      checkerUid: 'uid_vice_director',
+      checkerName: 'Vice Director',
+      decisionNote: '',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(viceDirDb, 'approvalRequests', 'req_refund_1'), {
+      status: 'REJECTED',
+      checkerUid: 'uid_vice_director',
+      checkerName: 'Vice Director',
+      decisionNote: 'Bank transfer proof missing',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Strict No Self-Approval even for Owner: Owner submits TUITION_SPECIAL_DISCOUNT -> CANNOT self-approve, Director CAN approve
+  await assertSucceeds(
+    setDoc(
+      doc(ownerDb, 'approvalRequests', 'req_disc_1'),
+      makeReq({
+        type: 'TUITION_SPECIAL_DISCOUNT',
+        makerUid: 'uid_owner',
+        makerName: 'Hendra Podungge',
+        makerRoleLabel: 'Owner',
+        targetLabel: 'Sibling Scholarship 20%',
+      }),
+    ),
+  );
+  await assertFails(
+    updateDoc(doc(ownerDb, 'approvalRequests', 'req_disc_1'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_owner',
+      checkerName: 'Hendra Podungge',
+      decisionNote: 'Self approve attempt',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(directorDb, 'approvalRequests', 'req_disc_1'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_director',
+      checkerName: 'Director',
+      decisionNote: 'Approved scholarship',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Maker CAN withdraw own PENDING request (STUDENT_ENROLLMENT_FREEZE)
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'approvalRequests', 'req_freeze_1'),
+      makeReq({ type: 'STUDENT_ENROLLMENT_FREEZE', targetLabel: 'Freeze Aisyah 1 month' }),
+    ),
+  );
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'approvalRequests', 'req_freeze_1'), {
+      status: 'WITHDRAWN',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Operational Admin CAN create LOGGED NEW_STAFF_ACCOUNT_ACTIVATION; Parent is DENIED reading it
+  await assertSucceeds(
+    setDoc(
+      doc(opsDb, 'approvalRequests', 'req_staff_act_1'),
+      makeReq({
+        type: 'NEW_STAFF_ACCOUNT_ACTIVATION',
+        status: 'LOGGED',
+        makerUid: 'uid_ops_kota',
+        makerName: 'Siti Rahmawati',
+        makerRoleLabel: 'Operational Admin',
+        targetLabel: 'New Instructor Account',
+        studentUid: null,
+        amountIdr: null,
+        reason: 'Onboarded new Kota Gorontalo instructor',
+      }),
+    ),
+  );
+  await assertFails(getDoc(doc(parentAisyahDb, 'approvalRequests', 'req_staff_act_1')));
+
+  // Delete is strictly denied even for Owner
+  await assertFails(deleteDoc(doc(ownerDb, 'approvalRequests', 'req_void_1')));
 });

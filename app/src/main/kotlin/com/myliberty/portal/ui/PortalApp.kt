@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
@@ -105,6 +106,7 @@ import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.components.ConnectivityBanner
 import com.myliberty.portal.ui.screens.AdminManageScreen
+import com.myliberty.portal.ui.screens.ApprovalInboxScreen
 import com.myliberty.portal.ui.screens.AttendanceScreen
 import com.myliberty.portal.ui.screens.BranchEventsScreen
 import com.myliberty.portal.ui.screens.ClassManagementScreen
@@ -322,8 +324,11 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                 if (!user.canReviewStaffLeave) 0
                 else state.staffLeaveRequests.count { it.canBeReviewedBy(user) }
             }
+            val pendingApprovalsCount = remember(state.approvalRequests, user) {
+                state.approvalRequests.count { it.canBeReviewedBy(user) }
+            }
             val hasAnySidebarAlert = attendanceBadgeCount > 0 || pendingIntakeCount > 0 || atRiskCount > 0 ||
-                openMyTasksCount > 0 || pendingReviewLeaveCount > 0
+                openMyTasksCount > 0 || pendingReviewLeaveCount > 0 || pendingApprovalsCount > 0
             val canSeeTuition = user.canViewTuitionDashboard || user.isParent || (UserRole.STUDENT in user.allRoles)
             val hasWorkspaceItems = true
 
@@ -546,6 +551,18 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                         icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
                                         selected = state.activeOverlay == PortalOverlay.TUITION,
                                         onClick = { openOverlay(PortalOverlay.TUITION) },
+                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    )
+                                }
+                                if (user.isEmployee || user.isParent) {
+                                    NavigationDrawerItem(
+                                        label = { Text(if (user.isEmployee) "Approval Inbox" else "Approved Notices") },
+                                        icon = { Icon(Icons.Filled.FactCheck, contentDescription = null) },
+                                        badge = if (pendingApprovalsCount > 0) {
+                                            { Badge { Text(pendingApprovalsCount.toString()) } }
+                                        } else null,
+                                        selected = state.activeOverlay == PortalOverlay.APPROVAL_INBOX,
+                                        onClick = { openOverlay(PortalOverlay.APPROVAL_INBOX) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
@@ -802,6 +819,16 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onRemoveStudent = viewModel::removeStudentFromClass,
                                                 onTransferStudent = viewModel::transferStudentBetweenClasses,
                                                 onSetSubstitute = viewModel::setSubstituteInstructor
+                                            )
+                                            "overlay_${PortalOverlay.APPROVAL_INBOX.name}" -> ApprovalInboxScreen(
+                                                user = user,
+                                                users = state.demoUsers,
+                                                requests = state.approvalRequests,
+                                                isLiveFirebaseSession = state.isLiveFirebaseSession,
+                                                onBack = viewModel::closeAllOverlays,
+                                                onSubmitRequest = viewModel::submitApprovalRequest,
+                                                onReviewRequest = viewModel::reviewApprovalRequest,
+                                                onWithdrawRequest = viewModel::withdrawApprovalRequest
                                             )
                                             "overlay_${PortalOverlay.STAFF_TASKS.name}" -> StaffTasksScreen(
                                                 user = user,

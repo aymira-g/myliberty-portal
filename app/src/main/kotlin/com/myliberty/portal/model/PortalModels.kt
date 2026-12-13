@@ -100,9 +100,9 @@ enum class UserRole(
     val canManageTuition: Boolean
         get() = this in setOf(OWNER, FRONT_OFFICE)
 
-    /** Can view branch/province tuition dashboard (Owner, Executives, Front Office). */
+    /** Can view branch/province tuition & Daily Cash Close dashboard (Operational Admin strictly excluded). */
     val canViewTuitionDashboard: Boolean
-        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, FRONT_OFFICE)
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, FRONT_OFFICE, OPERATIONAL_LEADER, DIVISION_MANAGER)
 
     /** Can record Student Academic Progress Reports (Owner, Instructor Leader, Instructor). */
     val canRecordProgressReport: Boolean
@@ -772,10 +772,17 @@ data class DailyCashClose(
     val verifyNote: String = "",
     val createdAtLabel: String
 ) {
-    /** Maker-Checker: Executives (Owner, Director, Vice Director) can verify a submitted close, NEVER their own. */
+    /**
+     * Maker-Checker: Branch-scoped Operational Leader, Division Manager, or Owner (backup) can verify
+     * a submitted Daily Cash Close (Operational Admin excluded; NEVER their own).
+     * Owner, Director, and Vice Director have province-wide visibility (notified).
+     */
     fun canBeVerifiedBy(user: PortalUser): Boolean {
         if (status != CashCloseStatus.SUBMITTED) return false
-        if (!user.canViewAllBranches) return false
+        val isAuthorizedVerifier = user.isOwner ||
+            ((UserRole.OPERATIONAL_LEADER in user.allRoles || UserRole.DIVISION_MANAGER in user.allRoles) &&
+                branch in user.allBranches)
+        if (!isAuthorizedVerifier) return false
         return !user.matchesUid(submittedByUid)
     }
 }
@@ -894,5 +901,189 @@ data class BranchEvent(
         if (!classesSuspended) return false
         if (dateYmd < startDateWita || dateYmd > endDateWita) return false
         return branch == null || targetBranch == null || branch == targetBranch
+    }
+}
+
+enum class ApprovalRequestType(
+    val id: String,
+    val label: String,
+    val domainLabel: String,
+    val isLoggedMode: Boolean,
+    val makerRoles: Set<UserRole>,
+    val checkerRoles: Set<UserRole>,
+    val notifyRoles: Set<UserRole>,
+    val notifyParentOnApprove: Boolean,
+    val requiresAmountIdr: Boolean,
+    val targetsUserAccount: Boolean
+) {
+    TUITION_RECEIPT_VOID(
+        id = "TUITION_RECEIPT_VOID",
+        label = "Tuition Receipt Void",
+        domainLabel = "Finance",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.FRONT_OFFICE, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.OPERATIONAL_LEADER, UserRole.DIVISION_MANAGER, UserRole.OWNER),
+        notifyRoles = setOf(UserRole.VICE_DIRECTOR, UserRole.DIRECTOR, UserRole.OWNER),
+        notifyParentOnApprove = true,
+        requiresAmountIdr = true,
+        targetsUserAccount = false
+    ),
+    TUITION_REFUND(
+        id = "TUITION_REFUND",
+        label = "Tuition Refund",
+        domainLabel = "Finance",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.FRONT_OFFICE, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.VICE_DIRECTOR, UserRole.DIRECTOR, UserRole.OWNER),
+        notifyRoles = setOf(UserRole.OPERATIONAL_LEADER, UserRole.OWNER, UserRole.DIVISION_MANAGER),
+        notifyParentOnApprove = true,
+        requiresAmountIdr = true,
+        targetsUserAccount = false
+    ),
+    TUITION_SPECIAL_DISCOUNT(
+        id = "TUITION_SPECIAL_DISCOUNT",
+        label = "Tuition Special Discount",
+        domainLabel = "Finance",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.OPERATIONAL_LEADER, UserRole.DIVISION_MANAGER, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.DIRECTOR, UserRole.OWNER),
+        notifyRoles = setOf(UserRole.VICE_DIRECTOR, UserRole.DIVISION_MANAGER),
+        notifyParentOnApprove = true,
+        requiresAmountIdr = true,
+        targetsUserAccount = false
+    ),
+    STAFF_ACCOUNT_DEACTIVATION(
+        id = "STAFF_ACCOUNT_DEACTIVATION",
+        label = "Staff Account Deactivation",
+        domainLabel = "Staff",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.OPERATIONAL_ADMIN, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR),
+        notifyRoles = setOf(UserRole.DIVISION_MANAGER, UserRole.OPERATIONAL_LEADER, UserRole.INSTRUCTOR_LEADER),
+        notifyParentOnApprove = false,
+        requiresAmountIdr = false,
+        targetsUserAccount = true
+    ),
+    NEW_STAFF_ACCOUNT_ACTIVATION(
+        id = "NEW_STAFF_ACCOUNT_ACTIVATION",
+        label = "New Staff Account Activation",
+        domainLabel = "Staff",
+        isLoggedMode = true,
+        makerRoles = setOf(UserRole.OPERATIONAL_ADMIN, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR),
+        notifyRoles = setOf(UserRole.DIVISION_MANAGER, UserRole.OPERATIONAL_LEADER, UserRole.INSTRUCTOR_LEADER),
+        notifyParentOnApprove = false,
+        requiresAmountIdr = false,
+        targetsUserAccount = true
+    ),
+    STUDENT_WITHDRAWAL(
+        id = "STUDENT_WITHDRAWAL",
+        label = "Student Withdrawal",
+        domainLabel = "Students",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.FRONT_OFFICE, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.VICE_DIRECTOR, UserRole.DIRECTOR, UserRole.OWNER),
+        notifyRoles = setOf(UserRole.INSTRUCTOR_LEADER),
+        notifyParentOnApprove = false,
+        requiresAmountIdr = false,
+        targetsUserAccount = true
+    ),
+    STUDENT_ENROLLMENT_FREEZE(
+        id = "STUDENT_ENROLLMENT_FREEZE",
+        label = "Student Enrollment Freeze",
+        domainLabel = "Students",
+        isLoggedMode = false,
+        makerRoles = setOf(UserRole.FRONT_OFFICE, UserRole.OWNER),
+        checkerRoles = setOf(UserRole.OWNER, UserRole.OPERATIONAL_ADMIN),
+        notifyRoles = setOf(UserRole.INSTRUCTOR_LEADER),
+        notifyParentOnApprove = true,
+        requiresAmountIdr = false,
+        targetsUserAccount = true
+    );
+
+    fun canBeSubmittedBy(user: PortalUser, branch: Branch): Boolean {
+        if (!user.badgeActive) return false
+        if (user.isOwner) return true
+        if (user.allRoles.none { it in makerRoles }) return false
+        return user.canViewAllBranches || branch in user.allBranches
+    }
+
+    companion object {
+        fun fromId(raw: String?): ApprovalRequestType? =
+            entries.firstOrNull { it.id == raw }
+    }
+}
+
+enum class ApprovalRequestStatus(val id: String, val label: String) {
+    PENDING("PENDING", "Pending"),
+    APPROVED("APPROVED", "Approved"),
+    REJECTED("REJECTED", "Rejected"),
+    WITHDRAWN("WITHDRAWN", "Withdrawn"),
+    LOGGED("LOGGED", "Logged")
+}
+
+/**
+ * Phase 1 unified Maker-Checker Approval Request stored in `/approvalRequests/{id}`.
+ * Enforces strict Maker != Checker identity separation across both `uid` and `claimedFromUid`,
+ * same-branch scoping for branch leaders, and child-only approved visibility for Parents.
+ */
+data class ApprovalRequest(
+    val id: String,
+    val type: ApprovalRequestType,
+    val branch: Branch,
+    val status: ApprovalRequestStatus = ApprovalRequestStatus.PENDING,
+    val makerUid: String,
+    val makerClaimedFromUid: String? = null,
+    val makerName: String,
+    val makerRoleLabel: String,
+    val targetEntityId: String? = null,
+    val targetLabel: String,
+    val studentUid: String? = null,
+    val amountIdr: Long? = null,
+    val reason: String,
+    val checkerUid: String? = null,
+    val checkerName: String? = null,
+    val decisionNote: String = "",
+    val createdAtLabel: String,
+    val createdAtMillis: Long = 0L,
+    val decidedAtLabel: String? = null
+) {
+    val isPending: Boolean get() = status == ApprovalRequestStatus.PENDING
+
+    fun isOverdue(nowMillis: Long): Boolean =
+        isPending && createdAtMillis > 0L && (nowMillis - createdAtMillis) >= 48L * 60L * 60L * 1000L
+
+    fun isMaker(user: PortalUser): Boolean =
+        user.matchesUid(makerUid) || (!makerClaimedFromUid.isNullOrBlank() && user.matchesUid(makerClaimedFromUid))
+
+    fun canBeReviewedBy(user: PortalUser): Boolean {
+        if (!user.badgeActive || status != ApprovalRequestStatus.PENDING) return false
+        if (isMaker(user)) return false
+        val roleMatches = user.allRoles.any { it in type.checkerRoles }
+        if (!roleMatches) return false
+        return user.canViewAllBranches || branch in user.allBranches
+    }
+
+    fun canBeWithdrawnBy(user: PortalUser): Boolean =
+        user.badgeActive && status == ApprovalRequestStatus.PENDING && (isMaker(user) || user.isOwner)
+
+    fun isNotifiedTo(user: PortalUser): Boolean {
+        if (!user.badgeActive) return false
+        if (user.isEmployee) {
+            val roleMatches = user.allRoles.any { it in type.notifyRoles }
+            if (!roleMatches) return false
+            return user.canViewAllBranches || user.hasProvinceWideAcademicScope || branch in user.allBranches
+        }
+        if (user.isParent && type.notifyParentOnApprove && status == ApprovalRequestStatus.APPROVED) {
+            return !studentUid.isNullOrBlank() && studentUid in user.linkedStudentIds
+        }
+        return false
+    }
+
+    fun isVisibleTo(user: PortalUser): Boolean {
+        if (!user.badgeActive) return false
+        if (user.canViewAllBranches || user.hasProvinceWideAcademicScope) return true
+        if (user.isEmployee) return branch in user.allBranches
+        return isNotifiedTo(user)
     }
 }

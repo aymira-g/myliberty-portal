@@ -2,6 +2,8 @@ package com.myliberty.portal.ui
 
 import androidx.lifecycle.viewModelScope
 import com.myliberty.portal.model.AcademicLevel
+import com.myliberty.portal.model.ApprovalRequestStatus
+import com.myliberty.portal.model.ApprovalRequestType
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchEventAudience
 import com.myliberty.portal.model.BranchEventType
@@ -717,6 +719,168 @@ fun PortalViewModel.setSubstituteInstructor(classId: String, substituteUid: Stri
                 persistOfflineCache()
             } else {
                 latestAudit?.let { runCatching { firebaseSync.syncAuditLog(it, updated.branch.id) } }
+            }
+        }
+    }
+}
+
+fun PortalViewModel.submitApprovalRequest(
+    type: ApprovalRequestType,
+    branch: Branch,
+    targetEntityId: String?,
+    targetLabel: String,
+    studentUid: String?,
+    amountIdr: Long?,
+    reason: String
+) {
+    val state = _uiState.value
+    val user = state.currentUser ?: return
+    val created = repository.submitApprovalRequest(
+        actor = user,
+        type = type,
+        branch = branch,
+        targetEntityId = targetEntityId,
+        targetLabel = targetLabel,
+        studentUid = studentUid,
+        amountIdr = amountIdr,
+        reason = reason
+    )
+    if (created == null) {
+        _uiState.update {
+            it.copy(bannerMessage = "Could not submit ${type.label}. Check permissions, target, amount, and reason (min 3 chars).")
+        }
+        return
+    }
+    val latestAudit = repository.auditLogs.firstOrNull()
+    _uiState.update {
+        it.copy(
+            approvalRequests = repository.approvalRequests.toList(),
+            auditLogs = repository.auditLogs.toList(),
+            bannerMessage = if (created.status == ApprovalRequestStatus.LOGGED) {
+                "${type.label} logged for ${branch.displayName} (leadership notified)."
+            } else {
+                "${type.label} submitted for Maker-Checker review!"
+            }
+        )
+    }
+    if (state.isLiveFirebaseSession) {
+        viewModelScope.launch {
+            val res = firebaseSync.createApprovalRequest(created)
+            if (res.isFailure) {
+                repository.rollbackCreatedApprovalRequest(created.id, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        approvalRequests = repository.approvalRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save ${type.label} to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
+                }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, created.branch.id) } ?: Result.success(Unit)
+            if (auditRes.isFailure) {
+                _uiState.update {
+                    it.copy(bannerMessage = "${type.label} saved, but audit log failed to sync.")
+                }
+            }
+        }
+    }
+}
+
+fun PortalViewModel.reviewApprovalRequest(
+    requestId: String,
+    approve: Boolean,
+    decisionNote: String
+) {
+    val state = _uiState.value
+    val user = state.currentUser ?: return
+    val previous = repository.approvalRequests.firstOrNull { it.id == requestId } ?: return
+    val updated = repository.reviewApprovalRequest(user, requestId, approve, decisionNote)
+    if (updated == null) {
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (!approve && decisionNote.trim().length < 2) {
+                    "Please enter a short rejection reason (at least 2 characters)."
+                } else {
+                    "You are not allowed to review this request (check Checker role, branch, and No Self-Approval)."
+                }
+            )
+        }
+        return
+    }
+    val latestAudit = repository.auditLogs.firstOrNull()
+    _uiState.update {
+        it.copy(
+            approvalRequests = repository.approvalRequests.toList(),
+            auditLogs = repository.auditLogs.toList(),
+            bannerMessage = if (approve) {
+                "Approved: ${updated.type.label} (${updated.targetLabel})"
+            } else {
+                "Rejected: ${updated.type.label} (${updated.targetLabel})"
+            }
+        )
+    }
+    if (state.isLiveFirebaseSession) {
+        viewModelScope.launch {
+            val res = firebaseSync.reviewApprovalRequest(
+                requestId = updated.id,
+                approve = approve,
+                checkerName = user.displayName,
+                decisionNote = updated.decisionNote
+            )
+            if (res.isFailure) {
+                repository.rollbackUpdatedApprovalRequest(previous, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        approvalRequests = repository.approvalRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not save review to Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
+                }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+            if (auditRes.isFailure) {
+                _uiState.update {
+                    it.copy(bannerMessage = "Decision saved, but audit log failed to sync.")
+                }
+            }
+        }
+    }
+}
+
+fun PortalViewModel.withdrawApprovalRequest(requestId: String) {
+    val state = _uiState.value
+    val user = state.currentUser ?: return
+    val previous = repository.approvalRequests.firstOrNull { it.id == requestId } ?: return
+    val updated = repository.withdrawApprovalRequest(user, requestId) ?: return
+    val latestAudit = repository.auditLogs.firstOrNull()
+    _uiState.update {
+        it.copy(
+            approvalRequests = repository.approvalRequests.toList(),
+            auditLogs = repository.auditLogs.toList(),
+            bannerMessage = "Withdrew ${updated.type.label} (${updated.targetLabel})."
+        )
+    }
+    if (state.isLiveFirebaseSession) {
+        viewModelScope.launch {
+            val res = firebaseSync.withdrawApprovalRequest(updated.id)
+            if (res.isFailure) {
+                repository.rollbackUpdatedApprovalRequest(previous, latestAudit?.id)
+                _uiState.update {
+                    it.copy(
+                        approvalRequests = repository.approvalRequests.toList(),
+                        auditLogs = repository.auditLogs.toList(),
+                        bannerMessage = "Could not withdraw request in Firebase — reverted: ${res.exceptionOrNull()?.localizedMessage ?: "rejected"}"
+                    )
+                }
+                return@launch
+            }
+            val auditRes = latestAudit?.let { firebaseSync.syncAuditLog(it, updated.branch.id) } ?: Result.success(Unit)
+            if (auditRes.isFailure) {
+                _uiState.update {
+                    it.copy(bannerMessage = "Request withdrawn, but audit log failed to sync.")
+                }
             }
         }
     }

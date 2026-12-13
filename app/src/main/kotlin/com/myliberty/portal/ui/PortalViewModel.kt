@@ -12,6 +12,7 @@ import com.myliberty.portal.data.PortalRepository
 import com.myliberty.portal.export.ParsedRosterRow
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
+import com.myliberty.portal.model.ApprovalRequest
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
@@ -65,6 +66,7 @@ enum class PortalTab(val label: String) {
 }
 
 enum class PortalOverlay(val title: String) {
+    APPROVAL_INBOX("Approval Inbox"),
     STAFF_TASKS("Tasks & Directives"),
     STAFF_LEAVE("Staff Leave"),
     CLASS_MANAGEMENT("Class Batches"),
@@ -119,6 +121,7 @@ data class PortalUiState(
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
     val teachingMaterials: List<TeachingMaterial> = emptyList(),
     val branchEvents: List<BranchEvent> = emptyList(),
+    val approvalRequests: List<ApprovalRequest> = emptyList(),
     val lastOfflineCacheLabel: String? = null,
     val localSandboxHost: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -151,7 +154,8 @@ class PortalViewModel(
             staffLeaveRequests = repository.staffLeaveRequests.toList(),
             dailyCashCloses = repository.dailyCashCloses.toList(),
             teachingMaterials = repository.teachingMaterials.toList(),
-            branchEvents = repository.branchEvents.toList()
+            branchEvents = repository.branchEvents.toList(),
+            approvalRequests = repository.approvalRequests.toList()
         )
     )
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
@@ -202,6 +206,7 @@ class PortalViewModel(
                 timetable = repository.timetableEntries.toList(),
                 announcements = repository.announcements.toList(),
                 branchEvents = repository.branchEvents.toList(),
+                approvalRequests = repository.approvalRequests.toList(),
                 staffTasks = repository.staffTasks.toList(),
                 lastOfflineCacheLabel = cached?.savedAtLabel ?: it.lastOfflineCacheLabel
             )
@@ -328,7 +333,8 @@ class PortalViewModel(
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
                 dailyCashCloses = repository.dailyCashCloses.toList(),
                 teachingMaterials = repository.teachingMaterials.toList(),
-                branchEvents = repository.branchEvents.toList()
+                branchEvents = repository.branchEvents.toList(),
+                approvalRequests = repository.approvalRequests.toList()
             )
         }
     }
@@ -551,7 +557,8 @@ class PortalViewModel(
                 staffLeaveRequests = repository.staffLeaveRequests.toList(),
                 dailyCashCloses = repository.dailyCashCloses.toList(),
                 teachingMaterials = repository.teachingMaterials.toList(),
-                branchEvents = repository.branchEvents.toList()
+                branchEvents = repository.branchEvents.toList(),
+                approvalRequests = repository.approvalRequests.toList()
             )
         }
     }
@@ -1410,6 +1417,7 @@ class PortalViewModel(
                         dailyCashCloses = repository.dailyCashCloses.toList(),
                         teachingMaterials = repository.teachingMaterials.toList(),
                         branchEvents = repository.branchEvents.toList(),
+                approvalRequests = repository.approvalRequests.toList(),
                         bannerMessage = "Synced live from Firebase (${snapshot.timetables.size} classes, ${snapshot.studentAttendance.size} check-ins)"
                     )
                 }

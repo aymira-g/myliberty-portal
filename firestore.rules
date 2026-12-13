@@ -316,6 +316,28 @@ rules_version = '2';
 //   - connections: list | null (optional, <= 100 items)
 //   - stickyNotes: list | null (optional, <= 50 items)
 //
+// Collection: approvalRequests (Phase 1 Maker-Checker Approval Inbox — NO DELETE)
+// Document ID: requestId
+// Fields:
+//   - type: string (required, immutable; 1 of 7 exact workflow types)
+//   - branchId: string (required, immutable; one of the 6 equal Gorontalo branches)
+//   - status: string (required; PENDING on create, or LOGGED for NEW_STAFF_ACCOUNT_ACTIVATION; PENDING -> APPROVED | REJECTED | WITHDRAWN)
+//   - makerUid: string (required, 1..128 chars, == request.auth.uid on create, immutable)
+//   - makerClaimedFromUid: string | null (optional/nullable, 1..128 chars, immutable)
+//   - makerName: string (required, 1..100 chars, immutable)
+//   - makerRoleLabel: string (required, 1..100 chars, immutable)
+//   - targetEntityId: string | null (optional/nullable, 1..128 chars, immutable)
+//   - targetLabel: string (required, 1..160 chars, immutable)
+//   - studentUid: string | null (optional/nullable, 1..128 chars, immutable)
+//   - amountIdr: int | null (optional/nullable, 0..100000000, immutable)
+//   - reason: string (required, 3..400 chars, immutable)
+//   - notifyRoles: list<string> | null (optional/nullable, <= 10 valid roles, immutable)
+//   - checkerUid: string | null (absent/null on create; == request.auth.uid on approve/reject)
+//   - checkerName: string | null (absent/null on create; 1..100 chars on approve/reject)
+//   - decisionNote: string | null (absent/null on create; 0..300 chars, required 2..300 chars on REJECTED)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - decidedAt: timestamp | null (absent/null on create; == request.time on update)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -1637,11 +1659,14 @@ service cloud.firestore {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
       let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
       let roles = 'roles' in u && u.roles is list ? u.roles : [];
       let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
       return userExists &&
+             isActive &&
              (roles.hasAny(['owner', 'director', 'vice_director']) ||
-              ('front_office' in roles && branchId in branches));
+              (roles.hasAny(['front_office', 'operational_leader', 'division_manager']) &&
+               branchId in branches));
     }
 
     function canCreateDailyCashClose(branchId) {
@@ -1659,12 +1684,17 @@ service cloud.firestore {
       let userExists = request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
       let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
       let roles = 'roles' in u && u.roles is list ? u.roles : [];
-      let isExec = roles.hasAny(['owner', 'director', 'vice_director']);
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isAuthorizedVerifier =
+        'owner' in roles ||
+        (roles.hasAny(['operational_leader', 'division_manager']) &&
+         existing.branchId in branches);
       let isNotSelf = request.auth != null &&
         request.auth.uid != existing.submittedByUid &&
         (!('claimedFromUid' in u) || u.claimedFromUid != existing.submittedByUid);
-      return userExists && isExec && isNotSelf;
+      return userExists && isActive && isAuthorizedVerifier && isNotSelf;
     }
 
     function isValidTeachingMaterial(data, materialId) {
@@ -1868,6 +1898,158 @@ service cloud.firestore {
               data.stickyNotes == null ||
               (data.stickyNotes is list &&
                data.stickyNotes.size() <= 50));
+    }
+
+    function isValidApprovalRequest(data) {
+      return hasOnlyAllowedFields([
+               'type', 'branchId', 'status',
+               'makerUid', 'makerClaimedFromUid', 'makerName', 'makerRoleLabel',
+               'targetEntityId', 'targetLabel', 'studentUid', 'amountIdr', 'reason',
+               'notifyRoles',
+               'checkerUid', 'checkerName', 'decisionNote',
+               'createdAt', 'decidedAt'
+             ]) &&
+             hasRequiredFields([
+               'type', 'branchId', 'status',
+               'makerUid', 'makerName', 'makerRoleLabel',
+               'targetLabel', 'reason', 'createdAt'
+             ]) &&
+             data.type is string &&
+             data.type in [
+               'TUITION_RECEIPT_VOID',
+               'TUITION_REFUND',
+               'TUITION_SPECIAL_DISCOUNT',
+               'STAFF_ACCOUNT_DEACTIVATION',
+               'NEW_STAFF_ACCOUNT_ACTIVATION',
+               'STUDENT_WITHDRAWAL',
+               'STUDENT_ENROLLMENT_FREEZE'
+             ] &&
+             isValidBranchId(data.branchId) &&
+             data.status is string &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'LOGGED'] &&
+             validStringLength(data.makerUid, 1, 128) &&
+             (!('makerClaimedFromUid' in data) ||
+              data.makerClaimedFromUid == null ||
+              validStringLength(data.makerClaimedFromUid, 1, 128)) &&
+             validStringLength(data.makerName, 1, 100) &&
+             validStringLength(data.makerRoleLabel, 1, 100) &&
+             (!('targetEntityId' in data) ||
+              data.targetEntityId == null ||
+              validStringLength(data.targetEntityId, 1, 128)) &&
+             validStringLength(data.targetLabel, 1, 160) &&
+             (!('studentUid' in data) ||
+              data.studentUid == null ||
+              validStringLength(data.studentUid, 1, 128)) &&
+             (!('amountIdr' in data) ||
+              data.amountIdr == null ||
+              (data.amountIdr is int &&
+               data.amountIdr >= 0 &&
+               data.amountIdr <= 100000000)) &&
+             validStringLength(data.reason, 3, 400) &&
+             (!('notifyRoles' in data) ||
+              data.notifyRoles == null ||
+              (data.notifyRoles is list &&
+               data.notifyRoles.size() <= 10 &&
+               data.notifyRoles.hasOnly(allValidRoles()))) &&
+             (!('checkerUid' in data) ||
+              data.checkerUid == null ||
+              validStringLength(data.checkerUid, 1, 128)) &&
+             (!('checkerName' in data) ||
+              data.checkerName == null ||
+              validStringLength(data.checkerName, 1, 100)) &&
+             (!('decisionNote' in data) ||
+              data.decisionNote == null ||
+              validStringLength(data.decisionNote, 0, 300)) &&
+             data.createdAt is timestamp &&
+             (!('decidedAt' in data) ||
+              data.decidedAt == null ||
+              data.decidedAt is timestamp);
+    }
+
+    function canReadApprovalRequest(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isProvinceReader = roles.hasAny(['owner', 'director', 'vice_director', 'instructor_leader']);
+      let isBranchStaffReader =
+        roles.hasAny(['front_office', 'operational_leader', 'operational_admin', 'division_manager', 'instructor']) &&
+        existing.branchId in branches;
+      let isApprovedParentReader =
+        'parent' in roles &&
+        existing.status == 'APPROVED' &&
+        existing.type in [
+          'TUITION_RECEIPT_VOID',
+          'TUITION_REFUND',
+          'TUITION_SPECIAL_DISCOUNT',
+          'STUDENT_ENROLLMENT_FREEZE'
+        ] &&
+        'studentUid' in existing &&
+        existing.studentUid != null &&
+        'linkedStudentIds' in u &&
+        u.linkedStudentIds is list &&
+        existing.studentUid in u.linkedStudentIds;
+      return userExists &&
+             isActive &&
+             (isProvinceReader || isBranchStaffReader || isApprovedParentReader);
+    }
+
+    function canCreateApprovalRequest(reqType, branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             isActive &&
+             ('owner' in roles ||
+              (branchId in branches &&
+               ((reqType in [
+                   'TUITION_RECEIPT_VOID',
+                   'TUITION_REFUND',
+                   'STUDENT_WITHDRAWAL',
+                   'STUDENT_ENROLLMENT_FREEZE'
+                 ] && 'front_office' in roles) ||
+                (reqType == 'TUITION_SPECIAL_DISCOUNT' &&
+                 roles.hasAny(['operational_leader', 'division_manager'])) ||
+                (reqType in [
+                   'STAFF_ACCOUNT_DEACTIVATION',
+                   'NEW_STAFF_ACCOUNT_ACTIVATION'
+                 ] && 'operational_admin' in roles))));
+    }
+
+    function canDecideApprovalRequest(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isNotSelf = request.auth != null &&
+        request.auth.uid != existing.makerUid &&
+        (!('claimedFromUid' in u) || u.claimedFromUid != existing.makerUid) &&
+        (!('makerClaimedFromUid' in existing) ||
+         existing.makerClaimedFromUid == null ||
+         request.auth.uid != existing.makerClaimedFromUid);
+      let isAuthorizedChecker =
+        'owner' in roles ||
+        (existing.type == 'TUITION_RECEIPT_VOID' &&
+         roles.hasAny(['operational_leader', 'division_manager']) &&
+         existing.branchId in branches) ||
+        (existing.type in [
+           'TUITION_REFUND',
+           'STAFF_ACCOUNT_DEACTIVATION',
+           'NEW_STAFF_ACCOUNT_ACTIVATION',
+           'STUDENT_WITHDRAWAL'
+         ] && roles.hasAny(['director', 'vice_director'])) ||
+        (existing.type == 'TUITION_SPECIAL_DISCOUNT' && 'director' in roles) ||
+        (existing.type == 'STUDENT_ENROLLMENT_FREEZE' &&
+         'operational_admin' in roles &&
+         existing.branchId in branches);
+      return userExists && isActive && isNotSelf && isAuthorizedChecker;
     }
 
     // ===============================================================
@@ -2402,9 +2584,9 @@ service cloud.firestore {
     // 16. /dailyCashCloses/{closeId} (Front Office Daily Cash Close)
     // ===============================================================
     match /dailyCashCloses/{closeId} {
-      // Executives read all 6 equal Gorontalo branches; front_office reads only
-      // their assigned branches. operational_admin, students, parents, and
-      // instructors are strictly excluded.
+      // Executives (owner, director, vice_director) read all 6 equal Gorontalo branches;
+      // branch-scoped front_office, operational_leader, and division_manager read their
+      // assigned branches. operational_admin, students, parents, and instructors are excluded.
       allow read: if canReadDailyCashClose(resource.data.branchId);
 
       // STRICT: ONLY owner (any of the 6 equal Gorontalo branches) or front_office
@@ -2421,9 +2603,9 @@ service cloud.firestore {
                        request.resource.data.updatedAt == request.time &&
                        canCreateDailyCashClose(request.resource.data.branchId);
 
-      // STRICT MAKER-CHECKER (NO SELF-APPROVAL): ONLY Executives (owner, director,
-      // vice_director) who did NOT submit the cash close may verify it, transitioning
-      // SUBMITTED -> VERIFIED and touching only verification fields + updatedAt.
+      // STRICT MAKER-CHECKER (NO SELF-APPROVAL): ONLY active owner (any branch, backup
+      // checker) or active branch-scoped operational_leader / division_manager who did NOT
+      // submit the cash close may verify it (SUBMITTED -> VERIFIED). operational_admin is excluded.
       allow update: if isAuthenticated() &&
                        isValidDailyCashClose(request.resource.data, closeId) &&
                        resource.data.status == 'SUBMITTED' &&
@@ -2512,7 +2694,69 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 20. Default Deny Catch-All
+    // 20. /approvalRequests/{requestId} (Phase 1 Maker-Checker Inbox)
+    // ===============================================================
+    match /approvalRequests/{requestId} {
+      // Active Executives & Instructor Leader read all 6 equal Gorontalo branches;
+      // active branch staff read requests in their assigned branch(es);
+      // active Parents read ONLY APPROVED tuition/freeze requests for their linked child(ren).
+      allow read: if canReadApprovalRequest(resource.data);
+
+      // Authorized Maker per workflow type submits PENDING (or LOGGED for NEW_STAFF_ACCOUNT_ACTIVATION).
+      allow create: if isAuthenticated() &&
+                       isValidApprovalRequest(request.resource.data) &&
+                       request.resource.data.makerUid == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       (request.resource.data.status == 'PENDING' ||
+                        (request.resource.data.type == 'NEW_STAFF_ACCOUNT_ACTIVATION' &&
+                         request.resource.data.status == 'LOGGED')) &&
+                       (!('checkerUid' in request.resource.data) ||
+                        request.resource.data.checkerUid == null) &&
+                       (!('checkerName' in request.resource.data) ||
+                        request.resource.data.checkerName == null) &&
+                       (!('decisionNote' in request.resource.data) ||
+                        request.resource.data.decisionNote == null) &&
+                       (!('decidedAt' in request.resource.data) ||
+                        request.resource.data.decidedAt == null) &&
+                       canCreateApprovalRequest(
+                         request.resource.data.type,
+                         request.resource.data.branchId
+                       );
+
+      // Only PENDING requests may transition:
+      // - Case A: Authorized Checker (strict No Self-Approval) -> APPROVED or REJECTED (note required on REJECTED).
+      // - Case B: Maker or active Owner -> WITHDRAWN.
+      // Once APPROVED, REJECTED, WITHDRAWN, or LOGGED, the record is permanently locked.
+      allow update: if isAuthenticated() &&
+                       isValidApprovalRequest(request.resource.data) &&
+                       areImmutableFieldsUnchanged([
+                         'type', 'branchId', 'makerUid', 'makerClaimedFromUid', 'makerName',
+                         'makerRoleLabel', 'targetEntityId', 'targetLabel', 'studentUid',
+                         'amountIdr', 'reason', 'notifyRoles', 'createdAt'
+                       ]) &&
+                       resource.data.status == 'PENDING' &&
+                       request.resource.data.decidedAt == request.time &&
+                       (
+                         (request.resource.data.status in ['APPROVED', 'REJECTED'] &&
+                          request.resource.data.checkerUid == request.auth.uid &&
+                          (request.resource.data.status == 'APPROVED' ||
+                           ('decisionNote' in request.resource.data &&
+                            validStringLength(request.resource.data.decisionNote, 2, 300))) &&
+                          canDecideApprovalRequest(resource.data)) ||
+                         (request.resource.data.status == 'WITHDRAWN' &&
+                          (request.auth.uid == resource.data.makerUid || isActiveOwner()) &&
+                          (!('checkerUid' in request.resource.data) ||
+                           request.resource.data.checkerUid == null) &&
+                          (!('checkerName' in request.resource.data) ||
+                           request.resource.data.checkerName == null))
+                       );
+
+      // Audit-locked: approval requests may never be deleted.
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 21. Default Deny Catch-All
     // ===============================================================
     match /{document=**} {
       allow read, write: if false;

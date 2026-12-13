@@ -6,6 +6,9 @@ import com.myliberty.portal.export.StudentProgressAnalyzer
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.ApprovalRequest
+import com.myliberty.portal.model.ApprovalRequestStatus
+import com.myliberty.portal.model.ApprovalRequestType
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
@@ -75,6 +78,7 @@ class PortalRepository {
     val dailyCashCloses: MutableList<DailyCashClose> = PilotSeedData.dailyCashCloses(yesterday)
     val teachingMaterials: MutableList<TeachingMaterial> = PilotSeedData.teachingMaterials(today)
     val branchEvents: MutableList<BranchEvent> = PilotSeedData.branchEvents(today)
+    val approvalRequests: MutableList<ApprovalRequest> = mutableListOf()
 
     fun findUserByEmail(email: String): PortalUser? {
         return demoUsers.firstOrNull { it.email.equals(email.trim(), ignoreCase = true) }
@@ -115,6 +119,7 @@ class PortalRepository {
         teachingMaterials.clear()
         branchEvents.clear()
         branchEvents.addAll(cachedBranchEvents.filter { it.isVisibleTo(user) })
+        approvalRequests.clear()
     }
 
     /**
@@ -153,6 +158,7 @@ class PortalRepository {
         teachingMaterials.addAll(PilotSeedData.teachingMaterials(today))
         branchEvents.clear()
         branchEvents.addAll(PilotSeedData.branchEvents(today))
+        approvalRequests.clear()
     }
 
     /**
@@ -192,6 +198,8 @@ class PortalRepository {
         teachingMaterials.addAll(snapshot.teachingMaterials)
         branchEvents.clear()
         branchEvents.addAll(snapshot.branchEvents)
+        approvalRequests.clear()
+        approvalRequests.addAll(snapshot.approvalRequests)
     }
 
     fun clearLastScanLock(badgeToken: String) {
@@ -2216,6 +2224,122 @@ class PortalRepository {
         if (timetableEntries.none { it.id == removed.id }) {
             timetableEntries.add(originalIndex.coerceIn(0, timetableEntries.size), removed)
         }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 1 Unified Maker-Checker Approval Inbox (`/approvalRequests`)
+    // -------------------------------------------------------------------------
+
+    fun submitApprovalRequest(
+        actor: PortalUser,
+        type: ApprovalRequestType,
+        branch: Branch,
+        targetEntityId: String?,
+        targetLabel: String,
+        studentUid: String?,
+        amountIdr: Long?,
+        reason: String
+    ): ApprovalRequest? {
+        if (!type.canBeSubmittedBy(actor, branch)) return null
+        val cleanTarget = targetLabel.trim().take(160)
+        val cleanReason = reason.trim().take(400)
+        if (cleanTarget.isBlank() || cleanReason.length < 3) return null
+        if (type.requiresAmountIdr && (amountIdr == null || amountIdr !in 1L..100_000_000L)) return null
+        if (!type.requiresAmountIdr && amountIdr != null && amountIdr !in 0L..100_000_000L) return null
+
+        val initialStatus = if (type.isLoggedMode) ApprovalRequestStatus.LOGGED else ApprovalRequestStatus.PENDING
+        val nowMillis = System.currentTimeMillis()
+        val req = ApprovalRequest(
+            id = uniqueId("apr"),
+            type = type,
+            branch = branch,
+            status = initialStatus,
+            makerUid = actor.uid,
+            makerClaimedFromUid = actor.claimedFromUid,
+            makerName = actor.displayName,
+            makerRoleLabel = actor.rolesSummary,
+            targetEntityId = targetEntityId?.trim()?.takeIf { it.isNotBlank() },
+            targetLabel = cleanTarget,
+            studentUid = studentUid?.trim()?.takeIf { it.isNotBlank() },
+            amountIdr = amountIdr,
+            reason = cleanReason,
+            createdAtLabel = WitaClock.nowDateTimeLabelWita(),
+            createdAtMillis = nowMillis
+        )
+        approvalRequests.add(0, req)
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = if (initialStatus == ApprovalRequestStatus.LOGGED) "Approval Logged" else "Approval Requested",
+            detail = "${type.label} · ${branch.displayName} · $cleanTarget" +
+                (amountIdr?.let { " · Rp $it" } ?: ""),
+            reason = cleanReason
+        )
+        return req
+    }
+
+    fun reviewApprovalRequest(
+        actor: PortalUser,
+        requestId: String,
+        approve: Boolean,
+        decisionNote: String
+    ): ApprovalRequest? {
+        val idx = approvalRequests.indexOfFirst { it.id == requestId }
+        if (idx < 0) return null
+        val existing = approvalRequests[idx]
+        if (!existing.canBeReviewedBy(actor)) return null
+        val cleanNote = decisionNote.trim().take(300)
+        if (!approve && cleanNote.length < 2) return null
+
+        val nextStatus = if (approve) ApprovalRequestStatus.APPROVED else ApprovalRequestStatus.REJECTED
+        val updated = existing.copy(
+            status = nextStatus,
+            checkerUid = actor.uid,
+            checkerName = actor.displayName,
+            decisionNote = cleanNote,
+            decidedAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        approvalRequests[idx] = updated
+
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = if (approve) "Approval Request Approved" else "Approval Request Rejected",
+            detail = "${existing.type.label} · ${existing.branch.displayName} · ${existing.targetLabel}",
+            reason = cleanNote.ifBlank { existing.reason }
+        )
+        return updated
+    }
+
+    fun withdrawApprovalRequest(
+        actor: PortalUser,
+        requestId: String
+    ): ApprovalRequest? {
+        val idx = approvalRequests.indexOfFirst { it.id == requestId }
+        if (idx < 0) return null
+        val existing = approvalRequests[idx]
+        if (!existing.canBeWithdrawnBy(actor)) return null
+        val updated = existing.copy(
+            status = ApprovalRequestStatus.WITHDRAWN,
+            decidedAtLabel = WitaClock.nowDateTimeLabelWita()
+        )
+        approvalRequests[idx] = updated
+        appendAudit(
+            actorName = "${actor.displayName} (${actor.rolesSummary})",
+            action = "Approval Request Withdrawn",
+            detail = "${existing.type.label} · ${existing.branch.displayName} · ${existing.targetLabel}",
+            reason = "Withdrawn by requester"
+        )
+        return updated
+    }
+
+    fun rollbackCreatedApprovalRequest(requestId: String, auditId: String?) {
+        approvalRequests.removeAll { it.id == requestId }
+        if (auditId != null) auditLogs.removeAll { it.id == auditId }
+    }
+
+    fun rollbackUpdatedApprovalRequest(previous: ApprovalRequest, auditId: String?) {
+        val idx = approvalRequests.indexOfFirst { it.id == previous.id }
+        if (idx >= 0) approvalRequests[idx] = previous
         if (auditId != null) auditLogs.removeAll { it.id == auditId }
     }
 

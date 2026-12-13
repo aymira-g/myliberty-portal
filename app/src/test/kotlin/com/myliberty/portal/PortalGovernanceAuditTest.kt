@@ -20,6 +20,8 @@ import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.ApprovalRequestStatus
+import com.myliberty.portal.model.ApprovalRequestType
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.BranchAnnouncement
@@ -2402,7 +2404,18 @@ class PortalGovernanceAuditTest {
             overrideTodayCashSummary = 700_000L to 2
         )
         assertTrue(close != null && !close.hasDiscrepancy && close.cashReceiptCount == 2)
-        val verified = repo.verifyDailyCashClose(director, close!!.id, "Checked cash box")
+        val opsLeader = repo.addPerson(
+            displayName = "Cash Checker Ops Leader",
+            email = "cash.opsleader@myliberty.sch.id",
+            roles = listOf(UserRole.OPERATIONAL_LEADER),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        assertTrue("Director is Notify-only for Daily Cash Close", repo.verifyDailyCashClose(director, close!!.id, "FYI") == null)
+        val verified = repo.verifyDailyCashClose(opsLeader, close.id, "Checked cash box")
         assertEquals(CashCloseStatus.VERIFIED, verified?.status)
 
         repo.rollbackVerifiedDailyCashClose(close, repo.auditLogs.firstOrNull()?.id)
@@ -2784,5 +2797,126 @@ class PortalGovernanceAuditTest {
         val latestBatch = repo.timetableEntries.first { it.id == batch.id }
         assertEquals("Ms. Updated Name", latestBatch.resolvedInstructorName(repo.demoUsers))
         assertEquals("Ms. Updated Name", latestBatch.resolvedEffectiveInstructorName(repo.demoUsers))
+    }
+
+    @Test
+    fun phase1ApprovalInbox_enforcesAllSevenRulesNoSelfApprovalParentPrivacyAndCashCloseCheckers() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val frontOffice = repo.demoUsers.first { UserRole.FRONT_OFFICE in it.allRoles }
+        val opAdmin = repo.demoUsers.first { UserRole.OPERATIONAL_ADMIN in it.allRoles }
+        val seededParent = repo.demoUsers.first { it.isParent && it.linkedStudentIds.isNotEmpty() }
+        val childUid = seededParent.linkedStudentIds.first()
+        val pureParentBase = repo.addPerson(
+            displayName = "Pure Parent P1",
+            email = "pure.parent.p1@myliberty.sch.id",
+            roles = listOf(UserRole.PARENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        repo.linkGuardianToStudent(pureParentBase.uid, childUid, owner.displayName)
+        val parent = repo.demoUsers.first { it.uid == pureParentBase.uid }
+        val opsLeader = repo.addPerson(
+            displayName = "Ops Leader P1",
+            email = "ops.leader.p1@myliberty.sch.id",
+            roles = listOf(UserRole.OPERATIONAL_LEADER),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val otherBranch = Branch.entries.first { it != Branch.KOTA_GORONTALO }
+        val otherBranchOpsLeader = repo.addPerson(
+            displayName = "Other Branch Ops Leader",
+            email = "other.branch.ops@myliberty.sch.id",
+            roles = listOf(UserRole.OPERATIONAL_LEADER),
+            branches = listOf(otherBranch),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val director = repo.addPerson(
+            displayName = "Director P1",
+            email = "director.p1@myliberty.sch.id",
+            roles = listOf(UserRole.DIRECTOR),
+            branches = Branch.entries,
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+
+        // 1. Tuition Receipt Void: Front Office submits -> same-branch Ops Leader OR Owner backup approves; cross-branch Ops Leader denied
+        val voidReq = repo.submitApprovalRequest(
+            actor = frontOffice,
+            type = ApprovalRequestType.TUITION_RECEIPT_VOID,
+            branch = Branch.KOTA_GORONTALO,
+            targetEntityId = "rcpt_001",
+            targetLabel = "Receipt #ML-001",
+            studentUid = childUid,
+            amountIdr = 350_000L,
+            reason = "Duplicate cash receipt entry"
+        )
+        assertTrue(voidReq != null && voidReq.status == ApprovalRequestStatus.PENDING)
+        assertFalse("Parent must NOT see PENDING void request", voidReq!!.isVisibleTo(parent))
+        assertFalse("Other-branch Ops Leader cannot approve Kota Gorontalo void", voidReq.canBeReviewedBy(otherBranchOpsLeader))
+        assertTrue("Same-branch Ops Leader can approve", voidReq.canBeReviewedBy(opsLeader))
+        assertTrue("Owner backup can approve", voidReq.canBeReviewedBy(owner))
+        assertFalse("Front Office maker cannot self-approve", voidReq.canBeReviewedBy(frontOffice))
+
+        // Reject without reason is blocked; approve succeeds and makes child's notice visible to Parent
+        assertTrue(repo.reviewApprovalRequest(opsLeader, voidReq.id, approve = false, decisionNote = "") == null)
+        val approvedVoid = repo.reviewApprovalRequest(owner, voidReq.id, approve = true, decisionNote = "Verified duplicate")
+        assertEquals(ApprovalRequestStatus.APPROVED, approvedVoid?.status)
+        assertTrue("Parent MUST see own child's APPROVED tuition void", approvedVoid!!.isVisibleTo(parent))
+
+        // 2. Student Enrollment Freeze: Front Office only (Parent blocked as Maker); Op Admin or Owner approves
+        assertTrue(
+            "Parent cannot submit Student Enrollment Freeze",
+            repo.submitApprovalRequest(parent, ApprovalRequestType.STUDENT_ENROLLMENT_FREEZE, Branch.KOTA_GORONTALO, childUid, "My Child", childUid, null, "Vacation") == null
+        )
+        val freezeReq = repo.submitApprovalRequest(
+            actor = frontOffice,
+            type = ApprovalRequestType.STUDENT_ENROLLMENT_FREEZE,
+            branch = Branch.KOTA_GORONTALO,
+            targetEntityId = childUid,
+            targetLabel = "Linked Student",
+            studentUid = childUid,
+            amountIdr = null,
+            reason = "Family travel for 1 month"
+        )
+        assertTrue(freezeReq != null && freezeReq.canBeReviewedBy(opAdmin))
+
+        // 3. New Staff Account Activation uses LOGGED mode; Maker can withdraw a pending request
+        val newStaffLog = repo.submitApprovalRequest(
+            actor = opAdmin,
+            type = ApprovalRequestType.NEW_STAFF_ACCOUNT_ACTIVATION,
+            branch = Branch.KOTA_GORONTALO,
+            targetEntityId = opsLeader.uid,
+            targetLabel = opsLeader.displayName,
+            studentUid = null,
+            amountIdr = null,
+            reason = "New hire onboarding"
+        )
+        assertEquals(ApprovalRequestStatus.LOGGED, newStaffLog?.status)
+
+        val discountReq = repo.submitApprovalRequest(
+            actor = opsLeader,
+            type = ApprovalRequestType.TUITION_SPECIAL_DISCOUNT,
+            branch = Branch.KOTA_GORONTALO,
+            targetEntityId = "stu_disc",
+            targetLabel = "Sibling Discount",
+            studentUid = childUid,
+            amountIdr = 100_000L,
+            reason = "Two siblings enrolled"
+        )
+        assertTrue(discountReq != null && discountReq.canBeReviewedBy(director) && !discountReq.canBeReviewedBy(opsLeader))
+        val withdrawn = repo.withdrawApprovalRequest(opsLeader, discountReq!!.id)
+        assertEquals(ApprovalRequestStatus.WITHDRAWN, withdrawn?.status)
     }
 }

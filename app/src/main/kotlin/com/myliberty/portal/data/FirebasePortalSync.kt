@@ -13,6 +13,9 @@ import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.ApplicationStatus
+import com.myliberty.portal.model.ApprovalRequest
+import com.myliberty.portal.model.ApprovalRequestStatus
+import com.myliberty.portal.model.ApprovalRequestType
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.AuditLogEntry
 import com.myliberty.portal.model.Branch
@@ -70,6 +73,7 @@ data class CloudSnapshot(
     val dailyCashCloses: List<DailyCashClose> = emptyList(),
     val teachingMaterials: List<TeachingMaterial> = emptyList(),
     val branchEvents: List<BranchEvent> = emptyList(),
+    val approvalRequests: List<ApprovalRequest> = emptyList(),
     val hasMoreUsers: Boolean = false
 )
 
@@ -499,7 +503,7 @@ class FirebasePortalSync(
                     db.collection("dailyCashCloses")
                         .orderBy("createdAt", Query.Direction.DESCENDING)
                         .limit(90).get().await()
-                user.canManageTuition ->
+                user.canViewTuitionDashboard ->
                     db.collection("dailyCashCloses")
                         .whereIn("branchId", branchIds.take(10))
                         .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -557,6 +561,47 @@ class FirebasePortalSync(
                 .mapNotNull { parseBranchEvent(it) }
         }.getOrDefault(emptyList())
 
+        // 16. Phase 1 Unified Maker-Checker Approval Requests (100% pending reachability + parent child-only approved notices)
+        val approvalRequests = runCatching {
+            val merged = LinkedHashMap<String, ApprovalRequest>()
+            when {
+                user.canViewAllBranches || user.hasProvinceWideAcademicScope -> {
+                    val recent = db.collection("approvalRequests")
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(120).get().await()
+                    recent.documents.mapNotNull { parseApprovalRequest(it) }.forEach { merged[it.id] = it }
+                    val pending = db.collection("approvalRequests")
+                        .whereEqualTo("status", ApprovalRequestStatus.PENDING.id)
+                        .limit(100).get().await()
+                    pending.documents.mapNotNull { parseApprovalRequest(it) }.forEach { merged[it.id] = it }
+                }
+                user.isEmployee -> {
+                    val recent = db.collection("approvalRequests")
+                        .whereIn("branchId", branchIds.take(10))
+                        .orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(120).get().await()
+                    recent.documents.mapNotNull { parseApprovalRequest(it) }.forEach { merged[it.id] = it }
+                    val pending = db.collection("approvalRequests")
+                        .whereIn("branchId", branchIds.take(10))
+                        .whereEqualTo("status", ApprovalRequestStatus.PENDING.id)
+                        .limit(100).get().await()
+                    pending.documents.mapNotNull { parseApprovalRequest(it) }.forEach { merged[it.id] = it }
+                }
+                user.isParent && user.linkedStudentIds.isNotEmpty() -> {
+                    val childIds = user.linkedStudentIds.distinct().take(10)
+                    val approved = db.collection("approvalRequests")
+                        .whereIn("studentUid", childIds)
+                        .whereEqualTo("status", ApprovalRequestStatus.APPROVED.id)
+                        .limit(60).get().await()
+                    approved.documents
+                        .mapNotNull { parseApprovalRequest(it) }
+                        .filter { it.type.notifyParentOnApprove }
+                        .forEach { merged[it.id] = it }
+                }
+            }
+            merged.values.sortedByDescending { it.createdAtMillis }
+        }.getOrDefault(emptyList())
+
         CloudSnapshot(
             users = users,
             timetables = timetables,
@@ -573,6 +618,7 @@ class FirebasePortalSync(
             dailyCashCloses = dailyCashCloses,
             teachingMaterials = teachingMaterials,
             branchEvents = branchEvents,
+            approvalRequests = approvalRequests,
             hasMoreUsers = users.size >= 200
         )
     }
@@ -1698,6 +1744,83 @@ class FirebasePortalSync(
             createdByName = doc.getString("createdByName") ?: "Leader",
             createdAtLabel = WitaClock.formatDateTimeWita(ts),
             createdAtMillis = createdAtMillis
+        )
+    }
+
+    suspend fun createApprovalRequest(req: ApprovalRequest): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val payload = hashMapOf<String, Any?>(
+            "type" to req.type.id,
+            "branchId" to req.branch.id,
+            "status" to req.status.id,
+            "makerUid" to actorUid,
+            "makerClaimedFromUid" to req.makerClaimedFromUid,
+            "makerName" to req.makerName,
+            "makerRoleLabel" to req.makerRoleLabel,
+            "targetEntityId" to req.targetEntityId,
+            "targetLabel" to req.targetLabel,
+            "studentUid" to req.studentUid,
+            "amountIdr" to req.amountIdr,
+            "reason" to req.reason,
+            "notifyRoles" to req.type.notifyRoles.map { it.name.lowercase() },
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("approvalRequests").document(req.id).set(payload).await()
+    }
+
+    suspend fun reviewApprovalRequest(
+        requestId: String,
+        approve: Boolean,
+        checkerName: String,
+        decisionNote: String
+    ): Result<Unit> = runCatching {
+        val actorUid = auth.currentUser?.uid ?: error("Sign in first.")
+        val updates = hashMapOf<String, Any>(
+            "status" to if (approve) ApprovalRequestStatus.APPROVED.id else ApprovalRequestStatus.REJECTED.id,
+            "checkerUid" to actorUid,
+            "checkerName" to checkerName,
+            "decisionNote" to decisionNote.trim().take(300),
+            "decidedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("approvalRequests").document(requestId).update(updates).await()
+    }
+
+    suspend fun withdrawApprovalRequest(requestId: String): Result<Unit> = runCatching {
+        if (auth.currentUser == null) error("Sign in first.")
+        val updates = hashMapOf<String, Any>(
+            "status" to ApprovalRequestStatus.WITHDRAWN.id,
+            "decidedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("approvalRequests").document(requestId).update(updates).await()
+    }
+
+    private fun parseApprovalRequest(doc: DocumentSnapshot): ApprovalRequest? {
+        val type = ApprovalRequestType.fromId(doc.getString("type")) ?: return null
+        val branch = Branch.entries.firstOrNull { it.id == doc.getString("branchId") } ?: return null
+        val status = ApprovalRequestStatus.entries.firstOrNull { it.id == doc.getString("status") }
+            ?: ApprovalRequestStatus.PENDING
+        val createdDate = doc.getTimestamp("createdAt")?.toDate() ?: Date()
+        val decidedDate = doc.getTimestamp("decidedAt")?.toDate()
+        return ApprovalRequest(
+            id = doc.id,
+            type = type,
+            branch = branch,
+            status = status,
+            makerUid = doc.getString("makerUid").orEmpty(),
+            makerClaimedFromUid = doc.getString("makerClaimedFromUid"),
+            makerName = doc.getString("makerName") ?: "Staff",
+            makerRoleLabel = doc.getString("makerRoleLabel").orEmpty(),
+            targetEntityId = doc.getString("targetEntityId"),
+            targetLabel = doc.getString("targetLabel").orEmpty(),
+            studentUid = doc.getString("studentUid"),
+            amountIdr = doc.getLong("amountIdr"),
+            reason = doc.getString("reason").orEmpty(),
+            checkerUid = doc.getString("checkerUid"),
+            checkerName = doc.getString("checkerName"),
+            decisionNote = doc.getString("decisionNote").orEmpty(),
+            createdAtLabel = WitaClock.formatDateTimeWita(createdDate),
+            createdAtMillis = createdDate.time,
+            decidedAtLabel = decidedDate?.let { WitaClock.formatDateTimeWita(it) }
         )
     }
 }
