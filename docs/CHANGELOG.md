@@ -372,5 +372,7 @@ A plain-language record of every milestone built, verified, and pushed to `https
 - **1-Tap Class Photo → WhatsApp Share & Storage Data Hygiene (`TimetableScreen.kt`, `StorageHealthCalculator.kt`, `ExecutiveBranchCockpit.kt`, `PortalGovernanceAuditTest.kt`):**
   - Added **Snap & Share Photo** (camera capture with runtime permission check) and **Gallery Photo** buttons inside Classroom Roll Call (`TimetableScreen.kt`) to share class moments straight to WhatsApp with a branded MyLiberty caption — 100% on-device via `FileProvider` at \$0 (no Cloudinary or external storage needed).
   - Upgraded `StorageHealthCalculator` and the expandable **Spark \$0 Storage Health** card in `ExecutiveBranchCockpit.kt` to include `/approvalRequests` counts plus 3 on-device **Data Hygiene** checks (unlinked parents, inactive students still on active class rosters, and active batches missing an `instructorUid`); added Unit Test #62 (`62/62`) and synced `README.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.
+- **Clean Solid App Background & Branded Loading Page (`PortalApp.kt`, `docs/UI_LAYOUT.md`):**
+  - Removed the global `myliberty_app_bg` wallpaper from the main app shell so all screens render cleanly on solid Light/Dark Material 3 backgrounds, and moved `myliberty_app_bg` exclusively onto the **Loading / Session Restore page** with a frosted card, official MyLiberty seal, and progress spinner; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 
 
