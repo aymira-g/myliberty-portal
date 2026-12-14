@@ -243,6 +243,12 @@ fun ExecutiveBranchCockpit(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(
+                        text = storageHealth.hygieneSummaryLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (storageHealth.totalHygieneFlags > 0) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (storageHealth.totalHygieneFlags > 0) StatusWarning else StatusSuccess
+                    )
                     val totalArchivable = storageHealth.archiveEligibleAttendanceCount + storageHealth.archiveEligibleTimecardCount
                     Text(
                         text = if (totalArchivable > 0) {

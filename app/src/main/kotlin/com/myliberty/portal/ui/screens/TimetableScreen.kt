@@ -1,6 +1,12 @@
 package com.myliberty.portal.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.MeetingRoom
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -50,10 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
@@ -474,6 +487,65 @@ private fun ClassRollCallView(
     val absentCount = classRecordsToday.count { it.status == AttendanceStatus.ABSENT }
     val excusedCount = classRecordsToday.count { it.status == AttendanceStatus.EXCUSED }
 
+    val context = LocalContext.current
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var photoShareError by remember { mutableStateOf<String?>(null) }
+
+    fun shareClassPhotoUri(uri: Uri) {
+        val caption = "Today's learning moments in ${entry.className} (${entry.branch.displayName}) at MY LIBERTY International English School! 🌟"
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "MyLiberty Class Photo · ${entry.className}")
+            putExtra(Intent.EXTRA_TEXT, caption)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val ok = runCatching {
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Share Class Photo to WhatsApp")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+        photoShareError = if (ok) null else "Could not open share sheet for class photo."
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = pendingPhotoUri
+        if (saved && uri != null) {
+            shareClassPhotoUri(uri)
+        }
+    }
+
+    fun launchCameraCapture() {
+        val uri = runCatching {
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val safeId = entry.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val photoFile = File(exportsDir, "class_photo_${safeId}_${System.currentTimeMillis()}.jpg")
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+        }.getOrNull()
+        if (uri == null) {
+            photoShareError = "Could not prepare temporary photo file."
+            return
+        }
+        pendingPhotoUri = uri
+        takePictureLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCameraCapture()
+        else photoShareError = "Camera permission denied — tap 'Gallery Photo' to pick an existing photo instead."
+    }
+
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) shareClassPhotoUri(uri)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -533,6 +605,45 @@ private fun ClassRollCallView(
                     ) {
                         Text("Mark All ${unmarkedStudents.size} Unmarked as Present")
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            photoShareError = null
+                            val hasCam = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasCam) launchCameraCapture()
+                            else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Snap & Share Photo", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoShareError = null
+                            pickGalleryLauncher.launch("image/*")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Gallery Photo", maxLines = 1)
+                    }
+                }
+                photoShareError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

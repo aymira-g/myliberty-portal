@@ -3002,4 +3002,75 @@ class PortalGovernanceAuditTest {
             TuitionReceiptFormatter.evaluateStudentTuitionHealth(claimedStudent, repo.tuitionPayments)
         )
     }
+
+    @Test
+    fun storageHealthDataHygiene_countsApprovalRequestsUnlinkedParentsInactiveSeatsAndUnlinkedInstructors() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+
+        val unlinkedParent = repo.addPerson(
+            displayName = "Unlinked Parent Hygiene",
+            email = "unlinked.parent@myliberty.sch.id",
+            roles = listOf(UserRole.PARENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val stu = repo.addPerson(
+            displayName = "Inactive Roster Student",
+            email = "inactive.roster@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        val legacyBatch = repo.addTimetableEntry(
+            branch = Branch.KOTA_GORONTALO,
+            division = Division.ENGLISH_COURSE,
+            className = "Legacy Unlinked Batch",
+            room = "Room 7",
+            instructorName = "External Guest Teacher",
+            dayOfWeek = "Thu",
+            startTime = "16:00",
+            endTime = "17:30",
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+        assertTrue(repo.enrollStudentInClass(legacyBatch.id, stu.uid, owner) != null)
+        assertTrue(
+            repo.setPersonActiveStatus(stu.uid, active = false, actorUid = owner.uid, actorIsOwner = true, actorName = owner.displayName) != null
+        )
+        val req = repo.submitApprovalRequest(
+            actor = owner,
+            type = ApprovalRequestType.STUDENT_WITHDRAWAL,
+            branch = Branch.KOTA_GORONTALO,
+            targetEntityId = stu.uid,
+            targetLabel = stu.displayName,
+            studentUid = stu.uid,
+            amountIdr = null,
+            reason = "Moving out of town"
+        )
+        assertTrue(req != null)
+
+        val deactivatedStu = repo.demoUsers.first { it.uid == stu.uid }
+        val state = com.myliberty.portal.ui.PortalUiState(
+            demoUsers = listOf(unlinkedParent, deactivatedStu),
+            timetable = listOf(repo.timetableEntries.first { it.id == legacyBatch.id }),
+            approvalRequests = repo.approvalRequests.toList()
+        )
+        val summary = StorageHealthCalculator.evaluate(state)
+        assertEquals(4, summary.totalDocuments) // 2 users + 1 timetable + 1 approval request
+        assertEquals(1, summary.unlinkedParentCount)
+        assertEquals(1, summary.inactiveRosterSeatsCount)
+        assertEquals(1, summary.unlinkedInstructorBatchCount)
+        assertEquals(3, summary.totalHygieneFlags)
+        assertTrue(summary.hygieneSummaryLabel.contains("1 unlinked parent(s)"))
+        assertTrue(summary.hygieneSummaryLabel.contains("1 inactive student(s) on rosters"))
+        assertTrue(summary.hygieneSummaryLabel.contains("1 batch(es) missing instructor ID"))
+    }
 }

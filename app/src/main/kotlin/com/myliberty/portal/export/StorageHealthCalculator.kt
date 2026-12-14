@@ -14,8 +14,26 @@ data class StorageHealthSummary(
     val archiveEligibleAttendanceCount: Int,
     val archiveEligibleTimecardCount: Int,
     val auditLogCount: Int,
-    val breakdownLabel: String
-)
+    val breakdownLabel: String,
+    val unlinkedParentCount: Int = 0,
+    val inactiveRosterSeatsCount: Int = 0,
+    val unlinkedInstructorBatchCount: Int = 0
+) {
+    val totalHygieneFlags: Int
+        get() = unlinkedParentCount + inactiveRosterSeatsCount + unlinkedInstructorBatchCount
+
+    val hygieneSummaryLabel: String
+        get() = if (totalHygieneFlags == 0) {
+            "Data Hygiene: All loaded parents, class rosters & instructors are cleanly linked."
+        } else {
+            val parts = buildList {
+                if (unlinkedParentCount > 0) add("$unlinkedParentCount unlinked parent(s)")
+                if (inactiveRosterSeatsCount > 0) add("$inactiveRosterSeatsCount inactive student(s) on rosters")
+                if (unlinkedInstructorBatchCount > 0) add("$unlinkedInstructorBatchCount batch(es) missing instructor ID")
+            }
+            "Data Hygiene: ${parts.joinToString(" · ")}"
+        }
+}
 
 /**
  * Pure on-device Spark $0 Storage Health & Year-End Log Retention calculator.
@@ -47,7 +65,8 @@ object StorageHealthCalculator {
             state.staffLeaveRequests.size +
             state.dailyCashCloses.size +
             state.teachingMaterials.size +
-            state.branchEvents.size
+            state.branchEvents.size +
+            state.approvalRequests.size
 
         val estKb = totalDocs * AVG_DOC_KB
         val pct = (estKb / SPARK_FREE_QUOTA_KB) * 100.0
@@ -64,9 +83,18 @@ object StorageHealthCalculator {
             state.staffTimeLogs.count { it.date < cutoffYmd }
         }
 
+        val unlinkedParents = state.demoUsers.count { u ->
+            u.badgeActive && u.isParent && u.linkedStudentIds.isEmpty()
+        }
+        val activeBatches = state.timetable.filter { it.status.isActiveBatch }
+        val inactiveRosterSeats = activeBatches.sumOf { batch ->
+            (batch.enrolledCount - batch.activeEnrolledCount(state.demoUsers)).coerceAtLeast(0)
+        }
+        val unlinkedInstructorBatches = activeBatches.count { it.instructorUid.isNullOrBlank() }
+
         val breakdown = "Users ${state.demoUsers.size} · Classes ${state.timetable.size} · " +
             "Attendance ${state.studentAttendance.size} · Timecards ${state.staffTimeLogs.size} · " +
-            "Tuition ${state.tuitionPayments.size} · Audit ${state.auditLogs.size}"
+            "Tuition ${state.tuitionPayments.size} · Approvals ${state.approvalRequests.size} · Audit ${state.auditLogs.size}"
 
         return StorageHealthSummary(
             totalDocuments = totalDocs,
@@ -75,7 +103,10 @@ object StorageHealthCalculator {
             archiveEligibleAttendanceCount = archivableAttendance,
             archiveEligibleTimecardCount = archivableTimecards,
             auditLogCount = state.auditLogs.size,
-            breakdownLabel = breakdown
+            breakdownLabel = breakdown,
+            unlinkedParentCount = unlinkedParents,
+            inactiveRosterSeatsCount = inactiveRosterSeats,
+            unlinkedInstructorBatchCount = unlinkedInstructorBatches
         )
     }
 
