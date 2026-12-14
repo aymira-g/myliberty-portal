@@ -568,14 +568,18 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 }
                                 if (canSeeTuition) {
                                     NavigationDrawerItem(
-                                        label = { Text("Tuition & Receipts") },
+                                        label = {
+                                            Text(
+                                                if (user.canReadTuitionReceipts) "Tuition & Receipts" else "Daily Cash Close"
+                                            )
+                                        },
                                         icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
                                         selected = state.activeOverlay == PortalOverlay.TUITION,
                                         onClick = { openOverlay(PortalOverlay.TUITION) },
                                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                     )
                                 }
-                                if (user.isEmployee || user.isParent) {
+                                if (user.canAccessApprovalInbox) {
                                     NavigationDrawerItem(
                                         label = { Text(if (user.isEmployee) "Approval Inbox" else "Approved Notices") },
                                         icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null) },

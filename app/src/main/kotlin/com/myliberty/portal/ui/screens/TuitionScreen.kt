@@ -98,7 +98,10 @@ fun TuitionScreen(
     val context = LocalContext.current
     var showRecordDialog by remember { mutableStateOf(false) }
     var activeReceiptCard by remember { mutableStateOf<TuitionPayment?>(null) }
-    var sectionTab by remember { mutableIntStateOf(0) } // 0=Receipts, 1=Daily Cash Close
+    val cashCloseOnlyMode = user.canViewTuitionDashboard && !user.canReadTuitionReceipts
+    var sectionTab by remember(user.uid, cashCloseOnlyMode) {
+        mutableIntStateOf(if (cashCloseOnlyMode) 1 else 0)
+    } // 0=Receipts, 1=Daily Cash Close
     var selectedFilterTab by remember { mutableIntStateOf(0) } // 0=All, 1=Paid, 2=Partial, 3=Due
     var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -178,12 +181,17 @@ fun TuitionScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = if (isParentId) "Pembayaran & Kuitansi Digital" else "Tuition & Digital Receipts",
+                text = when {
+                    cashCloseOnlyMode -> "Daily Cash Close Verification"
+                    isParentId -> "Pembayaran & Kuitansi Digital"
+                    else -> "Tuition & Digital Receipts"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = when {
+                    cashCloseOnlyMode -> "Verify end-of-day Front Office cash closes for your branch (Maker-Checker)"
                     user.canManageTuition -> "Owner & Front Office · Record payments & send WhatsApp receipts"
                     isParentId -> "Kuitansi pembayaran resmi elektronik"
                     else -> "Official electronic payment receipts"
@@ -193,7 +201,7 @@ fun TuitionScreen(
             )
         }
 
-        if (user.canViewTuitionDashboard) {
+        if (user.canViewTuitionDashboard && user.canReadTuitionReceipts) {
             val sectionLabels = listOf("Receipts", "Daily Cash Close")
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 sectionLabels.forEachIndexed { idx, label ->
@@ -207,7 +215,7 @@ fun TuitionScreen(
             }
         }
 
-        if (user.canViewTuitionDashboard && sectionTab == 1) {
+        if (user.canViewTuitionDashboard && (cashCloseOnlyMode || sectionTab == 1)) {
             DailyCashCloseSection(
                 user = user,
                 tuitionPayments = state.tuitionPayments,

@@ -156,6 +156,14 @@ enum class UserRole(
     /** Substitute Instructor Assignment: Owner, Instructor Leader (all 6 branches), Operational Leader & Front Office (assigned branch). */
     val canAssignSubstituteInstructor: Boolean
         get() = this in setOf(OWNER, INSTRUCTOR_LEADER, OPERATIONAL_LEADER, FRONT_OFFICE)
+
+    /** Matches firestore.rules /approvalRequests read access (excludes Janitor, Marketing & Student). */
+    val canReadApprovalInbox: Boolean
+        get() = this in setOf(
+            OWNER, DIRECTOR, VICE_DIRECTOR,
+            INSTRUCTOR_LEADER, DIVISION_MANAGER, OPERATIONAL_LEADER,
+            OPERATIONAL_ADMIN, FRONT_OFFICE, INSTRUCTOR, PARENT
+        )
 }
 
 data class RoleAssignment(
@@ -195,6 +203,12 @@ data class PortalUser(
     val canSubmitStudentIntake: Boolean get() = allRoles.any { it.canSubmitStudentIntake }
     val canManageTuition: Boolean get() = allRoles.any { it.canManageTuition }
     val canViewTuitionDashboard: Boolean get() = allRoles.any { it.canViewTuitionDashboard }
+    /** Matches firestore.rules /tuitionPayments read access (Executives, Front Office, Students & linked Parents). */
+    val canReadTuitionReceipts: Boolean
+        get() = canViewAllBranches || canManageTuition || isParent || UserRole.STUDENT in allRoles
+    /** Matches firestore.rules /approvalRequests read access (excludes pure Janitor, Marketing & Student). */
+    val canAccessApprovalInbox: Boolean
+        get() = allRoles.any { it.canReadApprovalInbox } || isParent
     val canRecordProgressReport: Boolean get() = allRoles.any { it.canRecordProgressReport }
     val canViewAtRiskAlerts: Boolean get() = allRoles.any { it.canViewAtRiskAlerts }
     val canOpenProgressReports: Boolean get() = canViewAtRiskAlerts || UserRole.STUDENT in allRoles || isParent
@@ -1083,7 +1097,16 @@ data class ApprovalRequest(
     fun isVisibleTo(user: PortalUser): Boolean {
         if (!user.badgeActive) return false
         if (user.canViewAllBranches || user.hasProvinceWideAcademicScope) return true
-        if (user.isEmployee) return branch in user.allBranches
+        val isBranchApprovalStaff = user.allRoles.any {
+            it in setOf(
+                UserRole.FRONT_OFFICE,
+                UserRole.OPERATIONAL_LEADER,
+                UserRole.OPERATIONAL_ADMIN,
+                UserRole.DIVISION_MANAGER,
+                UserRole.INSTRUCTOR
+            )
+        }
+        if (isBranchApprovalStaff && branch in user.allBranches) return true
         return isNotifiedTo(user)
     }
 }

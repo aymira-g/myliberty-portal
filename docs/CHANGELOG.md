@@ -379,5 +379,8 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Added a live 1-tap **Approval Inbox / Approved Notices** card directly on `HomeScreen` Overview (highlighted whenever pending requests await review).
   - Upgraded status banners to **color-coded smart auto-dismiss** (clean primary tint auto-dismissing after 4s for normal success messages; persistent error container until dismissed for failures/blocks).
   - Fixed Top Bar subtitle to show **`All 6 Branches`** for province-wide roles (`Owner`, `Director`, `Vice Director`, `Instructor Leader`) and replaced deprecated `Icons.Filled.FactCheck` with `Icons.AutoMirrored.Filled.FactCheck`; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **Role Access & Multi-Role Alignment Fixes (`PortalModels.kt`, `PortalApp.kt`, `TuitionScreen.kt`, `PortalGovernanceAuditTest.kt`):**
+  - Added `canAccessApprovalInbox` & tightened `ApprovalRequest.isVisibleTo` to match live `firestore.rules` 100%, hiding the empty Approval Inbox menu item from pure `Janitor`, `Division Marketing`, and `Social Media Marketing`.
+  - Added `canReadTuitionReceipts` so pure `Operational Leader` and `Division Manager` see **"Daily Cash Close"** in the sidebar and land directly on **Daily Cash Close Verification** (skipping the empty Receipts tab); expanded Unit Test #60 and synced `docs/CHANGELOG.md`.
 
 

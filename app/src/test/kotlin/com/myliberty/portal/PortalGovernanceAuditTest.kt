@@ -2919,6 +2919,33 @@ class PortalGovernanceAuditTest {
         assertTrue(discountReq != null && discountReq.canBeReviewedBy(director) && !discountReq.canBeReviewedBy(opsLeader))
         val withdrawn = repo.withdrawApprovalRequest(opsLeader, discountReq!!.id)
         assertEquals(ApprovalRequestStatus.WITHDRAWN, withdrawn?.status)
+
+        // 4. Role alignment parity: Janitor & Marketing have no Approval Inbox; Ops Leader opens Cash Close only
+        val janitor = repo.addPerson(
+            displayName = "Branch Janitor",
+            email = "janitor.p1@myliberty.sch.id",
+            roles = listOf(UserRole.JANITOR),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val socialMarketing = repo.addPerson(
+            displayName = "Social Media Staff",
+            email = "smm.p1@myliberty.sch.id",
+            roles = listOf(UserRole.SOCIAL_MEDIA_MARKETING),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        assertFalse("Janitor must NOT see Approval Inbox", janitor.canAccessApprovalInbox)
+        assertFalse("Social Media Marketing must NOT see Approval Inbox", socialMarketing.canAccessApprovalInbox)
+        assertFalse("Janitor must NOT see approval request records", approvedVoid.isVisibleTo(janitor))
+        assertTrue("Ops Leader has Daily Cash Close dashboard access", opsLeader.canViewTuitionDashboard)
+        assertFalse("Pure Ops Leader does NOT read /tuitionPayments receipts", opsLeader.canReadTuitionReceipts)
     }
 
     @Test
