@@ -95,6 +95,7 @@ fun HomeScreen(
     onOpenProgress: () -> Unit,
     onOpenClassManagement: () -> Unit,
     onOpenStaffTasks: () -> Unit,
+    onOpenApprovalInbox: () -> Unit = {},
     onToggleParentLanguage: () -> Unit = {},
     onPostAnnouncement: (title: String, body: String, branchId: String, pinned: Boolean) -> Unit,
     onDeleteAnnouncement: (announcementId: String) -> Unit
@@ -292,6 +293,77 @@ fun HomeScreen(
                     icon = Icons.Filled.Campaign,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Phase 1 Maker-Checker Approval Inbox / Parent Approved Notices quick card on Overview
+        val pendingApprovalsForMe = remember(state.approvalRequests, user) {
+            state.approvalRequests.filter { it.canBeReviewedBy(user) }
+        }
+        val fyiApprovalsForMe = remember(state.approvalRequests, user) {
+            state.approvalRequests.filter { it.isNotifiedTo(user) }
+        }
+        val canSubmitAnyApproval = remember(user) {
+            com.myliberty.portal.model.ApprovalRequestType.entries.any { type ->
+                val branches = if (user.canViewAllBranches) Branch.entries else user.allBranches
+                branches.any { b -> type.canBeSubmittedBy(user, b) }
+            }
+        }
+        if (pendingApprovalsForMe.isNotEmpty() || (user.isParent && fyiApprovalsForMe.isNotEmpty()) || (user.isEmployee && canSubmitAnyApproval)) {
+            Card(
+                onClick = onOpenApprovalInbox,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (pendingApprovalsForMe.isNotEmpty()) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when {
+                                pendingApprovalsForMe.isNotEmpty() -> "Approval Inbox (${pendingApprovalsForMe.size} Pending)"
+                                user.isParent && !user.isEmployee -> "Approved Notices (${fyiApprovalsForMe.size})"
+                                else -> "Maker-Checker Approval Inbox"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (pendingApprovalsForMe.isNotEmpty()) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                        Text(
+                            text = when {
+                                pendingApprovalsForMe.isNotEmpty() -> "Tap to review waiting requests (Tuition, Staff & Student changes)"
+                                user.isParent && !user.isEmployee -> "View approved tuition & enrollment updates for your child"
+                                else -> "Submit or track Tuition, Staff & Student approval requests"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (pendingApprovalsForMe.isNotEmpty()) {
+                                MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    TextButton(onClick = onOpenApprovalInbox) {
+                        Text(if (pendingApprovalsForMe.isNotEmpty()) "Review" else "Open")
+                    }
+                }
             }
         }
 

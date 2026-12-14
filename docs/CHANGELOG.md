@@ -374,5 +374,10 @@ A plain-language record of every milestone built, verified, and pushed to `https
   - Upgraded `StorageHealthCalculator` and the expandable **Spark \$0 Storage Health** card in `ExecutiveBranchCockpit.kt` to include `/approvalRequests` counts plus 3 on-device **Data Hygiene** checks (unlinked parents, inactive students still on active class rosters, and active batches missing an `instructorUid`); added Unit Test #62 (`62/62`) and synced `README.md`, `docs/AUDIT_GUIDE.md`, and `docs/CHANGELOG.md`.
 - **Clean Solid App Background & Branded Loading Page (`PortalApp.kt`, `docs/UI_LAYOUT.md`):**
   - Removed the global `myliberty_app_bg` wallpaper from the main app shell so all screens render cleanly on solid Light/Dark Material 3 backgrounds, and moved `myliberty_app_bg` exclusively onto the **Loading / Session Restore page** with a frosted card, official MyLiberty seal, and progress spinner; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
+- **UI/UX Refinement Pack (`PortalApp.kt`, `HomeScreen.kt`, `docs/UI_LAYOUT.md`):**
+  - Added a thumb-friendly Material 3 **Bottom Navigation Bar** (`Overview`, `Timetable`, `ID / Kiosk`, `Attendance` with live badge; auto-hidden in Kiosk Mode & overlays) alongside the Sidebar Drawer and verified native **Pull-to-Refresh** (`PullToRefreshBox`) on live sessions.
+  - Added a live 1-tap **Approval Inbox / Approved Notices** card directly on `HomeScreen` Overview (highlighted whenever pending requests await review).
+  - Upgraded status banners to **color-coded smart auto-dismiss** (clean primary tint auto-dismissing after 4s for normal success messages; persistent error container until dismissed for failures/blocks).
+  - Fixed Top Bar subtitle to show **`All 6 Branches`** for province-wide roles (`Owner`, `Director`, `Vice Director`, `Instructor Leader`) and replaced deprecated `Icons.Filled.FactCheck` with `Icons.AutoMirrored.Filled.FactCheck`; synced `docs/UI_LAYOUT.md` and `docs/CHANGELOG.md`.
 
 

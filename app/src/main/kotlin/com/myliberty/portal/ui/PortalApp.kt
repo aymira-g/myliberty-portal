@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventBusy
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
@@ -68,6 +68,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
@@ -130,6 +132,7 @@ import com.myliberty.portal.ui.theme.LibertyNavy
 import com.myliberty.portal.ui.theme.LibertyNavyDark
 import com.myliberty.portal.ui.theme.LibertyNavyMid
 import com.myliberty.portal.ui.theme.MyLibertyPortalTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -575,7 +578,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 if (user.isEmployee || user.isParent) {
                                     NavigationDrawerItem(
                                         label = { Text(if (user.isEmployee) "Approval Inbox" else "Approved Notices") },
-                                        icon = { Icon(Icons.Filled.FactCheck, contentDescription = null) },
+                                        icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null) },
                                         badge = if (pendingApprovalsCount > 0) {
                                             { Badge { Text(pendingApprovalsCount.toString()) } }
                                         } else null,
@@ -679,7 +682,12 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "${user.rolesSummary} · ${user.primaryBranch.displayName}",
+                                                    text = "${user.rolesSummary} · " +
+                                                        if (user.canViewAllBranches || user.hasProvinceWideAcademicScope) {
+                                                            "All 6 Branches"
+                                                        } else {
+                                                            user.primaryBranch.displayName
+                                                        },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -720,8 +728,60 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                     }
                                 }
                             }
+                        },
+                        bottomBar = {
+                            if (!state.isKioskModeActive && !anyOverlayOpen) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 3.dp
+                                ) {
+                                    NavigationBarItem(
+                                        selected = state.selectedTab == PortalTab.HOME,
+                                        onClick = { navigateToTab(PortalTab.HOME) },
+                                        icon = { Icon(Icons.Filled.Dashboard, contentDescription = "Overview") },
+                                        label = { Text("Overview", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = state.selectedTab == PortalTab.TIMETABLE,
+                                        onClick = { navigateToTab(PortalTab.TIMETABLE) },
+                                        icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = "Timetable") },
+                                        label = { Text("Timetable", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = state.selectedTab == PortalTab.ID_KIOSK,
+                                        onClick = { navigateToTab(PortalTab.ID_KIOSK) },
+                                        icon = { Icon(Icons.Filled.Badge, contentDescription = "ID / Kiosk") },
+                                        label = { Text("ID / Kiosk", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = state.selectedTab == PortalTab.ATTENDANCE,
+                                        onClick = { navigateToTab(PortalTab.ATTENDANCE) },
+                                        icon = {
+                                            if (attendanceBadgeCount > 0) {
+                                                BadgedBox(badge = { Badge { Text(attendanceBadgeCount.toString()) } }) {
+                                                    Icon(Icons.Filled.CheckCircle, contentDescription = "Attendance")
+                                                }
+                                            } else {
+                                                Icon(Icons.Filled.CheckCircle, contentDescription = "Attendance")
+                                            }
+                                        },
+                                        label = { Text("Attendance", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                            }
                         }
                     ) { innerPadding ->
+                        val isErrorBanner = remember(state.bannerMessage) {
+                            val m = state.bannerMessage?.lowercase().orEmpty()
+                            listOf("failed", "error", "could not", "blocked", "denied", "reverted", "unable", "cannot", "invalid")
+                                .any { it in m }
+                        }
+                        LaunchedEffect(state.bannerMessage, isErrorBanner) {
+                            if (state.bannerMessage != null && !isErrorBanner) {
+                                delay(4000L)
+                                viewModel.dismissBanner()
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -735,9 +795,19 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 exit = fadeOut(tween(140)) + shrinkVertically()
                             ) {
                                 state.bannerMessage?.let { msg ->
+                                    val bannerBg = if (isErrorBanner) {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    }
+                                    val bannerFg = if (isErrorBanner) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    }
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                        color = bannerBg
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -750,7 +820,8 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 text = msg,
                                                 modifier = Modifier.weight(1f),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                fontWeight = FontWeight.Medium,
+                                                color = bannerFg
                                             )
                                             IconButton(
                                                 onClick = viewModel::dismissBanner,
@@ -759,7 +830,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 Icon(
                                                     imageVector = Icons.Filled.Close,
                                                     contentDescription = "Dismiss message",
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    tint = bannerFg
                                                 )
                                             }
                                         }
@@ -903,6 +974,7 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                                 onOpenProgress = { viewModel.openOverlay(PortalOverlay.PROGRESS) },
                                                 onOpenClassManagement = { viewModel.openOverlay(PortalOverlay.CLASS_MANAGEMENT) },
                                                 onOpenStaffTasks = { viewModel.openOverlay(PortalOverlay.STAFF_TASKS) },
+                                                onOpenApprovalInbox = { viewModel.openOverlay(PortalOverlay.APPROVAL_INBOX) },
                                                 onToggleParentLanguage = viewModel::toggleParentLanguage,
                                                 onPostAnnouncement = viewModel::postAnnouncement,
                                                 onDeleteAnnouncement = viewModel::deleteAnnouncement
