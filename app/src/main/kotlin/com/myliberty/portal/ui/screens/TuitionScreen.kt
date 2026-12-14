@@ -3,23 +3,30 @@ package com.myliberty.portal.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,18 +43,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.myliberty.portal.R
 import com.myliberty.portal.core.WitaClock
 import com.myliberty.portal.export.AttendanceCsvExporter
+import com.myliberty.portal.export.ReceiptCardImageExporter
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.PaymentMethod
 import com.myliberty.portal.model.PaymentPlan
 import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.StudentApplication
+import com.myliberty.portal.model.TuitionPayment
 import com.myliberty.portal.model.TuitionStatus
 import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalUiState
@@ -85,6 +97,7 @@ fun TuitionScreen(
     val isParentId = user.isParent && !user.isEmployee && state.parentIndonesianMode
     val context = LocalContext.current
     var showRecordDialog by remember { mutableStateOf(false) }
+    var activeReceiptCard by remember { mutableStateOf<TuitionPayment?>(null) }
     var sectionTab by remember { mutableIntStateOf(0) } // 0=Receipts, 1=Daily Cash Close
     var selectedFilterTab by remember { mutableIntStateOf(0) } // 0=All, 1=Paid, 2=Partial, 3=Due
     var selectedBranchFilter by remember(user.uid) { mutableStateOf<Branch?>(null) }
@@ -393,50 +406,64 @@ fun TuitionScreen(
                         }
 
                         val hasCallableWa = StudentApplication.hasCallableWhatsAppDigits(p.parentPhone)
-                        OutlinedButton(
-                            onClick = {
-                                shareError = null
-                                val receiptText = TuitionReceiptFormatter.buildWhatsAppReceiptMessage(p)
-                                val opened = if (hasCallableWa) {
-                                    val digits = TuitionReceiptFormatter.normalizeWhatsAppNumber(p.parentPhone)
-                                    val encoded = Uri.encode(receiptText)
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$encoded"))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }.isSuccess
-                                } else {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "MyLiberty Payment Receipt ${p.receiptNumber}")
-                                        putExtra(Intent.EXTRA_TEXT, receiptText)
-                                    }
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "Send Digital Receipt")
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }.isSuccess
-                                }
-                                if (!opened) {
-                                    shareError = if (isParentId) {
-                                        "Tidak dapat membuka WhatsApp atau aplikasi berbagi untuk kuitansi ini."
-                                    } else {
-                                        "Could not open WhatsApp or share sheet for receipt ${p.receiptNumber}."
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                when {
-                                    hasCallableWa && isParentId -> "Kirim Kuitansi via WhatsApp"
-                                    hasCallableWa -> "Send Receipt via WhatsApp"
-                                    isParentId -> "Bagikan Kuitansi Digital"
-                                    else -> "Share Digital Receipt"
-                                }
-                            )
+                            OutlinedButton(
+                                onClick = { activeReceiptCard = p },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isParentId) "Kartu Kuitansi" else "Receipt Card", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    shareError = null
+                                    val receiptText = TuitionReceiptFormatter.buildWhatsAppReceiptMessage(p)
+                                    val opened = if (hasCallableWa) {
+                                        val digits = TuitionReceiptFormatter.normalizeWhatsAppNumber(p.parentPhone)
+                                        val encoded = Uri.encode(receiptText)
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$encoded"))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.isSuccess
+                                    } else {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "MyLiberty Payment Receipt ${p.receiptNumber}")
+                                            putExtra(Intent.EXTRA_TEXT, receiptText)
+                                        }
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, "Send Digital Receipt")
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.isSuccess
+                                    }
+                                    if (!opened) {
+                                        shareError = if (isParentId) {
+                                            "Tidak dapat membuka WhatsApp atau aplikasi berbagi untuk kuitansi ini."
+                                        } else {
+                                            "Could not open WhatsApp or share sheet for receipt ${p.receiptNumber}."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    when {
+                                        hasCallableWa && isParentId -> "WhatsApp"
+                                        hasCallableWa -> "WhatsApp"
+                                        isParentId -> "Bagikan Teks"
+                                        else -> "Share Text"
+                                    },
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -456,6 +483,156 @@ fun TuitionScreen(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
+    }
+
+    activeReceiptCard?.let { receipt ->
+        OfficialDigitalReceiptDialog(
+            payment = receipt,
+            isParentId = isParentId,
+            onDismiss = { activeReceiptCard = null },
+            onSharePng = {
+                val uriRes = ReceiptCardImageExporter.renderReceiptPngUri(context, receipt)
+                val opened = uriRes.mapCatching { uri ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "MyLiberty Official Receipt ${receipt.receiptNumber}")
+                        putExtra(Intent.EXTRA_TEXT, TuitionReceiptFormatter.buildWhatsAppReceiptMessage(receipt))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(shareIntent, "Share Official Receipt Image")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.isSuccess
+                if (!opened) {
+                    shareError = if (isParentId) {
+                        "Gagal membuat atau membagikan gambar kuitansi resmi."
+                    } else {
+                        "Could not generate or share PNG image for receipt ${receipt.receiptNumber}."
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun OfficialDigitalReceiptDialog(
+    payment: TuitionPayment,
+    isParentId: Boolean,
+    onDismiss: () -> Unit,
+    onSharePng: () -> Unit
+) {
+    val remaining = (payment.amountDueIdr - payment.amountPaidIdr).coerceAtLeast(0L)
+    val (bg, fg) = when (payment.status) {
+        TuitionStatus.PAID -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        TuitionStatus.PARTIAL -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        TuitionStatus.DUE -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.school_logo),
+                    contentDescription = "MyLiberty School Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(40.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MY LIBERTY",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "International English School",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LibertyStatusBadge(
+                        text = if (isParentId) "KUITANSI RESMI · ${payment.status.label}" else "OFFICIAL RECEIPT · ${payment.status.label}",
+                        containerColor = bg,
+                        contentColor = fg
+                    )
+                    Text(
+                        text = payment.receiptNumber,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                HorizontalDivider()
+                ReceiptDetailRow(if (isParentId) "Nama Siswa" else "Student Name", payment.studentName)
+                ReceiptDetailRow(if (isParentId) "Cabang" else "Campus Branch", payment.branch.displayName)
+                ReceiptDetailRow(if (isParentId) "Divisi" else "Division", payment.division.displayName)
+                ReceiptDetailRow(if (isParentId) "Paket Bayar" else "Payment Plan", payment.paymentPlan.label)
+                ReceiptDetailRow(if (isParentId) "Periode" else "Billing Period", payment.periodLabel)
+                ReceiptDetailRow(if (isParentId) "Metode" else "Method", payment.method.label)
+                HorizontalDivider()
+                ReceiptDetailRow(if (isParentId) "Tagihan" else "Amount Due", TuitionReceiptFormatter.formatIdr(payment.amountDueIdr))
+                ReceiptDetailRow(if (isParentId) "Dibayar" else "Amount Paid", TuitionReceiptFormatter.formatIdr(payment.amountPaidIdr), bold = true)
+                ReceiptDetailRow(if (isParentId) "Sisa" else "Remaining", TuitionReceiptFormatter.formatIdr(remaining))
+                HorizontalDivider()
+                ReceiptDetailRow(if (isParentId) "Petugas" else "Recorded By", payment.recordedByName)
+                ReceiptDetailRow(if (isParentId) "Tanggal" else "Issued At", payment.createdAtLabel)
+                if (payment.note.isNotBlank()) {
+                    Text(
+                        text = (if (isParentId) "Catatan: " else "Note: ") + payment.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onSharePng) {
+                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isParentId) "Bagikan Gambar" else "Share Receipt PNG")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isParentId) "Tutup" else "Close") }
+        }
+    )
+}
+
+@Composable
+private fun ReceiptDetailRow(label: String, value: String, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (bold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

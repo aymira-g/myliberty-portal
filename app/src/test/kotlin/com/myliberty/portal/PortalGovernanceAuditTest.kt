@@ -16,6 +16,7 @@ import com.myliberty.portal.export.RosterCsvImporter
 import com.myliberty.portal.export.StaffPunctualityCalculator
 import com.myliberty.portal.export.StorageHealthCalculator
 import com.myliberty.portal.export.StudentProgressAnalyzer
+import com.myliberty.portal.export.StudentTuitionHealth
 import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
@@ -2918,5 +2919,87 @@ class PortalGovernanceAuditTest {
         assertTrue(discountReq != null && discountReq.canBeReviewedBy(director) && !discountReq.canBeReviewedBy(opsLeader))
         val withdrawn = repo.withdrawApprovalRequest(opsLeader, discountReq!!.id)
         assertEquals(ApprovalRequestStatus.WITHDRAWN, withdrawn?.status)
+    }
+
+    @Test
+    fun tuitionHealthBadge_evaluatesPaidPartialDueNoRecordAndClaimedStudentUid() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+        val baseStudent = repo.addPerson(
+            displayName = "Health Badge Student",
+            email = "health.badge@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KOTA_GORONTALO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+
+        // 1. No receipts yet -> NO_RECORD
+        assertEquals(
+            StudentTuitionHealth.NO_RECORD,
+            TuitionReceiptFormatter.evaluateStudentTuitionHealth(baseStudent, repo.tuitionPayments)
+        )
+
+        // 2. Record DUE -> PARTIAL -> PAID and confirm newest receipt wins
+        assertTrue(
+            repo.recordTuitionPayment(
+                studentUid = baseStudent.uid,
+                periodLabel = "Dec 2026",
+                paymentPlan = PaymentPlan.MONTHLY,
+                method = PaymentMethod.CASH,
+                amountDueIdr = 300_000L,
+                amountPaidIdr = 0L,
+                parentPhone = "",
+                note = "",
+                actor = owner
+            ) != null
+        )
+        assertEquals(
+            StudentTuitionHealth.DUE,
+            TuitionReceiptFormatter.evaluateStudentTuitionHealth(baseStudent, repo.tuitionPayments)
+        )
+        assertTrue(
+            repo.recordTuitionPayment(
+                studentUid = baseStudent.uid,
+                periodLabel = "Dec 2026",
+                paymentPlan = PaymentPlan.MONTHLY,
+                method = PaymentMethod.CASH,
+                amountDueIdr = 300_000L,
+                amountPaidIdr = 150_000L,
+                parentPhone = "",
+                note = "",
+                actor = owner
+            ) != null
+        )
+        assertEquals(
+            StudentTuitionHealth.PARTIAL,
+            TuitionReceiptFormatter.evaluateStudentTuitionHealth(baseStudent, repo.tuitionPayments)
+        )
+        assertTrue(
+            repo.recordTuitionPayment(
+                studentUid = baseStudent.uid,
+                periodLabel = "Dec 2026",
+                paymentPlan = PaymentPlan.MONTHLY,
+                method = PaymentMethod.BANK_TRANSFER,
+                amountDueIdr = 300_000L,
+                amountPaidIdr = 300_000L,
+                parentPhone = "",
+                note = "",
+                actor = owner
+            ) != null
+        )
+        assertEquals(
+            StudentTuitionHealth.PAID,
+            TuitionReceiptFormatter.evaluateStudentTuitionHealth(baseStudent, repo.tuitionPayments)
+        )
+
+        // 3. Claimed student account still resolves latest receipt via claimedFromUid
+        val claimedStudent = baseStudent.copy(uid = "firebase_live_uid_999", claimedFromUid = baseStudent.uid)
+        assertEquals(
+            StudentTuitionHealth.PAID,
+            TuitionReceiptFormatter.evaluateStudentTuitionHealth(claimedStudent, repo.tuitionPayments)
+        )
     }
 }

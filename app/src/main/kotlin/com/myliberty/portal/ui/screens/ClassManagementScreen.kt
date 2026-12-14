@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.myliberty.portal.export.ClassScheduleAnalyzer
+import com.myliberty.portal.export.StudentTuitionHealth
+import com.myliberty.portal.export.TuitionReceiptFormatter
 import com.myliberty.portal.model.AcademicLevel
 import com.myliberty.portal.model.AgeGroup
 import com.myliberty.portal.model.Branch
@@ -335,6 +337,8 @@ fun ClassManagementScreen(
                     batch = batch,
                     users = state.demoUsers,
                     enrolledStudents = enrolledStudents,
+                    tuitionPayments = state.tuitionPayments,
+                    showTuitionHealth = user.canViewAllBranches || user.canManageTuition,
                     canEdit = canEdit && (user.isOwner || batch.branch in user.allBranches),
                     canAssignSubstitute = user.canAssignSubstituteInstructor &&
                         (user.isOwner || UserRole.INSTRUCTOR_LEADER in user.allRoles || batch.branch in user.allBranches),
@@ -604,6 +608,8 @@ private fun ClassBatchCard(
     batch: TimetableEntry,
     users: List<PortalUser>,
     enrolledStudents: List<PortalUser>,
+    tuitionPayments: List<com.myliberty.portal.model.TuitionPayment>,
+    showTuitionHealth: Boolean,
     canEdit: Boolean,
     canAssignSubstitute: Boolean,
     onEnrollClick: () -> Unit,
@@ -701,7 +707,15 @@ private fun ClassBatchCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     enrolledStudents.forEach { stu ->
-                        val chipLabel = if (stu.badgeActive) stu.displayName else "${stu.displayName} (Inactive)"
+                        val tuitionTag = if (showTuitionHealth && stu.badgeActive) {
+                            when (TuitionReceiptFormatter.evaluateStudentTuitionHealth(stu, tuitionPayments)) {
+                                StudentTuitionHealth.PAID -> " · Paid"
+                                StudentTuitionHealth.PARTIAL -> " · Partial"
+                                StudentTuitionHealth.DUE -> " · Due"
+                                StudentTuitionHealth.NO_RECORD -> ""
+                            }
+                        } else ""
+                        val chipLabel = if (stu.badgeActive) "${stu.displayName}$tuitionTag" else "${stu.displayName} (Inactive)"
                         InputChip(
                             selected = false,
                             onClick = { if (canEdit && stu.badgeActive) onTransferStudent(stu) },

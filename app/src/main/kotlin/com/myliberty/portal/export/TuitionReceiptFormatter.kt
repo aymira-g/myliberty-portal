@@ -1,8 +1,17 @@
 package com.myliberty.portal.export
 
+import com.myliberty.portal.model.PortalUser
 import com.myliberty.portal.model.TuitionPayment
+import com.myliberty.portal.model.TuitionStatus
 import java.text.NumberFormat
 import java.util.Locale
+
+enum class StudentTuitionHealth(val label: String) {
+    PAID("Paid"),
+    PARTIAL("Partial"),
+    DUE("Due"),
+    NO_RECORD("No Record")
+}
 
 /**
  * Formats Indonesian Rupiah (IDR), official WhatsApp digital receipts,
@@ -88,5 +97,22 @@ object TuitionReceiptFormatter {
             ).joinToString(",") { AttendanceCsvExporter.escapeCsvCell(it) }
         }
         return (listOf(header) + rows).joinToString("\n")
+    }
+
+    /**
+     * Evaluates a student's latest tuition status across loaded receipts (supporting claimed UIDs).
+     * Assumes [payments] is ordered newest-first as returned by Repository / Firestore sync.
+     */
+    fun evaluateStudentTuitionHealth(
+        student: PortalUser,
+        payments: List<TuitionPayment>
+    ): StudentTuitionHealth {
+        val latest = payments.firstOrNull { student.matchesUid(it.studentUid) }
+            ?: return StudentTuitionHealth.NO_RECORD
+        return when (latest.status) {
+            TuitionStatus.PAID -> StudentTuitionHealth.PAID
+            TuitionStatus.PARTIAL -> StudentTuitionHealth.PARTIAL
+            TuitionStatus.DUE -> StudentTuitionHealth.DUE
+        }
     }
 }

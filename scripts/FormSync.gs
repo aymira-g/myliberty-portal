@@ -187,8 +187,8 @@ function buildFallbackEmail_(studentName) {
 
 function sanitizeEmail_(rawEmail, studentName) {
   const clean = String(rawEmail || "").trim().toLowerCase();
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-    return clean.slice(0, 120);
+  if (/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean) && clean.length <= 254) {
+    return clean;
   }
   return buildFallbackEmail_(studentName);
 }
@@ -323,18 +323,34 @@ function onFormSubmit(e) {
   }
   const studentEmail = sanitizeEmail_(rawEmail, studentName);
 
-  const rawBranch = findAnswer_(answers, FIELD_MAP.branch);
+  let rawBranch = findAnswer_(answers, FIELD_MAP.branch);
+  if (!rawBranch) {
+    for (const [q, val] of Object.entries(answers)) {
+      if ((q.includes("CABANG") || q.includes("LOKASI") || q.includes("BRANCH")) && val) {
+        rawBranch = val;
+        break;
+      }
+    }
+  }
   const rawProgram = findAnswer_(answers, FIELD_MAP.program);
   const classType = findAnswer_(answers, FIELD_MAP.classType);
   const fatherName = findAnswer_(answers, FIELD_MAP.fatherName);
   const motherName = findAnswer_(answers, FIELD_MAP.motherName);
   const parentName = motherName || fatherName || "";
 
-  const parentPhone =
+  let parentPhone =
     findAnswer_(answers, FIELD_MAP.motherPhone) ||
     findAnswer_(answers, FIELD_MAP.fatherPhone) ||
     findAnswer_(answers, FIELD_MAP.phone) ||
     "";
+  if (!parentPhone) {
+    for (const [q, val] of Object.entries(answers)) {
+      if ((q.includes("HP") || q.includes("TELEPON") || q.includes("WA") || q.includes("WHATSAPP")) && val) {
+        parentPhone = val;
+        break;
+      }
+    }
+  }
 
   const noteParts = [];
   if (rawProgram) noteParts.push("Program: " + rawProgram);
@@ -362,11 +378,22 @@ function onFormSubmit(e) {
 }
 
 /**
- * Safe 1-click connection test: writes a sample PENDING test entry to
- * `myliberty-portal-gtlo` so you can see it appear in your Android app's
- * Intake -> Pending tab (and Archive it right after verifying).
+ * Safe 1-click DRY-RUN connection test: verifies your Firebase Service Account
+ * credentials & project ID WITHOUT writing any test records into production.
  */
 function testConnection() {
+  const token = getAccessToken_();
+  const projectId = getFirebaseProjectId_();
+  Logger.log("SUCCESS! Authenticated with Firebase project: " + projectId + " (token length " + token.length + ").");
+  Logger.log("Dry-run complete — no production records were written. Run testSubmit() if you want to send a sample applicant.");
+}
+
+/**
+ * Optional live pipeline test: writes 1 sample PENDING test entry to
+ * `myliberty-portal-gtlo` so you can verify it appears in the Android app's
+ * Intake -> Pending tab (safe to archive right after).
+ */
+function testSubmit() {
   const docId = writeStudentApplicationToFirestore_({
     studentName: "Test Google Form Sync",
     studentEmail: "test.sync@intake.myliberty.sch.id",
