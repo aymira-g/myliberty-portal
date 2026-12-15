@@ -71,14 +71,35 @@ enum class UserRole(
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
 
     val canTakeClassRollCall: Boolean
-        get() = this in setOf(INSTRUCTOR, INSTRUCTOR_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
+        get() = this in setOf(INSTRUCTOR, INSTRUCTOR_LEADER, FRONT_OFFICE)
 
-    val canEditOrReviewAttendance: Boolean
+    /** Staff Timecards, Payroll Summary, Missing Clock-Out fixes & Audit Log (includes HR Operational Admin). */
+    val canReviewStaffTimecards: Boolean
         get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, OPERATIONAL_ADMIN)
 
-    /** Strictly restricted to Owner and Operational Admin per MyLiberty policy. */
-    val canManageDirectory: Boolean
+    /** Backward-compatible alias for staff timecard/payroll/audit review scope. */
+    val canEditOrReviewAttendance: Boolean
+        get() = canReviewStaffTimecards
+
+    /** Student Attendance view/edit scope (excludes HR Operational Admin). */
+    val canEditStudentAttendance: Boolean
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE)
+
+    /** Parent Absence Excuse Note Maker-Checker approval (excludes HR Operational Admin; works at all 6 branches). */
+    val canReviewParentExcuses: Boolean
+        get() = this in setOf(OWNER, FRONT_OFFICE, DIVISION_MANAGER, OPERATIONAL_LEADER)
+
+    /** Pure HR Staff Directory authority: Owner (all roles/branches) and Operational Admin (non-executive employees only). */
+    val canManageStaffDirectory: Boolean
         get() = this in setOf(OWNER, OPERATIONAL_ADMIN)
+
+    /** Student & Parent Directory + Guardian Links authority: Owner, branch Front Office, and branch Division Manager. */
+    val canManageStudentDirectory: Boolean
+        get() = this in setOf(OWNER, FRONT_OFFICE, DIVISION_MANAGER)
+
+    /** Any directory management capability (Staff HR and/or Students & Parents). */
+    val canManageDirectory: Boolean
+        get() = canManageStaffDirectory || canManageStudentDirectory
 
     /** Instructor Class Helper (Gemini AI via Firebase AI Logic). */
     val canUseInstructorAi: Boolean
@@ -88,13 +109,21 @@ enum class UserRole(
     val canPostAnnouncements: Boolean
         get() = this in setOf(OWNER, FRONT_OFFICE)
 
-    /** Student Intake / Admissions: capture inquiries & view pipeline. */
+    /** Student Intake / Admissions: capture inquiries & view pipeline (excludes HR Operational Admin). */
     val canAccessStudentIntake: Boolean
-        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, OPERATIONAL_ADMIN, FRONT_OFFICE, DIVISION_MARKETING)
+        get() = this in setOf(OWNER, DIRECTOR, VICE_DIRECTOR, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE, DIVISION_MARKETING)
 
-    /** Can submit new walk-in / inquiry applications. */
+    /** Can submit new walk-in / inquiry applications (excludes HR Operational Admin). */
     val canSubmitStudentIntake: Boolean
-        get() = this in setOf(OWNER, OPERATIONAL_ADMIN, FRONT_OFFICE, DIVISION_MARKETING)
+        get() = this in setOf(OWNER, FRONT_OFFICE, DIVISION_MARKETING)
+
+    /** Maker-Checker: can approve Pending Student Intake into active Student (+ optional Parent) accounts. */
+    val canApproveStudentIntake: Boolean
+        get() = this in setOf(OWNER, DIVISION_MANAGER, OPERATIONAL_LEADER)
+
+    /** Can archive / restore Student Intake inquiries (excludes HR Operational Admin). */
+    val canArchiveStudentIntake: Boolean
+        get() = this in setOf(OWNER, DIVISION_MANAGER, OPERATIONAL_LEADER, FRONT_OFFICE)
 
     /** Tuition Payments & Digital Receipts: STRICTLY Owner and Front Office (Operational Admin excluded). */
     val canManageTuition: Boolean
@@ -108,12 +137,12 @@ enum class UserRole(
     val canRecordProgressReport: Boolean
         get() = this in setOf(OWNER, INSTRUCTOR_LEADER, INSTRUCTOR)
 
-    /** Can view branch/province At-Risk Student Alerts & Academic Progress dashboard. */
+    /** Can view branch/province At-Risk Student Alerts & Academic Progress dashboard (excludes HR Operational Admin). */
     val canViewAtRiskAlerts: Boolean
         get() = this in setOf(
             OWNER, DIRECTOR, VICE_DIRECTOR,
             INSTRUCTOR_LEADER, INSTRUCTOR,
-            OPERATIONAL_LEADER, DIVISION_MANAGER, OPERATIONAL_ADMIN
+            OPERATIONAL_LEADER, DIVISION_MANAGER
         )
 
     /** Class Batch Management (create/edit/enroll/transfer): STRICTLY Owner, Front Office, Operational Leader. */
@@ -195,12 +224,43 @@ data class PortalUser(
     val hasProvinceWideAcademicScope: Boolean get() = allRoles.any { it.hasProvinceWideAcademicScope }
     val canOperateKiosk: Boolean get() = allRoles.any { it.canOperateKiosk }
     val canTakeClassRollCall: Boolean get() = allRoles.any { it.canTakeClassRollCall }
+    val canReviewStaffTimecards: Boolean get() = allRoles.any { it.canReviewStaffTimecards }
     val canEditOrReviewAttendance: Boolean get() = allRoles.any { it.canEditOrReviewAttendance }
+    val canEditStudentAttendance: Boolean get() = allRoles.any { it.canEditStudentAttendance }
+    val canReviewParentExcuses: Boolean get() = allRoles.any { it.canReviewParentExcuses }
+    val canManageStaffDirectory: Boolean get() = allRoles.any { it.canManageStaffDirectory }
+    val canManageStudentDirectory: Boolean get() = allRoles.any { it.canManageStudentDirectory }
     val canManageDirectory: Boolean get() = allRoles.any { it.canManageDirectory }
     val canUseInstructorAi: Boolean get() = allRoles.any { it.canUseInstructorAi }
     val canPostAnnouncements: Boolean get() = allRoles.any { it.canPostAnnouncements }
     val canAccessStudentIntake: Boolean get() = allRoles.any { it.canAccessStudentIntake }
     val canSubmitStudentIntake: Boolean get() = allRoles.any { it.canSubmitStudentIntake }
+    val canApproveStudentIntake: Boolean get() = allRoles.any { it.canApproveStudentIntake }
+    val canArchiveStudentIntake: Boolean get() = allRoles.any { it.canArchiveStudentIntake }
+
+    /** Exact roles this user is permitted to create, edit, deactivate, or reissue badges for. */
+    val allowedManagedRoles: List<UserRole>
+        get() {
+            if (isOwner) return UserRole.entries
+            val executiveRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
+            val result = mutableListOf<UserRole>()
+            if (canManageStaffDirectory) {
+                result.addAll(UserRole.entries.filter { it.isEmployee && it !in executiveRoles })
+            }
+            if (canManageStudentDirectory) {
+                result.add(UserRole.STUDENT)
+                result.add(UserRole.PARENT)
+            }
+            return result.distinct()
+        }
+
+    /** True iff every role in [targetRoles] falls inside this user's permitted directory authority. */
+    fun canManageTargetRoles(targetRoles: Collection<UserRole>): Boolean {
+        if (targetRoles.isEmpty()) return false
+        if (isOwner) return true
+        val allowed = allowedManagedRoles.toSet()
+        return allowed.isNotEmpty() && targetRoles.all { it in allowed }
+    }
     val canManageTuition: Boolean get() = allRoles.any { it.canManageTuition }
     val canViewTuitionDashboard: Boolean get() = allRoles.any { it.canViewTuitionDashboard }
     /** Matches firestore.rules /tuitionPayments read access (Executives, Front Office, Students & linked Parents). */
@@ -1008,7 +1068,7 @@ enum class ApprovalRequestType(
         domainLabel = "Students",
         isLoggedMode = false,
         makerRoles = setOf(UserRole.FRONT_OFFICE, UserRole.OWNER),
-        checkerRoles = setOf(UserRole.OWNER, UserRole.OPERATIONAL_ADMIN),
+        checkerRoles = setOf(UserRole.OWNER, UserRole.DIVISION_MANAGER, UserRole.OPERATIONAL_LEADER),
         notifyRoles = setOf(UserRole.INSTRUCTOR_LEADER),
         notifyParentOnApprove = true,
         requiresAmountIdr = false,

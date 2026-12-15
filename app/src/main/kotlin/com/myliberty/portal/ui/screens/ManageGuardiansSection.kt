@@ -78,11 +78,13 @@ internal fun ManageGuardiansSection(
     onLinkGuardian: (String, String) -> Unit,
     onUnlinkGuardian: (String, String) -> Unit
 ) {
+    if (!currentUser.canManageStudentDirectory) return
     val isOwner = currentUser.isOwner
     val parents = remember(state.demoUsers, currentUser) {
         state.demoUsers.filter { u ->
             u.badgeActive &&
                 u.assignments.any { it.role == UserRole.PARENT } &&
+                currentUser.canManageTargetRoles(u.allRoles) &&
                 (isOwner || u.allBranches.any { it in currentUser.allBranches })
         }.sortedBy { it.displayName }
     }
@@ -90,6 +92,7 @@ internal fun ManageGuardiansSection(
         state.demoUsers.filter { u ->
             u.badgeActive &&
                 u.assignments.any { it.role == UserRole.STUDENT } &&
+                currentUser.canManageTargetRoles(u.allRoles) &&
                 (isOwner || u.allBranches.any { it in currentUser.allBranches })
         }.sortedBy { it.displayName }
     }

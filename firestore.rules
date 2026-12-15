@@ -400,15 +400,27 @@ service cloud.firestore {
       ];
     }
 
+    function studentBranchStaffRoles() {
+      return ['division_manager', 'operational_leader', 'front_office', 'instructor', 'instructor_leader'];
+    }
+
+    function isNonExecEmployeeRoles(roles) {
+      return roles is list &&
+             roles.size() >= 1 &&
+             !roles.hasAny(['owner', 'director', 'vice_director', 'student', 'parent']);
+    }
+
+    function isPureStudentOrParentRoles(roles) {
+      return roles is list &&
+             roles.size() >= 1 &&
+             roles.hasOnly(['student', 'parent']);
+    }
+
     function hasAnyRole(roleList) {
       return currentUserExists() &&
              'roles' in currentUser() &&
              currentUser().roles is list &&
              currentUser().roles.hasAny(roleList);
-    }
-
-    function hasExecutiveRole(roles) {
-      return roles is list && roles.hasAny(executiveRoles());
     }
 
     function isExecutive() {
@@ -419,16 +431,8 @@ service cloud.firestore {
       return hasAnyRole(['owner']);
     }
 
-    function isStrictOperationalAdmin() {
-      return hasAnyRole(['operational_admin']);
-    }
-
     function isFrontOffice() {
       return hasAnyRole(['front_office']);
-    }
-
-    function isDirectoryManager() {
-      return hasAnyRole(['owner', 'operational_admin']);
     }
 
     function isOperationalAdmin() {
@@ -447,6 +451,10 @@ service cloud.firestore {
       return isOperationalAdmin() || isInstructor();
     }
 
+    function isStudentBranchStaff() {
+      return hasAnyRole(studentBranchStaffRoles());
+    }
+
     function isAssignedToBranch(branchId) {
       return currentUserExists() &&
              'branchIds' in currentUser() &&
@@ -461,15 +469,6 @@ service cloud.firestore {
              currentUser().branchIds is list &&
              targetBranchIds is list &&
              targetBranchIds.hasAny(currentUser().branchIds);
-    }
-
-    function hasBranchesSubsetOfCurrentUser(targetBranchIds) {
-      return currentUserExists() &&
-             'branchIds' in currentUser() &&
-             currentUser().branchIds is list &&
-             targetBranchIds is list &&
-             targetBranchIds.size() >= 1 &&
-             targetBranchIds.hasOnly(currentUser().branchIds);
     }
 
     function isLinkedParentOf(studentUid) {
@@ -729,6 +728,70 @@ service cloud.firestore {
               isPreCreatedPlaceholderId(data.claimedFromUid));
     }
 
+    function canCreateUser(incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let branchesInScope = incoming.branchIds.size() >= 1 && incoming.branchIds.hasOnly(branches);
+      return userExists &&
+             isActive &&
+             ('owner' in roles ||
+              ('operational_admin' in roles &&
+               isNonExecEmployeeRoles(incoming.roles) &&
+               branchesInScope) ||
+              (roles.hasAny(['front_office', 'division_manager', 'operational_leader']) &&
+               isPureStudentOrParentRoles(incoming.roles) &&
+               branchesInScope));
+    }
+
+    function canUpdateUser(uid, existing, incoming) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let changed = incoming.diff(existing).affectedKeys();
+      let sharesExistingBranch = 'branchIds' in existing && existing.branchIds is list &&
+        existing.branchIds.hasAny(branches);
+      let incomingBranchesInScope = incoming.branchIds.size() >= 1 && incoming.branchIds.hasOnly(branches);
+      let hrStaffUpdate =
+        'operational_admin' in roles &&
+        'roles' in existing &&
+        isNonExecEmployeeRoles(existing.roles) &&
+        isNonExecEmployeeRoles(incoming.roles) &&
+        sharesExistingBranch &&
+        !changed.hasAny(['claimedFromUid']) &&
+        (uid != request.auth.uid || !changed.hasAny(['roles', 'branchIds'])) &&
+        (!changed.hasAny(['branchIds']) || incomingBranchesInScope);
+      let studentParentUpdate =
+        roles.hasAny(['front_office', 'division_manager', 'operational_leader']) &&
+        'roles' in existing &&
+        isPureStudentOrParentRoles(existing.roles) &&
+        isPureStudentOrParentRoles(incoming.roles) &&
+        sharesExistingBranch &&
+        !changed.hasAny(['claimedFromUid']) &&
+        incomingBranchesInScope;
+      return userExists && isActive && ('owner' in roles || hrStaffUpdate || studentParentUpdate);
+    }
+
+    function canManageGuardianLink(branchId) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      return userExists &&
+             isActive &&
+             ('owner' in roles ||
+              (roles.hasAny(['front_office', 'division_manager', 'operational_leader']) &&
+               branchId in branches));
+    }
+
     function isValidGuardianLink(data) {
       return hasOnlyAllowedFields([
                'parentUid', 'studentUid', 'branchId', 'verifiedByUid', 'createdAt'
@@ -971,6 +1034,23 @@ service cloud.firestore {
              isValidOptionalTimestamp('reviewedAt');
     }
 
+    function canReviewExcuseRequest(existing) {
+      let userExists = request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      let u = userExists ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : {};
+      let isActive = !('badgeActive' in u) || u.badgeActive == true;
+      let roles = 'roles' in u && u.roles is list ? u.roles : [];
+      let branches = 'branchIds' in u && u.branchIds is list ? u.branchIds : [];
+      let isNotSelf = request.auth != null &&
+        request.auth.uid != existing.parentUid &&
+        (!('claimedFromUid' in u) || u.claimedFromUid != existing.parentUid);
+      let hasAuthority =
+        'owner' in roles ||
+        (roles.hasAny(['front_office', 'division_manager', 'operational_leader']) &&
+         existing.branchId in branches);
+      return userExists && isActive && isNotSelf && hasAuthority;
+    }
+
     function isValidAnnouncement(data) {
       return hasOnlyAllowedFields([
                'title', 'body', 'branchId', 'pinned',
@@ -1074,7 +1154,7 @@ service cloud.firestore {
       let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       return userExists &&
              (roles.hasAny(['owner']) ||
-              (roles.hasAny(['operational_admin', 'front_office', 'division_marketing']) &&
+              (roles.hasAny(['front_office', 'division_marketing']) &&
                branchId in branches));
     }
 
@@ -1086,9 +1166,9 @@ service cloud.firestore {
       let branches = 'branchIds' in user && user.branchIds is list ? user.branchIds : [];
       let isOwnerActor = 'owner' in roles;
       let canApproveActor = isOwnerActor ||
-        ('operational_admin' in roles && existing.branchId in branches);
+        (roles.hasAny(['division_manager', 'operational_leader']) && existing.branchId in branches);
       let canArchiveOrRestoreActor = isOwnerActor ||
-        (roles.hasAny(['operational_admin', 'front_office']) && existing.branchId in branches);
+        (roles.hasAny(['division_manager', 'operational_leader', 'front_office']) && existing.branchId in branches);
       let isPendingToApproved =
         existing.status == 'PENDING' &&
         incoming.status == 'APPROVED' &&
@@ -1261,8 +1341,8 @@ service cloud.firestore {
     }
 
     function isActiveStudentInBranch(studentUid, branchId) {
-      let studentExists = exists(/databases/$(database)/documents/users/$(studentUid));
-      let s = studentExists ? get(/databases/$(database)/documents/users/$(studentUid)).data : {};
+      let studentExists = existsAfter(/databases/$(database)/documents/users/$(studentUid));
+      let s = studentExists ? getAfter(/databases/$(database)/documents/users/$(studentUid)).data : {};
       return studentExists &&
              ('badgeActive' in s ? s.badgeActive : true) == true &&
              'roles' in s && s.roles is list && 'student' in s.roles &&
@@ -1270,8 +1350,8 @@ service cloud.firestore {
     }
 
     function isActiveParentInBranch(parentUid, branchId) {
-      let parentExists = exists(/databases/$(database)/documents/users/$(parentUid));
-      let p = parentExists ? get(/databases/$(database)/documents/users/$(parentUid)).data : {};
+      let parentExists = existsAfter(/databases/$(database)/documents/users/$(parentUid));
+      let p = parentExists ? getAfter(/databases/$(database)/documents/users/$(parentUid)).data : {};
       return parentExists &&
              (!('badgeActive' in p) || p.badgeActive != false) &&
              'roles' in p && p.roles is list && 'parent' in p.roles &&
@@ -2036,8 +2116,8 @@ service cloud.firestore {
          request.auth.uid != existing.makerClaimedFromUid);
       let isAuthorizedChecker =
         'owner' in roles ||
-        (existing.type == 'TUITION_RECEIPT_VOID' &&
-         roles.hasAny(['operational_leader', 'division_manager']) &&
+        (existing.type in ['TUITION_RECEIPT_VOID', 'STUDENT_ENROLLMENT_FREEZE'] &&
+         roles.hasAny(['division_manager', 'operational_leader']) &&
          existing.branchId in branches) ||
         (existing.type in [
            'TUITION_REFUND',
@@ -2045,10 +2125,7 @@ service cloud.firestore {
            'NEW_STAFF_ACCOUNT_ACTIVATION',
            'STUDENT_WITHDRAWAL'
          ] && roles.hasAny(['director', 'vice_director'])) ||
-        (existing.type == 'TUITION_SPECIAL_DISCOUNT' && 'director' in roles) ||
-        (existing.type == 'STUDENT_ENROLLMENT_FREEZE' &&
-         'operational_admin' in roles &&
-         existing.branchId in branches);
+        (existing.type == 'TUITION_SPECIAL_DISCOUNT' && 'director' in roles);
       return userExists && isActive && isNotSelf && isAuthorizedChecker;
     }
 
@@ -2076,38 +2153,22 @@ service cloud.firestore {
                      isExecutive() ||
                      (isBranchStaff() && sharesBranchWith(resource.data.branchIds));
 
-      // Directory managers only (owner or branch-scoped operational_admin),
-      // OR a verified-email user claiming their exact admin pre-created usr_* profile on first sign-in.
+      // Strict HR vs. Student/Parent directory split:
+      // - owner: any valid user across all 6 equal Gorontalo branches.
+      // - operational_admin (HR): ONLY non-executive employee profiles in assigned branch(es).
+      // - front_office / division_manager / operational_leader: ONLY pure student/parent profiles in assigned branch(es).
+      // - OR a verified-email user claiming their exact pre-created usr_* profile on first sign-in.
       allow create: if isValidUser(request.resource.data) &&
                        uidUnchanged() &&
                        (
-                         (isDirectoryManager() &&
-                          (
-                            isOwnerRole() ||
-                            (isStrictOperationalAdmin() &&
-                             !hasExecutiveRole(request.resource.data.roles) &&
-                             hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))
-                          )) ||
+                         canCreateUser(request.resource.data) ||
                          isValidPreCreatedProfileClaim(uid, request.resource.data)
                        );
 
       allow update: if isValidUser(request.resource.data) &&
                        uidNotModified() &&
                        (
-                         // Owner can update any valid user profile
-                         isOwnerRole() ||
-                         // Operational admins can update non-executive users in their branch,
-                         // cannot grant executive roles, cannot modify their own roles/branchIds/claimedFromUid,
-                         // and cannot assign branches outside their own assignment
-                         (isDirectoryManager() &&
-                          isStrictOperationalAdmin() &&
-                          !hasExecutiveRole(resource.data.roles) &&
-                          !hasExecutiveRole(request.resource.data.roles) &&
-                          sharesBranchWith(resource.data.branchIds) &&
-                          (uid != request.auth.uid ||
-                           areImmutableFieldsUnchanged(['roles', 'branchIds', 'claimedFromUid'])) &&
-                          (areImmutableFieldsUnchanged(['branchIds']) ||
-                           hasBranchesSubsetOfCurrentUser(request.resource.data.branchIds))) ||
+                         canUpdateUser(uid, resource.data, request.resource.data) ||
                          // Regular users can only update their own displayName;
                          // all privileged fields remain immutable
                          (isOwner(uid) &&
@@ -2133,18 +2194,19 @@ service cloud.firestore {
     // 3. /guardianLinks/{linkId}
     // ===============================================================
     match /guardianLinks/{linkId} {
+      // Strictly excludes operational_admin (HR only).
       allow read: if isAuthenticated() &&
                      (resource.data.parentUid == request.auth.uid ||
                       isExecutive() ||
-                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+                      (isStudentBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
+      // Only Owner (all 6 branches) or branch-scoped front_office, division_manager,
+      // and operational_leader may manage guardianLinks. operational_admin is DENIED.
       allow create: if isValidGuardianLink(request.resource.data) &&
                        request.resource.data.parentUid != request.resource.data.studentUid &&
                        request.resource.data.verifiedByUid == request.auth.uid &&
                        request.resource.data.createdAt == request.time &&
-                       isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(request.resource.data.branchId))) &&
+                       canManageGuardianLink(request.resource.data.branchId) &&
                        isActiveParentInBranch(request.resource.data.parentUid, request.resource.data.branchId) &&
                        isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
@@ -2153,17 +2215,12 @@ service cloud.firestore {
                        areImmutableFieldsUnchanged(['parentUid', 'studentUid', 'createdAt']) &&
                        (request.resource.data.verifiedByUid == request.auth.uid ||
                         areImmutableFieldsUnchanged(['verifiedByUid'])) &&
-                       isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() &&
-                         isAssignedToBranch(resource.data.branchId) &&
-                         isAssignedToBranch(request.resource.data.branchId))) &&
+                       canManageGuardianLink(resource.data.branchId) &&
+                       canManageGuardianLink(request.resource.data.branchId) &&
                        isActiveParentInBranch(request.resource.data.parentUid, request.resource.data.branchId) &&
                        isActiveStudentInBranch(request.resource.data.studentUid, request.resource.data.branchId);
 
-      allow delete: if isDirectoryManager() &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+      allow delete: if canManageGuardianLink(resource.data.branchId);
     }
 
     // ===============================================================
@@ -2226,20 +2283,21 @@ service cloud.firestore {
     // ===============================================================
     match /attendanceRecords/{recordId} {
       // Executives and Instructor Leaders have province-wide academic read access
-      // across all Gorontalo branches; regular instructors remain branch-scoped.
+      // across all Gorontalo branches; branch student/academic staff remain branch-scoped.
+      // operational_admin (HR only) is strictly excluded from student attendance.
       allow read: if isAuthenticated() &&
                      (isOwnOrClaimedUid(resource.data.studentUid) ||
                       isLinkedParentOfStudent(resource.data.studentUid) ||
                       isExecutive() ||
                       isInstructorLeader() ||
-                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+                      (isStudentBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
       allow create: if isValidAttendanceRecord(request.resource.data) &&
                        request.resource.data.recordedByUid == request.auth.uid &&
                        request.resource.data.recordedAt == request.time &&
                        hasValidOptionalKioskDevice(request.resource.data) &&
                        (isExecutive() ||
-                        (isBranchStaff() && isAssignedToBranch(request.resource.data.branchId)));
+                        (isStudentBranchStaff() && isAssignedToBranch(request.resource.data.branchId)));
 
       allow update: if isValidAttendanceRecord(request.resource.data) &&
                        areImmutableFieldsUnchanged(['studentUid', 'branchId', 'date', 'recordedAt']) &&
@@ -2248,7 +2306,7 @@ service cloud.firestore {
                        (request.resource.data.recordedByUid == request.auth.uid ||
                         areImmutableFieldsUnchanged(['recordedByUid'])) &&
                        (isExecutive() ||
-                        (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+                        (isStudentBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
       allow delete: if isExecutive();
     }
@@ -2324,10 +2382,12 @@ service cloud.firestore {
     // 9. /excuseRequests/{requestId}
     // ===============================================================
     match /excuseRequests/{requestId} {
+      // Linked parent, Executives, or branch-scoped student/academic staff.
+      // operational_admin (HR only) is strictly denied.
       allow read: if isAuthenticated() &&
                      (resource.data.parentUid == request.auth.uid ||
                       isExecutive() ||
-                      (isBranchStaff() && isAssignedToBranch(resource.data.branchId)));
+                      (isStudentBranchStaff() && isAssignedToBranch(resource.data.branchId)));
 
       allow create: if isAuthenticated() &&
                        isValidExcuseRequest(request.resource.data) &&
@@ -2342,18 +2402,19 @@ service cloud.firestore {
                        (!('reviewedAt' in request.resource.data) ||
                         request.resource.data.reviewedAt == null);
 
-      // Maker-Checker: no directory manager may approve/reject their own excuse request.
-      allow update: if isDirectoryManager() &&
+      // Maker-Checker: ONLY Owner or branch-scoped Front Office, Division Manager,
+      // or Operational Leader may review PENDING excuses, with strict No Self-Approval
+      // (checking both uid and claimedFromUid). operational_admin is strictly denied.
+      allow update: if isAuthenticated() &&
                        isValidExcuseRequest(request.resource.data) &&
+                       resource.data.status == 'PENDING' &&
                        areImmutableFieldsUnchanged([
                          'studentUid', 'parentUid', 'branchId', 'date', 'reason', 'createdAt'
                        ]) &&
-                       resource.data.parentUid != request.auth.uid &&
                        request.resource.data.status in ['APPROVED', 'REJECTED'] &&
                        request.resource.data.reviewedByUid == request.auth.uid &&
                        request.resource.data.reviewedAt == request.time &&
-                       (isOwnerRole() ||
-                        (isStrictOperationalAdmin() && isAssignedToBranch(resource.data.branchId)));
+                       canReviewExcuseRequest(resource.data);
 
       allow delete: if isOwnerRole();
     }
@@ -2395,15 +2456,16 @@ service cloud.firestore {
     match /studentApplications/{applicationId} {
       // Executives have province-wide read access across all 6 equal Gorontalo branches;
       // authorized branch admissions & leadership staff are scoped to their assigned branch.
+      // operational_admin (HR only) is strictly denied.
       allow read: if isExecutive() ||
                      (hasAnyRole([
-                        'operational_admin', 'front_office', 'division_marketing',
+                        'front_office', 'division_marketing',
                         'division_manager', 'operational_leader'
                       ]) &&
                       isAssignedToBranch(resource.data.branchId));
 
-      // Owner or branch-scoped operational_admin, front_office, or division_marketing
-      // may submit new PENDING student intake applications.
+      // Owner or branch-scoped front_office or division_marketing
+      // may submit new PENDING student intake applications (operational_admin denied).
       allow create: if isValidStudentApplication(request.resource.data) &&
                        request.resource.data.status == 'PENDING' &&
                        request.resource.data.submittedByUid == request.auth.uid &&
@@ -2416,10 +2478,10 @@ service cloud.firestore {
       // Strict status-transition rules:
       // - APPROVED applications are locked and cannot be updated.
       // - branchId, submittedByUid, and createdAt are immutable on update.
-      // - PENDING -> APPROVED: owner or branch-scoped operational_admin, with non-empty enrolledStudentUid.
-      // - PENDING -> ARCHIVED: owner or branch-scoped operational_admin / front_office.
-      // - ARCHIVED -> PENDING: owner or branch-scoped operational_admin / front_office, clearing archiveReason.
-      // - ARCHIVED -> APPROVED and no-op status transitions are strictly denied.
+      // - PENDING -> APPROVED: owner or branch-scoped division_manager / operational_leader, with non-empty enrolledStudentUid.
+      // - PENDING -> ARCHIVED: owner or branch-scoped division_manager / operational_leader / front_office.
+      // - ARCHIVED -> PENDING: owner or branch-scoped division_manager / operational_leader / front_office, clearing archiveReason.
+      // - operational_admin is strictly denied; ARCHIVED -> APPROVED and no-op transitions are strictly denied.
       allow update: if isValidStudentApplication(request.resource.data) &&
                        request.resource.data.branchId == resource.data.branchId &&
                        request.resource.data.submittedByUid == resource.data.submittedByUid &&
@@ -2470,7 +2532,7 @@ service cloud.firestore {
       // read their own reports.
       allow read: if isExecutive() ||
                      isInstructorLeader() ||
-                     (hasAnyRole(['instructor', 'operational_leader', 'division_manager', 'operational_admin']) &&
+                     (hasAnyRole(['instructor', 'operational_leader', 'division_manager']) &&
                       isAssignedToBranch(resource.data.branchId)) ||
                      isOwnOrClaimedUid(resource.data.studentUid) ||
                      isLinkedParentOfStudent(resource.data.studentUid);

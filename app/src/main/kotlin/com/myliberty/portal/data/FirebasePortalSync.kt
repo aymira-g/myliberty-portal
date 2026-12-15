@@ -279,21 +279,22 @@ class FirebasePortalSync(
             snap.documents.mapNotNull { parseTimetable(it) }
         }.getOrDefault(emptyList())
 
-        // 3. Student Attendance (newest first on unfiltered queries + sorted newest first in memory)
+        // 3. Student Attendance (newest first on unfiltered queries + sorted newest first in memory; HR Op Admin excluded)
         val studentAttendance = runCatching {
             val snap = when {
                 user.hasProvinceWideAcademicScope ->
                     db.collection("attendanceRecords")
                         .orderBy("recordedAt", Query.Direction.DESCENDING)
                         .limit(200).get().await()
-                user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
+                user.canEditStudentAttendance || user.canTakeClassRollCall ->
                     db.collection("attendanceRecords").whereIn("branchId", branchIds.take(10)).limit(200).get().await()
                 resolvedChildUids.isNotEmpty() ->
                     db.collection("attendanceRecords").whereIn("studentUid", resolvedChildUids).limit(100).get().await()
-                selfUids.size > 1 ->
+                UserRole.STUDENT in user.allRoles && selfUids.size > 1 ->
                     db.collection("attendanceRecords").whereIn("studentUid", selfUids).limit(100).get().await()
-                else ->
+                UserRole.STUDENT in user.allRoles ->
                     db.collection("attendanceRecords").whereEqualTo("studentUid", uid).limit(100).get().await()
+                else -> return@runCatching emptyList()
             }
             snap.documents
                 .sortedByDescending { it.getTimestamp("recordedAt")?.toDate()?.time ?: 0L }
@@ -335,17 +336,18 @@ class FirebasePortalSync(
                 .mapNotNull { parseAuditLog(it) }
         }.getOrDefault(emptyList())
 
-        // 6. Parent Digital Excuse Notes (newest first)
+        // 6. Parent Digital Excuse Notes (newest first; HR Operational Admin strictly excluded)
         val excuseRequests = runCatching {
             val snap = when {
                 user.canViewAllBranches ->
                     db.collection("excuseRequests")
                         .orderBy("createdAt", Query.Direction.DESCENDING)
                         .limit(100).get().await()
-                user.canEditOrReviewAttendance || user.canTakeClassRollCall ->
+                user.canReviewParentExcuses || user.canEditStudentAttendance || user.canTakeClassRollCall ->
                     db.collection("excuseRequests").whereIn("branchId", branchIds.take(10)).limit(100).get().await()
-                else ->
+                user.isParent ->
                     db.collection("excuseRequests").whereEqualTo("parentUid", uid).limit(50).get().await()
+                else -> return@runCatching emptyList()
             }
             snap.documents
                 .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
@@ -674,7 +676,8 @@ class FirebasePortalSync(
         isOwner: Boolean,
         actorName: String,
         starterTimetables: List<TimetableEntry>,
-        targetBranch: Branch = Branch.KOTA_GORONTALO
+        targetBranch: Branch = Branch.KOTA_GORONTALO,
+        canSyncTimetables: Boolean = isOwner
     ): Result<String> = runCatching {
         val actorUid = auth.currentUser?.uid ?: error("Please sign in with a real Firebase account first.")
         var createdItems = 0
@@ -714,14 +717,16 @@ class FirebasePortalSync(
             createdItems++
         }
 
-        val branchTimetables = if (isOwner) {
-            starterTimetables
-        } else {
-            starterTimetables.filter { it.branch == targetBranch }
-        }
-        branchTimetables.forEach { entry ->
-            syncTimetableEntry(entry).getOrThrow()
-            createdItems++
+        if (canSyncTimetables) {
+            val branchTimetables = if (isOwner) {
+                starterTimetables
+            } else {
+                starterTimetables.filter { it.branch == targetBranch }
+            }
+            branchTimetables.forEach { entry ->
+                syncTimetableEntry(entry).getOrThrow()
+                createdItems++
+            }
         }
 
         val auditBranchId = if (isOwner) Branch.KOTA_GORONTALO.id else targetBranch.id

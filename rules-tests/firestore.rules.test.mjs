@@ -126,26 +126,70 @@ test('1. /branches allows valid Owner setup and rejects unrecognized fields', as
   );
 });
 
-test('2. Strict directory authority: Operational Admin works in own branch, cannot grant Owner, Front Office blocked', async () => {
+test('2. Strict HR vs Student/Parent directory & /guardianLinks split', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'uid_div_mgr_kota'), {
+      displayName: 'Div Manager Kota',
+      email: 'divmgr@myliberty.sch.id',
+      roles: ['division_manager'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8D7M-6G5R',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+  });
+
   const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
   const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const divMgrDb = testEnv.authenticatedContext('uid_div_mgr_kota').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
 
-  // Operational Admin CAN create a Kota Gorontalo student
+  // Operational Admin (HR) CAN create and update a non-executive employee in own branch
   await assertSucceeds(
-    setDoc(doc(opsDb, 'users', 'uid_new_stu'), {
-      displayName: 'New Student',
-      email: 'student@myliberty.sch.id',
+    setDoc(doc(opsDb, 'users', 'uid_new_staff'), {
+      displayName: 'New Instructor',
+      email: 'new.instr@myliberty.sch.id',
+      roles: ['instructor'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-5555-1111',
+      badgeActive: true,
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(opsDb, 'users', 'uid_new_staff'), {
+      displayName: 'New Instructor Updated',
+    }),
+  );
+
+  // Operational Admin CANNOT create a student, parent, or executive
+  await assertFails(
+    setDoc(doc(opsDb, 'users', 'uid_ops_stu_bad'), {
+      displayName: 'Blocked Student',
+      email: 'ops.stu@myliberty.sch.id',
       roles: ['student'],
       branchIds: ['kota_gorontalo'],
       badgeToken: 'MLB-9999-1111',
       badgeActive: true,
-      studentDivision: 'english_course',
-      ageGroup: 'freshman',
-      academicLevel: 'warrior',
     }),
   );
-
-  // Operational Admin CANNOT grant executive role (owner)
+  await assertFails(
+    setDoc(doc(opsDb, 'users', 'uid_ops_par_bad'), {
+      displayName: 'Blocked Parent',
+      email: 'ops.par@myliberty.sch.id',
+      roles: ['parent'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9999-2222',
+      badgeActive: true,
+    }),
+  );
   await assertFails(
     setDoc(doc(opsDb, 'users', 'uid_bad_exec'), {
       displayName: 'Fake Owner',
@@ -157,17 +201,88 @@ test('2. Strict directory authority: Operational Admin works in own branch, cann
     }),
   );
 
-  // Front Office CANNOT create users
-  await assertFails(
-    setDoc(doc(foDb, 'users', 'uid_fo_try'), {
-      displayName: 'FO Created',
-      email: 'fo@myliberty.sch.id',
+  // Front Office, Division Manager, and Operational Leader CAN create/update pure student & parent profiles in own branch
+  await assertSucceeds(
+    setDoc(doc(foDb, 'users', 'uid_new_stu'), {
+      displayName: 'New Student',
+      email: 'student@myliberty.sch.id',
       roles: ['student'],
       branchIds: ['kota_gorontalo'],
       badgeToken: 'MLB-7777-3333',
       badgeActive: true,
+      studentDivision: 'english_course',
+      ageGroup: 'freshman',
+      academicLevel: 'warrior',
     }),
   );
+  await assertSucceeds(
+    setDoc(doc(divMgrDb, 'users', 'uid_new_par'), {
+      displayName: 'New Parent',
+      email: 'parent@myliberty.sch.id',
+      roles: ['parent'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7777-4444',
+      badgeActive: true,
+      linkedStudentIds: ['uid_new_stu'],
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(opLeaderDb, 'users', 'uid_new_stu'), {
+      academicLevel: 'elite',
+    }),
+  );
+
+  // Operational Admin CANNOT update an existing student profile
+  await assertFails(
+    updateDoc(doc(opsDb, 'users', 'uid_new_stu'), {
+      displayName: 'Ops Tampered Student',
+    }),
+  );
+
+  // Front Office & Division Manager CANNOT create/update staff or executive profiles
+  await assertFails(
+    setDoc(doc(foDb, 'users', 'uid_fo_staff_bad'), {
+      displayName: 'FO Created Staff',
+      email: 'fo.staff@myliberty.sch.id',
+      roles: ['instructor'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-7777-5555',
+      badgeActive: true,
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(divMgrDb, 'users', 'uid_budi'), {
+      displayName: 'DivMgr Tampered Staff',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(foDb, 'users', 'uid_new_stu'), {
+      roles: ['student', 'instructor'],
+    }),
+  );
+
+  // /guardianLinks: Front Office & Division Manager CAN manage; Operational Admin is DENIED create/read/update/delete
+  await assertFails(
+    setDoc(doc(opsDb, 'guardianLinks', 'gl_ops_bad'), {
+      parentUid: 'uid_new_par',
+      studentUid: 'uid_new_stu',
+      branchId: 'kota_gorontalo',
+      verifiedByUid: 'uid_ops_kota',
+      createdAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(foDb, 'guardianLinks', 'gl_fo_ok'), {
+      parentUid: 'uid_new_par',
+      studentUid: 'uid_new_stu',
+      branchId: 'kota_gorontalo',
+      verifiedByUid: 'uid_fo_kota',
+      createdAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(getDoc(doc(opsDb, 'guardianLinks', 'gl_fo_ok')));
+  await assertFails(deleteDoc(doc(opsDb, 'guardianLinks', 'gl_fo_ok')));
+  await assertSucceeds(deleteDoc(doc(divMgrDb, 'guardianLinks', 'gl_fo_ok')));
 });
 
 test('3. Branch isolation: Kota Gorontalo Operational Admin cannot write Kab. Boalemo timetable', async () => {
@@ -275,7 +390,7 @@ test('6. Maker-Checker: Operational Admin cannot self-approve own timecard, CAN 
   );
 });
 
-test('7. /attendanceRecords update allows status change and blocks modifying immutable recordedAt', async () => {
+test('7. /attendanceRecords & /progressReports exclude Operational Admin and enforce immutable recordedAt', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'attendanceRecords', 'att_1'), {
@@ -289,10 +404,29 @@ test('7. /attendanceRecords update allows status change and blocks modifying imm
       recordedByUid: 'uid_instr_kota',
       recordedAt: serverTimestamp(),
     });
+    await setDoc(doc(db, 'progressReports', 'rep_1'), {
+      studentUid: 'stu_nadia',
+      studentName: 'Nadia Yunus',
+      branchId: 'kota_gorontalo',
+      divisionId: 'english_course',
+      academicLevel: 'master',
+      termLabel: 'Term 1',
+      speakingScore: 80,
+      listeningScore: 82,
+      readingScore: 84,
+      writingScore: 78,
+      overallScore: 81,
+      promotionReady: true,
+      instructorUid: 'uid_instr_kota',
+      instructorName: 'Rina Suleman',
+      createdAt: serverTimestamp(),
+    });
   });
 
   const instrDb = testEnv.authenticatedContext('uid_instr_kota').firestore();
-  // Updating ONLY status succeeds
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+
+  // Updating ONLY status succeeds for Instructor
   await assertSucceeds(
     updateDoc(doc(instrDb, 'attendanceRecords', 'att_1'), {
       status: 'LATE',
@@ -306,6 +440,30 @@ test('7. /attendanceRecords update allows status change and blocks modifying imm
       recordedAt: serverTimestamp(),
     }),
   );
+
+  // Operational Admin (HR only) is DENIED reading/creating/updating student attendance & reading progressReports
+  await assertFails(getDoc(doc(opsDb, 'attendanceRecords', 'att_1')));
+  await assertFails(
+    updateDoc(doc(opsDb, 'attendanceRecords', 'att_1'), {
+      status: 'PRESENT',
+      recordedByUid: 'uid_ops_kota',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(opsDb, 'attendanceRecords', 'att_ops_bad'), {
+      studentUid: 'stu_nadia',
+      studentName: 'Nadia Yunus',
+      branchId: 'kota_gorontalo',
+      className: 'English Master',
+      date: '2026-12-06',
+      status: 'PRESENT',
+      scope: 'BRANCH_ARRIVAL',
+      recordedByUid: 'uid_ops_kota',
+      recordedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(getDoc(doc(instrDb, 'progressReports', 'rep_1')));
+  await assertFails(getDoc(doc(opsDb, 'progressReports', 'rep_1')));
 });
 
 test('8. /auditLogs is strictly append-only (create allowed, update & delete always denied even for Owner)', async () => {
@@ -328,31 +486,63 @@ test('8. /auditLogs is strictly append-only (create allowed, update & delete alw
   await assertFails(deleteDoc(logRef));
 });
 
-test('9. /excuseRequests enforces linked parent create + Maker-Checker no self-approval on review', async () => {
+test('9. /excuseRequests & /studentApplications: Maker-Checker no self-approval, DivMgr/OpLeader approve, OpAdmin denied', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'users', 'uid_parent_admin'), {
-      displayName: 'Parent Admin',
-      email: 'parent.admin@myliberty.sch.id',
-      roles: ['parent', 'operational_admin'],
+    await setDoc(doc(db, 'users', 'uid_parent_fo'), {
+      displayName: 'Parent Front Office',
+      email: 'parent.fo@myliberty.sch.id',
+      roles: ['parent', 'front_office'],
       branchIds: ['kota_gorontalo'],
       linkedStudentIds: ['stu_aisyah'],
       badgeToken: 'MLB-3P4A-5N6M',
       badgeActive: true,
+      claimedFromUid: 'usr_parent_claim1',
+    });
+    await setDoc(doc(db, 'users', 'uid_div_mgr_kota'), {
+      displayName: 'Div Manager Kota',
+      email: 'divmgr@myliberty.sch.id',
+      roles: ['division_manager'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8D7M-6G5R',
+      badgeActive: true,
+    });
+    await setDoc(doc(db, 'users', 'uid_op_leader_kota'), {
+      displayName: 'Op Leader Kota',
+      email: 'opleader@myliberty.sch.id',
+      roles: ['operational_leader'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-9O1P-3L4K',
+      badgeActive: true,
+    });
+    // Pre-claim excuse seeded with parentUid == claimedFromUid to verify No Self-Approval across claimedFromUid
+    await setDoc(doc(db, 'excuseRequests', 'exc_claimed'), {
+      studentUid: 'stu_aisyah',
+      studentName: 'Aisyah Suleman',
+      parentUid: 'usr_parent_claim1',
+      parentName: 'Parent Front Office',
+      branchId: 'kota_gorontalo',
+      date: '2026-12-06',
+      reason: 'Dental checkup',
+      status: 'PENDING',
+      createdAt: serverTimestamp(),
     });
   });
 
-  const parentDb = testEnv.authenticatedContext('uid_parent_admin').firestore();
+  const parentFoDb = testEnv.authenticatedContext('uid_parent_fo').firestore();
   const unlinkedDb = testEnv.authenticatedContext('uid_budi').firestore();
-  const otherAdminDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
+  const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
+  const divMgrDb = testEnv.authenticatedContext('uid_div_mgr_kota').firestore();
+  const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
 
   // Linked parent CAN submit PENDING excuse note
   await assertSucceeds(
-    setDoc(doc(parentDb, 'excuseRequests', 'exc_1'), {
+    setDoc(doc(parentFoDb, 'excuseRequests', 'exc_1'), {
       studentUid: 'stu_aisyah',
       studentName: 'Aisyah Suleman',
-      parentUid: 'uid_parent_admin',
-      parentName: 'Parent Admin',
+      parentUid: 'uid_parent_fo',
+      parentName: 'Parent Front Office',
       branchId: 'kota_gorontalo',
       date: '2026-12-05',
       reason: 'Clinic visit',
@@ -374,23 +564,122 @@ test('9. /excuseRequests enforces linked parent create + Maker-Checker no self-a
     }),
   );
 
-  // Parent who is also Operational Admin CANNOT self-approve own child's excuse (Maker-Checker)
+  // Parent who is also Front Office CANNOT self-approve own child's excuse (direct uid OR claimedFromUid)
   await assertFails(
-    updateDoc(doc(parentDb, 'excuseRequests', 'exc_1'), {
+    updateDoc(doc(parentFoDb, 'excuseRequests', 'exc_1'), {
       status: 'APPROVED',
-      reviewedByUid: 'uid_parent_admin',
-      reviewedByName: 'Parent Admin',
+      reviewedByUid: 'uid_parent_fo',
+      reviewedByName: 'Parent Front Office',
+      reviewedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(parentFoDb, 'excuseRequests', 'exc_claimed'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_parent_fo',
+      reviewedByName: 'Parent Front Office',
       reviewedAt: serverTimestamp(),
     }),
   );
 
-  // Independent Kota Gorontalo Operational Admin CAN approve
-  await assertSucceeds(
-    updateDoc(doc(otherAdminDb, 'excuseRequests', 'exc_1'), {
+  // Operational Admin (HR only) is DENIED reading and approving /excuseRequests
+  await assertFails(getDoc(doc(opsDb, 'excuseRequests', 'exc_1')));
+  await assertFails(
+    updateDoc(doc(opsDb, 'excuseRequests', 'exc_1'), {
       status: 'APPROVED',
       reviewedByUid: 'uid_ops_kota',
       reviewedByName: 'Siti Rahmawati',
       reviewedAt: serverTimestamp(),
+    }),
+  );
+
+  // Independent branch Division Manager & Operational Leader CAN review excuses
+  await assertSucceeds(
+    updateDoc(doc(divMgrDb, 'excuseRequests', 'exc_1'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_div_mgr_kota',
+      reviewedByName: 'Div Manager Kota',
+      reviewedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(opLeaderDb, 'excuseRequests', 'exc_claimed'), {
+      status: 'APPROVED',
+      reviewedByUid: 'uid_op_leader_kota',
+      reviewedByName: 'Op Leader Kota',
+      reviewedAt: serverTimestamp(),
+    }),
+  );
+
+  // --- /studentApplications HR vs Student/Parent Split ---
+  const makeApp = (submittedByUid, submittedByName) => ({
+    studentName: 'Bunga Lestari',
+    studentEmail: 'bunga@example.com',
+    parentName: 'Ibu Bunga',
+    parentPhone: '08123456789',
+    branchId: 'kota_gorontalo',
+    divisionId: 'english_course',
+    ageGroup: 'freshman',
+    academicLevel: 'warrior',
+    paymentPlan: 'MONTHLY',
+    status: 'PENDING',
+    submittedByUid,
+    submittedByName,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Operational Admin CANNOT create /studentApplications
+  await assertFails(
+    setDoc(doc(opsDb, 'studentApplications', 'app_ops_bad'), makeApp('uid_ops_kota', 'Siti Rahmawati')),
+  );
+
+  // Front Office CAN create PENDING application; Operational Admin CANNOT read or approve it
+  await assertSucceeds(
+    setDoc(doc(foDb, 'studentApplications', 'app_1'), makeApp('uid_fo_kota', 'Dedi Hamzah')),
+  );
+  await assertFails(getDoc(doc(opsDb, 'studentApplications', 'app_1')));
+  await assertFails(
+    updateDoc(doc(opsDb, 'studentApplications', 'app_1'), {
+      status: 'APPROVED',
+      enrolledStudentUid: 'usr_stu_bunga',
+      reviewedByUid: 'uid_ops_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Front Office CANNOT approve (PENDING -> APPROVED), CAN archive & restore
+  await assertFails(
+    updateDoc(doc(foDb, 'studentApplications', 'app_1'), {
+      status: 'APPROVED',
+      enrolledStudentUid: 'usr_stu_bunga',
+      reviewedByUid: 'uid_fo_kota',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'studentApplications', 'app_1'), {
+      status: 'ARCHIVED',
+      archiveReason: 'Waiting parent confirmation',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(foDb, 'studentApplications', 'app_1'), {
+      status: 'PENDING',
+      archiveReason: null,
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  // Division Manager CAN approve Student Intake (PENDING -> APPROVED)
+  await assertSucceeds(
+    updateDoc(doc(divMgrDb, 'studentApplications', 'app_1'), {
+      status: 'APPROVED',
+      enrolledStudentUid: 'usr_stu_bunga',
+      reviewedByUid: 'uid_div_mgr_kota',
+      reviewedByName: 'Div Manager Kota',
+      updatedAt: serverTimestamp(),
     }),
   );
 });
@@ -1556,6 +1845,14 @@ test('22. /approvalRequests (Phase 1 Maker-Checker Inbox): Maker create, Checker
       badgeToken: 'MLB-9O1P-3L4K',
       badgeActive: true,
     });
+    await setDoc(doc(db, 'users', 'uid_div_mgr_kota'), {
+      displayName: 'Div Manager Kota',
+      email: 'divmgr@myliberty.sch.id',
+      roles: ['division_manager'],
+      branchIds: ['kota_gorontalo'],
+      badgeToken: 'MLB-8D7M-6G5R',
+      badgeActive: true,
+    });
     await setDoc(doc(db, 'users', 'uid_director'), {
       displayName: 'Director',
       email: 'director@myliberty.sch.id',
@@ -1596,6 +1893,7 @@ test('22. /approvalRequests (Phase 1 Maker-Checker Inbox): Maker create, Checker
   const foDb = testEnv.authenticatedContext('uid_fo_kota').firestore();
   const opsDb = testEnv.authenticatedContext('uid_ops_kota').firestore();
   const opLeaderDb = testEnv.authenticatedContext('uid_op_leader_kota').firestore();
+  const divMgrDb = testEnv.authenticatedContext('uid_div_mgr_kota').firestore();
   const directorDb = testEnv.authenticatedContext('uid_director').firestore();
   const viceDirDb = testEnv.authenticatedContext('uid_vice_director').firestore();
   const parentAisyahDb = testEnv.authenticatedContext('uid_parent_aisyah').firestore();
@@ -1759,7 +2057,64 @@ test('22. /approvalRequests (Phase 1 Maker-Checker Inbox): Maker create, Checker
     }),
   );
 
-  // Operational Admin CAN create LOGGED NEW_STAFF_ACCOUNT_ACTIVATION; Parent is DENIED reading it
+  // STUDENT_ENROLLMENT_FREEZE Checker: Operational Admin is DENIED; Division Manager & Operational Leader CAN approve
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'approvalRequests', 'req_freeze_2'),
+      makeReq({ type: 'STUDENT_ENROLLMENT_FREEZE', targetLabel: 'Freeze Aisyah 2 weeks' }),
+    ),
+  );
+  await assertFails(
+    updateDoc(doc(opsDb, 'approvalRequests', 'req_freeze_2'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_ops_kota',
+      checkerName: 'Siti Rahmawati',
+      decisionNote: 'Op admin freeze attempt',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(divMgrDb, 'approvalRequests', 'req_freeze_2'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_div_mgr_kota',
+      checkerName: 'Div Manager Kota',
+      decisionNote: 'Approved freeze by Division Manager',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(foDb, 'approvalRequests', 'req_freeze_3'),
+      makeReq({ type: 'STUDENT_ENROLLMENT_FREEZE', targetLabel: 'Freeze Aisyah 3 weeks' }),
+    ),
+  );
+  await assertSucceeds(
+    updateDoc(doc(opLeaderDb, 'approvalRequests', 'req_freeze_3'), {
+      status: 'APPROVED',
+      checkerUid: 'uid_op_leader_kota',
+      checkerName: 'Op Leader Kota',
+      decisionNote: 'Approved freeze by Operational Leader',
+      decidedAt: serverTimestamp(),
+    }),
+  );
+
+  // Operational Admin CAN create PENDING STAFF_ACCOUNT_DEACTIVATION & LOGGED NEW_STAFF_ACCOUNT_ACTIVATION; Parent DENIED reading
+  await assertSucceeds(
+    setDoc(
+      doc(opsDb, 'approvalRequests', 'req_staff_deact_1'),
+      makeReq({
+        type: 'STAFF_ACCOUNT_DEACTIVATION',
+        status: 'PENDING',
+        makerUid: 'uid_ops_kota',
+        makerName: 'Siti Rahmawati',
+        makerRoleLabel: 'Operational Admin',
+        targetLabel: 'Deactivate Former Staff',
+        studentUid: null,
+        amountIdr: null,
+        reason: 'Staff resigned end of term',
+      }),
+    ),
+  );
   await assertSucceeds(
     setDoc(
       doc(opsDb, 'approvalRequests', 'req_staff_act_1'),

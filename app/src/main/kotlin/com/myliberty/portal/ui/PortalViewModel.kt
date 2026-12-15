@@ -1013,6 +1013,7 @@ class PortalViewModel(
     fun reissueCurrentUserBadge() {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        if (!user.canManageStaffDirectory) return
         val newToken = repository.reissueBadge(user.uid, user.displayName) ?: return
         val updatedUser = repository.demoUsers.firstOrNull { it.uid == user.uid } ?: user.copy(badgeToken = newToken)
         val latestAudit = repository.auditLogs.firstOrNull()
@@ -1073,9 +1074,20 @@ class PortalViewModel(
             _uiState.update { it.copy(bannerMessage = "Permission blocked: only Owner can grant Executive roles.") }
             return
         }
+        if (!user.canManageTargetRoles(roles)) {
+            val detail = when {
+                user.canManageStaffDirectory && !user.canManageStudentDirectory ->
+                    "Operational Admin (HR) can only add non-executive Staff & Instructor profiles."
+                user.canManageStudentDirectory && !user.canManageStaffDirectory ->
+                    "Front Office and Division Manager can only add Student & Parent profiles."
+                else -> "You do not have permission to assign the selected role(s)."
+            }
+            _uiState.update { it.copy(bannerMessage = "Permission blocked: $detail") }
+            return
+        }
         val targetBranches = branches.distinct().ifEmpty { listOf(user.primaryBranch) }
         if (!user.isOwner && targetBranches.any { it !in user.allBranches }) {
-            _uiState.update { it.copy(bannerMessage = "Permission blocked: Operational Admin can only add people in their assigned branch.") }
+            _uiState.update { it.copy(bannerMessage = "Permission blocked: you can only add profiles in your assigned branch.") }
             return
         }
         if (repository.demoUsers.any { it.email.trim().lowercase() == cleanEmail }) {
@@ -1163,7 +1175,7 @@ class PortalViewModel(
     fun linkGuardian(parentUid: String, studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageStudentDirectory) return
         if (parentUid == studentUid) return
         val previousParent = repository.demoUsers.firstOrNull { it.uid == parentUid } ?: return
         val student = repository.demoUsers.firstOrNull { it.uid == studentUid } ?: return
@@ -1171,8 +1183,12 @@ class PortalViewModel(
             _uiState.update { it.copy(bannerMessage = "Both Parent and Student must be active to create a guardian link.") }
             return
         }
+        if (!user.isOwner && (!user.canManageTargetRoles(previousParent.allRoles) || !user.canManageTargetRoles(student.allRoles))) {
+            _uiState.update { it.copy(bannerMessage = "Only Owner can link a staff member who is also a parent.") }
+            return
+        }
         if (!user.isOwner && (previousParent.allBranches.none { it in user.allBranches } || student.allBranches.none { it in user.allBranches })) {
-            _uiState.update { it.copy(bannerMessage = "Operational Admin can only link Parents and Students in their assigned branch.") }
+            _uiState.update { it.copy(bannerMessage = "You can only link Parents and Students in your assigned branch.") }
             return
         }
         if (student.uid in previousParent.linkedStudentIds) {
@@ -1229,8 +1245,17 @@ class PortalViewModel(
     fun unlinkGuardian(parentUid: String, studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageStudentDirectory) return
         val previousParent = repository.demoUsers.firstOrNull { it.uid == parentUid } ?: return
+        val student = repository.demoUsers.firstOrNull { it.uid == studentUid } ?: return
+        if (!user.isOwner && (!user.canManageTargetRoles(previousParent.allRoles) || !user.canManageTargetRoles(student.allRoles))) {
+            _uiState.update { it.copy(bannerMessage = "Only Owner can unlink a staff member who is also a parent.") }
+            return
+        }
+        if (!user.isOwner && (previousParent.allBranches.none { it in user.allBranches } || student.allBranches.none { it in user.allBranches })) {
+            _uiState.update { it.copy(bannerMessage = "You can only unlink Parents and Students in your assigned branch.") }
+            return
+        }
         val actor = "${user.displayName} (${user.rolesSummary})"
         val unlinked = repository.unlinkGuardianFromStudent(
             parentUid = parentUid,
@@ -1435,7 +1460,7 @@ class PortalViewModel(
     fun runKotaGorontaloCloudSetup() {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageStaffDirectory) return
         if (!state.isLiveFirebaseSession) {
             _uiState.update {
                 it.copy(bannerMessage = "Sign in with a real Firebase Owner or Operational Admin account first to initialize cloud data.")
@@ -1449,7 +1474,8 @@ class PortalViewModel(
                 isOwner = user.isOwner,
                 actorName = actor,
                 starterTimetables = repository.timetableEntries.toList(),
-                targetBranch = user.primaryBranch
+                targetBranch = user.primaryBranch,
+                canSyncTimetables = user.canManageClasses
             )
             _uiState.update {
                 it.copy(
@@ -1504,19 +1530,20 @@ class PortalViewModel(
     fun reviewExcuseNote(requestId: String, approve: Boolean) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canReviewParentExcuses) return
         val previousExcuse = repository.excuseRequests.firstOrNull { it.id == requestId } ?: return
+        if (!user.isOwner && previousExcuse.branch !in user.allBranches) return
         if (user.matchesUid(previousExcuse.parentUid)) {
             _uiState.update {
-                it.copy(bannerMessage = "Self-approval blocked: another admin must review your own child's excuse note.")
+                it.copy(bannerMessage = "Self-approval blocked: another leader must review your own child's excuse note.")
             }
             return
         }
         val reviewerLabel = "${user.displayName} (${user.rolesSummary})"
-        val ok = repository.reviewExcuseRequest(requestId, approve, user.uid, reviewerLabel)
+        val ok = repository.reviewExcuseRequest(requestId, approve, user.uid, reviewerLabel, actor = user)
         if (!ok) {
             _uiState.update {
-                it.copy(bannerMessage = "Self-approval blocked: another admin must review your own child's excuse note.")
+                it.copy(bannerMessage = "Could not review excuse note: verify permissions and no self-approval.")
             }
             return
         }
@@ -1565,7 +1592,7 @@ class PortalViewModel(
     fun promoteStudentLevel(studentUid: String) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canManageStudentDirectory) return
         val previous = repository.demoUsers.firstOrNull { it.uid == studentUid } ?: return
         if (!user.isOwner && previous.allBranches.none { it in user.allBranches }) return
         val actor = "${user.displayName} (${user.rolesSummary})"
@@ -1617,6 +1644,7 @@ class PortalViewModel(
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
         val previous = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        if (!user.canManageTargetRoles(previous.allRoles)) return
         if (!user.isOwner && (previous.canViewAllBranches || previous.allBranches.none { it in user.allBranches })) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val newToken = repository.reissueBadge(targetUid, actor) ?: return
@@ -1746,7 +1774,13 @@ class PortalViewModel(
             return
         }
         if (!user.isOwner && branches.any { it !in user.allBranches }) {
-            _uiState.update { it.copy(bannerMessage = "Operational Admin can only assign users to their own branch.") }
+            _uiState.update { it.copy(bannerMessage = "Permission blocked: you can only assign users to your own branch.") }
+            return
+        }
+        if (!user.canManageTargetRoles(previous.allRoles) || !user.canManageTargetRoles(roles)) {
+            _uiState.update {
+                it.copy(bannerMessage = "Permission blocked: your role cannot modify this account type or assign those roles.")
+            }
             return
         }
         val effectiveDiv = if (UserRole.STUDENT in roles) studentDivision else null
@@ -1764,11 +1798,12 @@ class PortalViewModel(
             academicLevel = effectiveLevel,
             actorUid = user.uid,
             actorIsOwner = user.isOwner,
-            actorName = actor
+            actorName = actor,
+            actorAllowedRoles = user.allowedManagedRoles.toSet()
         )
         if (updated == null) {
             _uiState.update {
-                it.copy(bannerMessage = "Permission blocked: only Owner can edit executives or change executive roles.")
+                it.copy(bannerMessage = "Permission blocked: you cannot edit executives, change your own roles, or cross HR/Student boundaries.")
             }
             return
         }
@@ -1819,6 +1854,12 @@ class PortalViewModel(
         val user = state.currentUser ?: return
         if (!user.canManageDirectory) return
         val previous = repository.demoUsers.firstOrNull { it.uid == targetUid } ?: return
+        if (!user.canManageTargetRoles(previous.allRoles)) {
+            _uiState.update {
+                it.copy(bannerMessage = "Action blocked: your role cannot activate or deactivate this account type.")
+            }
+            return
+        }
         if (!user.isOwner && previous.allBranches.none { it in user.allBranches }) return
         val actor = "${user.displayName} (${user.rolesSummary})"
         val updated = repository.setPersonActiveStatus(
@@ -1826,7 +1867,8 @@ class PortalViewModel(
             active = active,
             actorUid = user.uid,
             actorIsOwner = user.isOwner,
-            actorName = actor
+            actorName = actor,
+            actorAllowedRoles = user.allowedManagedRoles.toSet()
         )
         if (updated == null) {
             _uiState.update {
@@ -2090,8 +2132,18 @@ class PortalViewModel(
         val state = _uiState.value
         val user = state.currentUser ?: return
         if (!user.canManageDirectory || rows.isEmpty()) return
+        val permittedRows = rows.filter { row ->
+            user.canManageTargetRoles(row.roles) &&
+                (user.isOwner || row.branches.all { it in user.allBranches })
+        }
+        if (permittedRows.isEmpty()) {
+            _uiState.update {
+                it.copy(bannerMessage = "Import blocked: none of the rows match your permitted role and branch authority.")
+            }
+            return
+        }
         val actor = "${user.displayName} (${user.rolesSummary})"
-        val createdUsers = rows.map { row ->
+        val createdUsers = permittedRows.map { row ->
             repository.addPerson(
                 displayName = row.displayName,
                 email = row.email,
@@ -2233,7 +2285,7 @@ class PortalViewModel(
     ) {
         val state = _uiState.value
         val user = state.currentUser ?: return
-        if (!user.canManageDirectory) return
+        if (!user.canApproveStudentIntake) return
         val previousApp = repository.studentApplications.firstOrNull { it.id == applicationId } ?: return
         val previousBatch = classBatchId?.let { id -> repository.timetableEntries.firstOrNull { it.id == id } }
         val priorAuditIds = repository.auditLogs.map { it.id }.toSet()

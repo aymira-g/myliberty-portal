@@ -60,6 +60,7 @@ import com.myliberty.portal.model.AttendanceStatus
 import com.myliberty.portal.model.Branch
 import com.myliberty.portal.model.ExcuseStatus
 import com.myliberty.portal.model.StaffTimeLog
+import com.myliberty.portal.model.UserRole
 import com.myliberty.portal.ui.PortalUiState
 import com.myliberty.portal.ui.components.LibertyDropdown
 import com.myliberty.portal.ui.components.LibertyEmptyStateCard
@@ -121,21 +122,27 @@ fun AttendanceScreen(
 
     val availableSections = remember(
         user.uid,
-        user.canEditOrReviewAttendance,
+        user.canReviewStaffTimecards,
+        user.canEditStudentAttendance,
+        user.canReviewParentExcuses,
         user.canTakeClassRollCall,
         user.isEmployee,
-        user.linkedStudentIds,
-        user.canManageDirectory
+        user.allRoles,
+        user.linkedStudentIds
     ) {
         buildList {
-            if (user.canEditOrReviewAttendance || user.canTakeClassRollCall) {
+            if (user.canReviewStaffTimecards || user.canEditStudentAttendance || user.canTakeClassRollCall) {
                 add(AttendanceSection.SUMMARY)
             }
-            add(AttendanceSection.STUDENTS)
+            if (user.canEditStudentAttendance || user.canTakeClassRollCall ||
+                UserRole.STUDENT in user.allRoles || user.linkedStudentIds.isNotEmpty()
+            ) {
+                add(AttendanceSection.STUDENTS)
+            }
             if (user.isEmployee) {
                 add(AttendanceSection.STAFF)
             }
-            if (user.linkedStudentIds.isNotEmpty() || user.canManageDirectory || user.canEditOrReviewAttendance) {
+            if (user.linkedStudentIds.isNotEmpty() || user.canReviewParentExcuses || user.canEditStudentAttendance) {
                 add(AttendanceSection.EXCUSES)
             }
         }
@@ -286,21 +293,23 @@ fun AttendanceScreen(
                             )
                         }
 
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            LibertyMetricCard(
-                                label = "Student Rate",
-                                value = "${periodSummary.studentAttendanceRatePercent}%",
-                                caption = "${periodSummary.studentPresentCount} Present · ${periodSummary.studentLateCount} Late",
-                                icon = Icons.Filled.HowToReg,
-                                modifier = Modifier.weight(1f)
-                            )
-                            LibertyMetricCard(
-                                label = "Absent / Excused",
-                                value = "${periodSummary.studentAbsentCount} / ${periodSummary.studentExcusedCount}",
-                                caption = "${periodSummary.filteredStudentRecords.size} total check-ins",
-                                icon = Icons.Filled.EventBusy,
-                                modifier = Modifier.weight(1f)
-                            )
+                        if (user.canEditStudentAttendance || user.canTakeClassRollCall) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LibertyMetricCard(
+                                    label = "Student Rate",
+                                    value = "${periodSummary.studentAttendanceRatePercent}%",
+                                    caption = "${periodSummary.studentPresentCount} Present · ${periodSummary.studentLateCount} Late",
+                                    icon = Icons.Filled.HowToReg,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                LibertyMetricCard(
+                                    label = "Absent / Excused",
+                                    value = "${periodSummary.studentAbsentCount} / ${periodSummary.studentExcusedCount}",
+                                    caption = "${periodSummary.filteredStudentRecords.size} total check-ins",
+                                    icon = Icons.Filled.EventBusy,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
 
                         if (user.canEditOrReviewAttendance && periodSummary.staffPayrollRows.isNotEmpty()) {
@@ -403,26 +412,28 @@ fun AttendanceScreen(
                         }
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val csv = AttendanceCsvExporter.buildStudentAttendanceCsv(periodSummary.filteredStudentRecords)
-                                    val res = AttendanceCsvExporter.shareCsvFile(
-                                        context,
-                                        "myliberty_student_attendance_${selectedPeriod.fileTag}",
-                                        csv,
-                                        "Share Student Attendance CSV"
-                                    )
-                                    exportStatus = if (res.isSuccess) {
-                                        "Opened share sheet for Student Attendance CSV (${periodSummary.filteredStudentRecords.size} rows)."
-                                    } else {
-                                        "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Students CSV")
+                            if (user.canEditStudentAttendance || user.canTakeClassRollCall) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val csv = AttendanceCsvExporter.buildStudentAttendanceCsv(periodSummary.filteredStudentRecords)
+                                        val res = AttendanceCsvExporter.shareCsvFile(
+                                            context,
+                                            "myliberty_student_attendance_${selectedPeriod.fileTag}",
+                                            csv,
+                                            "Share Student Attendance CSV"
+                                        )
+                                        exportStatus = if (res.isSuccess) {
+                                            "Opened share sheet for Student Attendance CSV (${periodSummary.filteredStudentRecords.size} rows)."
+                                        } else {
+                                            "Export failed: ${res.exceptionOrNull()?.localizedMessage ?: "unknown error"}"
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Students CSV")
+                                }
                             }
-                            if (user.canEditOrReviewAttendance) {
+                            if (user.canReviewStaffTimecards) {
                                 OutlinedButton(
                                     onClick = {
                                         val csv = AttendanceCsvExporter.buildStaffTimecardsCsv(periodSummary.filteredStaffLogs)
@@ -457,7 +468,7 @@ fun AttendanceScreen(
                     user.resolvedLinkedStudentUids(state.demoUsers)
                 }
                 val instructorStudentUids = remember(user, state.timetable, state.demoUsers) {
-                    if (user.canEditOrReviewAttendance || !user.canTakeClassRollCall) emptySet()
+                    if (user.canEditStudentAttendance || !user.canTakeClassRollCall) emptySet()
                     else {
                         val myBatches = state.timetable.filter { it.status.isActiveBatch && it.isTaughtBy(user) }
                         state.demoUsers
@@ -467,7 +478,7 @@ fun AttendanceScreen(
                     }
                 }
                 val baseStudents = when {
-                    user.canTakeClassRollCall || user.canEditOrReviewAttendance -> periodSummary.filteredStudentRecords
+                    user.canTakeClassRollCall || user.canEditStudentAttendance -> periodSummary.filteredStudentRecords
                     linkedChildUids.isNotEmpty() -> state.studentAttendance.filter { it.studentUid in linkedChildUids }
                     else -> state.studentAttendance.filter { user.matchesUid(it.studentUid) }
                 }
@@ -483,7 +494,7 @@ fun AttendanceScreen(
 
                 Text(
                     text = when {
-                        user.canEditOrReviewAttendance -> "Student Attendance (Tap status chip to update)"
+                        user.canEditStudentAttendance -> "Student Attendance (Tap status chip to update)"
                         user.canTakeClassRollCall -> "Student Attendance (Tap your own class students to update)"
                         isParentId -> "Riwayat Kehadiran Anak"
                         else -> "Student Attendance History"
@@ -492,7 +503,7 @@ fun AttendanceScreen(
                     fontWeight = FontWeight.SemiBold
                 )
 
-                if (user.canTakeClassRollCall || user.canEditOrReviewAttendance) {
+                if (user.canTakeClassRollCall || user.canEditStudentAttendance) {
                     LibertySearchField(
                         value = studentSearchQuery,
                         onValueChange = { studentSearchQuery = it },
@@ -512,7 +523,7 @@ fun AttendanceScreen(
                     )
                 } else {
                     visibleStudents.forEach { rec ->
-                        val canEditThisRecord = user.canEditOrReviewAttendance ||
+                        val canEditThisRecord = user.canEditStudentAttendance ||
                             (user.canTakeClassRollCall && rec.studentUid in instructorStudentUids)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -684,6 +695,56 @@ fun AttendanceScreen(
                         }
                     }
                 }
+
+                // Pure HR Operational Admin does not view Parent Excuses, so surface the Append-Only Audit Log here
+                if (user.canReviewStaffTimecards && AttendanceSection.EXCUSES !in availableSections) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Change History (Append-Only Audit Log)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (state.auditLogs.isEmpty()) {
+                        LibertyEmptyStateCard(
+                            icon = Icons.Filled.History,
+                            title = "No audit entries yet",
+                            subtitle = "Every HR edit, timecard fix, and approval is permanently logged here."
+                        )
+                    } else {
+                        state.auditLogs.forEach { entry ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                border = cardBorder,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(entry.action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = "${entry.timestampLabel} · ${entry.actorName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             AttendanceSection.EXCUSES -> {
@@ -769,9 +830,9 @@ fun AttendanceScreen(
                     }
                 }
 
-                // Digital Excuse Notes Queue (branch-scoped for staff, own submissions for parents)
+                // Digital Excuse Notes Queue (branch-scoped for student-facing staff, own submissions for parents)
                 val visibleExcuses = when {
-                    user.canManageDirectory || user.canEditOrReviewAttendance -> state.excuseRequests.filter { req ->
+                    user.canReviewParentExcuses || user.canEditStudentAttendance -> state.excuseRequests.filter { req ->
                         (user.canViewAllBranches || req.branch in user.allBranches) &&
                             (selectedBranchFilter == null || req.branch == selectedBranchFilter)
                     }
@@ -780,7 +841,8 @@ fun AttendanceScreen(
                 }
                 Text(
                     text = when {
-                        user.canManageDirectory -> "Parent Excuse Notes (Approval Queue)"
+                        user.canReviewParentExcuses -> "Parent Excuse Notes (Approval Queue)"
+                        user.canEditStudentAttendance -> "Parent Excuse Notes (Branch Overview)"
                         isParentId -> "Riwayat Surat Izin Saya"
                         else -> "My Submitted Excuse Notes"
                     },
@@ -833,10 +895,10 @@ fun AttendanceScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (user.canManageDirectory && req.status == ExcuseStatus.PENDING) {
+                                if (user.canReviewParentExcuses && req.status == ExcuseStatus.PENDING) {
                                     if (user.matchesUid(req.parentUid)) {
                                         Text(
-                                            text = "Self-approval blocked — another admin must review your own child's excuse.",
+                                            text = "Self-approval blocked — another authorized leader must review your own child's excuse.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error
                                         )

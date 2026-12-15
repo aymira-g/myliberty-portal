@@ -160,7 +160,7 @@ fun AdminManageScreen(
                 color = MaterialTheme.colorScheme.error
             )
             Text(
-                text = "Only Owner and branch-scoped Operational Admin can manage the directory, guardian links, and student intake.",
+                text = "Only Owner, Operational Admin (HR — Staff & Instructors only), Front Office, and Division Manager (Students & Parents) can manage directory records.",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -168,12 +168,19 @@ fun AdminManageScreen(
     }
 
     val isOwner = user.isOwner
+    val showGuardiansTab = user.canManageStudentDirectory
     val showTimetablesTab = user.canManageClasses
-    val sections = remember(showTimetablesTab) {
-        if (showTimetablesTab) listOf("People", "Guardians", "Timetables", "Intake")
-        else listOf("People", "Guardians", "Intake")
+    val showIntakeTab = user.canAccessStudentIntake
+    val showCloudSetup = user.canManageStaffDirectory
+    val sections = remember(showGuardiansTab, showTimetablesTab, showIntakeTab) {
+        buildList {
+            add("People")
+            if (showGuardiansTab) add("Guardians")
+            if (showTimetablesTab) add("Timetables")
+            if (showIntakeTab) add("Intake")
+        }
     }
-    var selectedSection by remember(showTimetablesTab) { mutableIntStateOf(0) }
+    var selectedSection by remember(sections) { mutableIntStateOf(0) }
     var isCloudSetupExpanded by remember { mutableStateOf(false) }
 
     Column(
@@ -185,26 +192,35 @@ fun AdminManageScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Admin Management",
+                text = when {
+                    isOwner || (user.canManageStaffDirectory && user.canManageStudentDirectory) -> "Admin Management"
+                    user.canManageStaffDirectory -> "Staff Directory (HR)"
+                    else -> "Student & Parent Management"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = if (isOwner) {
-                    "Owner Access · Can manage all 6 Gorontalo branches & all roles"
-                } else {
-                    "Operational Admin Access · Scoped to ${user.primaryBranch.displayName} (non-executive roles)"
+                text = when {
+                    isOwner -> "Owner Access · Can manage all 6 Gorontalo branches & all roles"
+                    user.canManageStaffDirectory && user.canManageStudentDirectory ->
+                        "Branch Directory Access · Scoped to ${user.primaryBranch.displayName} (non-executive staff, students & parents)"
+                    user.canManageStaffDirectory ->
+                        "Operational Admin (HR) · Scoped to ${user.primaryBranch.displayName} (non-executive staff & instructors only)"
+                    else ->
+                        "Student & Parent Directory · Scoped to ${user.primaryBranch.displayName} (students, parents & guardian links)"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
         }
 
-        // Collapsible 1-Tap Branch Cloud Setup Bar (keeps People / Guardians / Timetables / Intake right at the top)
+        // Collapsible 1-Tap Branch Cloud Setup Bar (Owner: all 6 branches & schedules; Operational Admin: branch Kiosk device)
+        if (showCloudSetup) {
         val cloudSetupTitle = if (isOwner) {
             "6-Branch Cloud Setup"
         } else {
-            "${user.primaryBranch.displayName} Cloud Setup"
+            "${user.primaryBranch.displayName} Kiosk Setup"
         }
         Card(
             onClick = { isCloudSetupExpanded = !isCloudSetupExpanded },
@@ -256,7 +272,7 @@ fun AdminManageScreen(
                                 if (isOwner) {
                                     "Registers approved Front Office Kiosks for all 6 equal Gorontalo branches in Firestore and seeds starter schedules so multiple devices sync live."
                                 } else {
-                                    "Registers the approved ${user.primaryBranch.displayName} Front Office Kiosk in Firestore and seeds starter schedules so devices sync live."
+                                    "Registers the approved ${user.primaryBranch.displayName} Front Office Kiosk in Firestore so branch devices sync live."
                                 }
                             } else {
                                 "Sign in with a real Firebase Owner or Operational Admin account to run live cloud setup."
@@ -276,7 +292,7 @@ fun AdminManageScreen(
                                 } else if (isOwner) {
                                     "Initialize All 6 Branches in Cloud"
                                 } else {
-                                    "Initialize ${user.primaryBranch.displayName} Cloud"
+                                    "Register ${user.primaryBranch.displayName} Kiosk"
                                 }
                             )
                         }
@@ -284,7 +300,9 @@ fun AdminManageScreen(
                 }
             }
         }
+        }
 
+        if (sections.size > 1) {
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,6 +325,7 @@ fun AdminManageScreen(
                     }
                 )
             }
+        }
         }
 
         val activeLabel = sections.getOrElse(selectedSection) { "People" }

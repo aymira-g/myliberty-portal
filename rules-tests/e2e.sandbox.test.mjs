@@ -551,9 +551,32 @@ test('Flow 3 (Instructor + Parent): Classroom Roll Call + Parent Excuse Note + N
     createdAtMillis: Date.now(),
     createdAt: serverTimestamp(),
   });
+  // 3G. Operational Leader approves Student Intake Application (Maker-Checker: Front Office submitted -> Ops Leader approves)
+  const intakeRef = doc(db, 'studentApplications', 'app_e2e_1');
+  await updateDoc(intakeRef, {
+    status: 'APPROVED',
+    academicLevel: 'elite',
+    paymentPlan: 'PER_TERM',
+    enrolledStudentUid: 'usr_e2e_enrolled_1',
+    reviewedByUid: instrUid,
+    reviewedByName: 'Sandbox Instructor & Parent',
+    updatedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(intakeRef)).data().status, 'APPROVED');
+
+  // 3H. Front Office approves Parent Excuse Note (Maker-Checker: Parent submitted -> Front Office approves)
+  const foUidForExcuse = await loginAs('frontoffice@sandbox.myliberty.local');
+  const excRefForFo = doc(db, 'excuseRequests', 'exc_e2e_1');
+  await updateDoc(excRefForFo, {
+    status: 'APPROVED',
+    reviewedByUid: foUidForExcuse,
+    reviewedByName: 'Sandbox Front Office',
+    reviewedAt: serverTimestamp(),
+  });
+  assert.equal((await getDoc(excRefForFo)).data().status, 'APPROVED');
 });
 
-test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Checker, Audit Log & Guards', async () => {
+test('Flow 4 (Operational Admin — Pure HR): Staff-Only Directory, Custom Clock-Out + Maker-Checker, Audit Log & Student Blocks', async () => {
   const activeAdminUid = await loginAs('admin@sandbox.myliberty.local');
 
   // 4A. Operational Admin CANNOT post announcements (strictly Owner & Front Office)
@@ -633,27 +656,38 @@ test('Flow 4 (Operational Admin): Excuse Approval, Custom Clock-Out + Maker-Chec
   });
   assert.equal((await getDoc(instrYesterdayRef)).data().clockOutTime, '15:30 WITA');
 
-  // 4D. Approve Parent Excuse Note + Approve Student Intake Application + write Append-Only Audit Log
-  const excRef = doc(db, 'excuseRequests', 'exc_e2e_1');
-  await updateDoc(excRef, {
-    status: 'APPROVED',
-    reviewedByUid: activeAdminUid,
-    reviewedByName: 'Sandbox Op Admin',
-    reviewedAt: serverTimestamp(),
+  // 4D. Pure HR Operational Admin is DENIED Student/Parent data, Excuses, Intake & Progress Reports,
+  // CAN create/update non-executive Staff profiles, and CAN write Append-Only Audit Logs
+  await expectDenied(
+    getDoc(doc(db, 'excuseRequests', 'exc_e2e_1')),
+    'Operational Admin (HR) reading Parent Excuse Note',
+  );
+  await expectDenied(
+    getDoc(doc(db, 'studentApplications', 'app_e2e_1')),
+    'Operational Admin (HR) reading Student Intake application',
+  );
+  await expectDenied(
+    getDoc(doc(db, 'progressReports', 'prg_e2e_1')),
+    'Operational Admin (HR) reading Student Progress Report',
+  );
+  await expectDenied(
+    getDoc(doc(db, 'attendanceRecords', `arr_${studentUid}_${TODAY_YMD}`)),
+    'Operational Admin (HR) reading Student Attendance',
+  );
+  await expectDenied(
+    updateDoc(doc(db, 'users', 'stu_e2e_budi'), { displayName: 'HR Tampered Student' }),
+    'Operational Admin (HR) editing Student profile',
+  );
+  const hrStaffRef = doc(db, 'users', 'usr_e2e_hr_staff');
+  await setDoc(hrStaffRef, {
+    displayName: 'E2E New Instructor',
+    email: 'e2e.instructor@sandbox.local',
+    roles: ['instructor'],
+    branchIds: ['kota_gorontalo'],
+    badgeToken: 'MLB-E2E4-STFF',
+    badgeActive: true,
   });
-  assert.equal((await getDoc(excRef)).data().status, 'APPROVED');
-
-  const intakeRef = doc(db, 'studentApplications', 'app_e2e_1');
-  await updateDoc(intakeRef, {
-    status: 'APPROVED',
-    academicLevel: 'elite',
-    paymentPlan: 'PER_TERM',
-    enrolledStudentUid: 'usr_e2e_enrolled_1',
-    reviewedByUid: activeAdminUid,
-    reviewedByName: 'Sandbox Op Admin',
-    updatedAt: serverTimestamp(),
-  });
-  assert.equal((await getDoc(intakeRef)).data().status, 'APPROVED');
+  assert.equal((await getDoc(hrStaffRef)).exists(), true);
 
   const auditRef = doc(db, 'auditLogs', 'aud_e2e_1');
   await setDoc(auditRef, {

@@ -311,7 +311,7 @@ fun IdAndKioskScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    if (user.canManageDirectory) {
+                    if (user.canManageStaffDirectory) {
                         OutlinedButton(
                             onClick = { showReissueConfirmDialog = true },
                             modifier = Modifier
@@ -322,10 +322,13 @@ fun IdAndKioskScreen(
                         }
                     } else {
                         Text(
-                            text = if (isParentId) {
-                                "Kartu hilang? Hubungi Front Office atau Operational Admin untuk mengganti kode QR Anda."
-                            } else {
-                                "Lost your printed badge? Ask Front Office or Operational Admin to revoke your old QR and issue a new one."
+                            text = when {
+                                isParentId ->
+                                    "Kartu hilang? Hubungi Front Office atau Division Manager untuk mengganti kode QR Anda."
+                                user.isEmployee ->
+                                    "Lost your printed badge? Ask Operational Admin (HR) or Owner to revoke your old QR and issue a new one."
+                                else ->
+                                    "Lost your printed badge? Ask Front Office or Division Manager to revoke your old QR and issue a new one."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

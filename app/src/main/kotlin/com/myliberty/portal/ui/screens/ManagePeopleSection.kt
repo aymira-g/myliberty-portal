@@ -100,22 +100,25 @@ internal fun ManagePeopleSection(
         if (currentUser.isOwner) Branch.entries else currentUser.allBranches
     }
 
+    val allowedRoles = remember(currentUser) { currentUser.allowedManagedRoles }
+    val isPureHrStaffMode = currentUser.canManageStaffDirectory && !currentUser.canManageStudentDirectory
+    val isPureStudentParentMode = currentUser.canManageStudentDirectory && !currentUser.canManageStaffDirectory
+
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var selectedRoles by remember { mutableStateOf(listOf(UserRole.STUDENT)) }
+    var selectedRoles by remember(currentUserUid, allowedRoles) {
+        val defaultRole = when {
+            UserRole.STUDENT in allowedRoles -> UserRole.STUDENT
+            UserRole.INSTRUCTOR in allowedRoles -> UserRole.INSTRUCTOR
+            else -> allowedRoles.firstOrNull() ?: UserRole.STUDENT
+        }
+        mutableStateOf(listOf(defaultRole))
+    }
     var selectedDivision by remember { mutableStateOf(Division.ENGLISH_COURSE) }
     var selectedAgeGroup by remember { mutableStateOf(AgeGroup.FRESHMAN) }
     var selectedLevel by remember { mutableStateOf(AcademicLevel.WARRIOR) }
     var formFeedback by remember { mutableStateOf<String?>(null) }
     var formIsError by remember { mutableStateOf(false) }
-
-    val allowedRoles = remember(isOwner) {
-        if (isOwner) {
-            UserRole.entries
-        } else {
-            UserRole.entries.filter { it !in setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR) }
-        }
-    }
 
     // "All 6 Gorontalo Branches" option appears for Owner, Executives (Director/Vice Director), and Instructor Leader
     val supportsAllBranches = selectedRoles.any {
@@ -139,7 +142,15 @@ internal fun ManagePeopleSection(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Add Staff or Student", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = when {
+                    isPureHrStaffMode -> "Add Staff or Instructor (HR)"
+                    isPureStudentParentMode -> "Add Student or Parent"
+                    else -> "Add Staff or Student"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             OutlinedTextField(
                 value = name,
                 onValueChange = {
@@ -290,16 +301,36 @@ internal fun ManagePeopleSection(
 
     HorizontalDivider()
     var searchQuery by remember { mutableStateOf("") }
-    var directoryFilter by remember { mutableStateOf("All") }
+    var directoryFilter by remember(currentUserUid) { mutableStateOf("All") }
     var directoryBranchFilter by remember(currentUserUid) { mutableStateOf<Branch?>(null) }
-    val filterOptions = listOf("All", "Students", "Staff", "Parents", "Inactive")
-    val filteredUsers = remember(state.demoUsers, searchQuery, directoryFilter, directoryBranchFilter, isOwner, adminBranches) {
+    val filterOptions = remember(isPureHrStaffMode, isPureStudentParentMode) {
+        when {
+            isPureHrStaffMode -> listOf("All", "Staff", "Inactive")
+            isPureStudentParentMode -> listOf("All", "Students", "Parents", "Inactive")
+            else -> listOf("All", "Students", "Staff", "Parents", "Inactive")
+        }
+    }
+    val filteredUsers = remember(
+        state.demoUsers,
+        searchQuery,
+        directoryFilter,
+        directoryBranchFilter,
+        isOwner,
+        adminBranches,
+        isPureHrStaffMode,
+        isPureStudentParentMode
+    ) {
         val q = searchQuery.trim().lowercase()
         state.demoUsers.filter { u ->
             val matchesBranchScope = if (isOwner) {
                 directoryBranchFilter == null || directoryBranchFilter in u.allBranches
             } else {
                 u.allBranches.any { it in adminBranches }
+            }
+            val matchesDomainScope = when {
+                isPureHrStaffMode -> u.isEmployee
+                isPureStudentParentMode -> UserRole.STUDENT in u.allRoles || u.isParent
+                else -> true
             }
             val matchesRoleFilter = when (directoryFilter) {
                 "Students" -> u.badgeActive && UserRole.STUDENT in u.allRoles
@@ -315,7 +346,7 @@ internal fun ManagePeopleSection(
                 u.rolesSummary.lowercase().contains(q) ||
                 u.allBranches.any { it.displayName.lowercase().contains(q) } ||
                 (u.academicLevel?.displayName?.lowercase()?.contains(q) == true)
-            matchesBranchScope && matchesRoleFilter && matchesQuery
+            matchesBranchScope && matchesDomainScope && matchesRoleFilter && matchesQuery
         }
     }
 
@@ -378,7 +409,8 @@ internal fun ManagePeopleSection(
                     csvText = csvText,
                     isOwner = isOwner,
                     allowedBranches = allowedImportBranches,
-                    existingEmails = existingEmails
+                    existingEmails = existingEmails,
+                    allowedRoles = allowedRoles.toSet()
                 )
                 importFeedback = null
             }.onFailure { err ->
@@ -482,7 +514,11 @@ internal fun ManagePeopleSection(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Upload 50–100 students or staff at once. Every person automatically gets a unique QR badge code, and duplicate emails are safely skipped.",
+                text = when {
+                    isPureHrStaffMode -> "Upload multiple staff or instructors at once. Every person automatically gets a unique QR badge code, and student/executive/duplicate rows are safely skipped."
+                    isPureStudentParentMode -> "Upload 50–100 students or parents at once. Every person automatically gets a unique QR badge code, and staff/executive/duplicate rows are safely skipped."
+                    else -> "Upload 50–100 students or staff at once. Every person automatically gets a unique QR badge code, and duplicate emails are safely skipped."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -618,7 +654,6 @@ internal fun ManagePeopleSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    val executiveRoleSet = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
     filteredUsers.forEach { u ->
         val branchDisplay = if (u.allBranches.size == Branch.entries.size) {
             "All 6 Gorontalo Branches"
@@ -630,7 +665,7 @@ internal fun ManagePeopleSection(
         } else {
             null
         }
-        val canModifyTarget = isOwner || u.allRoles.none { it in executiveRoleSet }
+        val canModifyTarget = currentUser.canManageTargetRoles(u.allRoles)
         val isSelf = u.uid == currentUserUid
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -703,7 +738,7 @@ internal fun ManagePeopleSection(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (nextLevel != null) {
+                if (nextLevel != null && currentUser.canManageStudentDirectory && canModifyTarget) {
                     Button(
                         onClick = { pendingPromoteUser = u to nextLevel },
                         modifier = Modifier.fillMaxWidth()
@@ -725,12 +760,14 @@ internal fun ManagePeopleSection(
                     ) {
                         Text("Print Badge")
                     }
-                    OutlinedButton(
-                        onClick = { pendingReissueUser = u },
-                        enabled = u.badgeActive,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Reissue Badge")
+                    if (canModifyTarget) {
+                        OutlinedButton(
+                            onClick = { pendingReissueUser = u },
+                            enabled = u.badgeActive,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Reissue Badge")
+                        }
                     }
                 }
                 if (canModifyTarget) {

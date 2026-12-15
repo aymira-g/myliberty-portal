@@ -122,8 +122,9 @@ fun StudentIntakeScreen(
 }
 
 /**
- * Reusable Admissions Cockpit embedded in BOTH Manage → Intake (Owner & Operational Admin)
- * and StudentIntakeScreen (Front Office & Division Marketing).
+ * Reusable Admissions Cockpit embedded in BOTH Manage → Intake (Owner, Front Office, Division Manager)
+ * and StudentIntakeScreen (Executives, Division Manager, Operational Leader, Front Office, Division Marketing).
+ * Operational Admin is strictly HR and excluded from Student Intake.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,9 +155,8 @@ fun StudentIntakeCockpit(
 ) {
     val user = state.currentUser ?: return
     val context = LocalContext.current
-    val canApprove = user.canManageDirectory
-    val canArchiveOrRestore = user.isOwner ||
-        user.allRoles.any { it in setOf(UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE) }
+    val canApprove = user.canApproveStudentIntake
+    val canArchiveOrRestore = user.canArchiveStudentIntake
     val allowedBranches = remember(user) {
         if (user.isOwner) Branch.entries else user.allBranches
     }

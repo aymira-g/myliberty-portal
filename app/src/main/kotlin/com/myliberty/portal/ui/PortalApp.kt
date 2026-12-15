@@ -296,20 +296,19 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
 
             // Live sidebar badge counts
             val attendanceBadgeCount = remember(state.staffTimeLogs, state.excuseRequests, user) {
-                if (!user.canEditOrReviewAttendance) 0
-                else {
-                    val missingOuts = state.staffTimeLogs.count {
+                val missingOuts = if (user.canReviewStaffTimecards) {
+                    state.staffTimeLogs.count {
                         it.isMissingClockOut && (user.canViewAllBranches || it.branch in user.allBranches)
                     }
-                    val pendingExc = if (user.canManageDirectory) {
-                        state.excuseRequests.count {
-                            it.status == ExcuseStatus.PENDING &&
-                                (user.canViewAllBranches || it.branch in user.allBranches) &&
-                                !user.matchesUid(it.parentUid)
-                        }
-                    } else 0
-                    missingOuts + pendingExc
-                }
+                } else 0
+                val pendingExc = if (user.canReviewParentExcuses) {
+                    state.excuseRequests.count {
+                        it.status == ExcuseStatus.PENDING &&
+                            (user.canViewAllBranches || it.branch in user.allBranches) &&
+                            !user.matchesUid(it.parentUid)
+                    }
+                } else 0
+                missingOuts + pendingExc
             }
             val pendingIntakeCount = remember(state.studentApplications, user) {
                 if (!user.canAccessStudentIntake) 0
@@ -617,12 +616,17 @@ fun PortalApp(viewModel: PortalViewModel = viewModel()) {
                                 }
                             }
 
-                            // Section 4: Administration (Strictly Owner & Operational Admin)
+                            // Section 4: Administration (Owner: full; Operational Admin: Staff HR; Front Office & Division Manager: Students & Parents)
                             if (user.canManageDirectory) {
                                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                                 DrawerSectionHeader("ADMINISTRATION")
+                                val manageLabel = when {
+                                    user.isOwner || (user.canManageStaffDirectory && user.canManageStudentDirectory) -> "Manage Directory"
+                                    user.canManageStaffDirectory -> "Manage Staff (HR)"
+                                    else -> "Manage Students & Parents"
+                                }
                                 NavigationDrawerItem(
-                                    label = { Text("Manage Directory") },
+                                    label = { Text(manageLabel) },
                                     icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null) },
                                     selected = !anyOverlayOpen && state.selectedTab == PortalTab.MANAGE,
                                     onClick = { navigateToTab(PortalTab.MANAGE) },

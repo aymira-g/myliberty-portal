@@ -498,11 +498,12 @@ class PortalRepository {
 
     /**
      * Checks whether [user] is allowed to manually edit [record]:
-     * - Operational & Executive staff (`canEditOrReviewAttendance`): allowed within their branch scope.
+     * - Academic/Student-facing Operational & Executive staff (`canEditStudentAttendance`): allowed within branch scope.
+     * - Operational Admin (HR) is strictly excluded from Student Attendance.
      * - Regular Instructors (`canTakeClassRollCall` only): allowed ONLY for students enrolled in an active class they teach or cover.
      */
     fun canUserEditStudentAttendance(user: PortalUser, record: StudentAttendanceRecord): Boolean {
-        if (user.canEditOrReviewAttendance) {
+        if (user.canEditStudentAttendance) {
             return user.canViewAllBranches || record.branch in user.allBranches
         }
         if (!user.canTakeClassRollCall) return false
@@ -642,8 +643,11 @@ class PortalRepository {
 
     /**
      * Updates an existing person's name, email, roles, branch(es), and student info.
-     * Enforces Strict Directory Authority: Operational Admin cannot edit executives,
-     * cannot grant executive roles, and cannot modify their own roles/branches.
+     * Enforces Strict Directory Authority:
+     * - Owner: full access across all 6 branches and all 14 roles.
+     * - Operational Admin (HR): non-executive employees ONLY (never executives, students, or parents).
+     * - Front Office & Division Manager: Students & Parents ONLY (never employees or executives).
+     * - Non-owners can never grant executive roles or modify their own roles/branches.
      */
     fun updatePerson(
         targetUid: String,
@@ -656,7 +660,8 @@ class PortalRepository {
         academicLevel: AcademicLevel?,
         actorUid: String,
         actorIsOwner: Boolean,
-        actorName: String
+        actorName: String,
+        actorAllowedRoles: Set<UserRole>? = null
     ): PortalUser? {
         val idx = demoUsers.indexOfFirst { it.uid == targetUid }
         if (idx < 0) return null
@@ -668,6 +673,10 @@ class PortalRepository {
         if (!actorIsOwner) {
             if (old.allRoles.any { it in executiveRoles }) return null
             if (cleanRoles.any { it in executiveRoles }) return null
+            if (actorAllowedRoles != null) {
+                if (old.allRoles.any { it !in actorAllowedRoles }) return null
+                if (cleanRoles.any { it !in actorAllowedRoles }) return null
+            }
             if (targetUid == actorUid && (cleanRoles.toSet() != old.allRoles.toSet() || targetBranches.toSet() != old.allBranches.toSet())) {
                 return null
             }
@@ -705,14 +714,15 @@ class PortalRepository {
     /**
      * Soft-archives (deactivates) or reactivates a person by toggling `badgeActive`.
      * Preserves all historical attendance and timecards while immediately blocking Kiosk scans when inactive.
-     * Blocks self-deactivation and blocks Operational Admin from deactivating Executives.
+     * Blocks self-deactivation, blocks non-owners from deactivating Executives, and enforces HR vs. Student/Parent boundaries.
      */
     fun setPersonActiveStatus(
         targetUid: String,
         active: Boolean,
         actorUid: String,
         actorIsOwner: Boolean,
-        actorName: String
+        actorName: String,
+        actorAllowedRoles: Set<UserRole>? = null
     ): PortalUser? {
         if (!active && targetUid == actorUid) return null
         val idx = demoUsers.indexOfFirst { it.uid == targetUid }
@@ -720,6 +730,7 @@ class PortalRepository {
         val old = demoUsers[idx]
         val executiveRoles = setOf(UserRole.OWNER, UserRole.DIRECTOR, UserRole.VICE_DIRECTOR)
         if (!actorIsOwner && old.allRoles.any { it in executiveRoles }) return null
+        if (!actorIsOwner && actorAllowedRoles != null && old.allRoles.any { it !in actorAllowedRoles }) return null
         val updated = old.copy(badgeActive = active)
         demoUsers[idx] = updated
         appendAudit(
@@ -747,7 +758,7 @@ class PortalRepository {
             actorName = actorName,
             action = "Guardian Link Verified",
             detail = "Linked Parent ${updatedParent.displayName} -> Student ${student.displayName}",
-            reason = "Verified by Owner / Operational Admin"
+            reason = "Verified by Owner / Front Office / Division Manager"
         )
         return updatedParent to student
     }
@@ -768,7 +779,7 @@ class PortalRepository {
             actorName = actorName,
             action = "Guardian Link Removed",
             detail = "Unlinked Parent ${updatedParent.displayName} -/- Student ${student.displayName}",
-            reason = "Removed by Owner / Operational Admin"
+            reason = "Removed by Owner / Front Office / Division Manager"
         )
         return updatedParent to student
     }
@@ -1180,8 +1191,9 @@ class PortalRepository {
     }
 
     /**
-     * Strict Directory Authority: ONLY Owner and branch-scoped Operational Admin can approve
-     * a PENDING application into an active `/users` Student profile + QR Badge.
+     * Strict Maker-Checker Admissions Authority: ONLY Owner, branch-scoped Division Manager,
+     * and branch-scoped Operational Leader can approve a PENDING application into an active
+     * `/users` Student profile + QR Badge (Operational Admin is strictly HR and excluded).
      */
     fun approveStudentApplication(
         applicationId: String,
@@ -1192,7 +1204,7 @@ class PortalRepository {
         createParentProfile: Boolean,
         actor: PortalUser
     ): ApprovedApplicationOutcome? {
-        if (!actor.canManageDirectory) return null
+        if (!actor.canApproveStudentIntake) return null
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
@@ -1260,9 +1272,7 @@ class PortalRepository {
         reason: String,
         actor: PortalUser
     ): StudentApplication? {
-        val canArchive = actor.isOwner ||
-            (actor.allRoles.any { it in setOf(UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE) })
-        if (!canArchive) return null
+        if (!actor.canArchiveStudentIntake) return null
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
@@ -1289,9 +1299,7 @@ class PortalRepository {
         applicationId: String,
         actor: PortalUser
     ): StudentApplication? {
-        val canRestore = actor.isOwner ||
-            (actor.allRoles.any { it in setOf(UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE) })
-        if (!canRestore) return null
+        if (!actor.canArchiveStudentIntake) return null
         val idx = studentApplications.indexOfFirst { it.id == applicationId }
         if (idx < 0) return null
         val old = studentApplications[idx]
@@ -1527,18 +1535,25 @@ class PortalRepository {
     }
 
     /**
-     * Maker-Checker rule: blocks a parent from approving/rejecting their own child's excuse request.
+     * Maker-Checker rule: blocks a parent from approving/rejecting their own child's excuse request,
+     * and when [actor] is supplied verifies `canReviewParentExcuses` & branch scope (excluding HR Operational Admin).
      */
     fun reviewExcuseRequest(
         requestId: String,
         approve: Boolean,
         actorUid: String,
-        actorName: String
+        actorName: String,
+        actor: PortalUser? = null
     ): Boolean {
         val idx = excuseRequests.indexOfFirst { it.id == requestId }
         if (idx < 0) return false
         val old = excuseRequests[idx]
         if (old.parentUid == actorUid) return false
+        if (actor != null) {
+            if (actor.matchesUid(old.parentUid)) return false
+            if (!actor.canReviewParentExcuses) return false
+            if (!actor.isOwner && old.branch !in actor.allBranches) return false
+        }
         val newStatus = if (approve) ExcuseStatus.APPROVED else ExcuseStatus.REJECTED
         excuseRequests[idx] = old.copy(status = newStatus, reviewedByName = actorName)
         appendAudit(

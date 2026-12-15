@@ -70,7 +70,8 @@ object RosterCsvImporter {
         csvText: String,
         isOwner: Boolean,
         allowedBranches: List<Branch>,
-        existingEmails: Set<String>
+        existingEmails: Set<String>,
+        allowedRoles: Set<UserRole>? = null
     ): RosterImportParseResult {
         val cleanText = csvText.removePrefix("\uFEFF")
         val lines = cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -122,6 +123,11 @@ object RosterCsvImporter {
 
             if (!isOwner && parsedRoles.any { it in executiveRoles }) {
                 skipped.add("Row $rowNum ($name): Only Owner can import Executive roles.")
+                continue
+            }
+            if (allowedRoles != null && parsedRoles.any { it !in allowedRoles }) {
+                val forbidden = parsedRoles.filter { it !in allowedRoles }.joinToString(", ") { it.displayName }
+                skipped.add("Row $rowNum ($name): Your role cannot import $forbidden profiles.")
                 continue
             }
 

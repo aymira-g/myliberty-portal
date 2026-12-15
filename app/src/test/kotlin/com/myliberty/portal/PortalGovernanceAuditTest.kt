@@ -76,9 +76,18 @@ class PortalGovernanceAuditTest {
     }
 
     @Test
-    fun strictDirectoryAuthority_onlyOwnerAndOperationalAdmin() {
-        val allowed = UserRole.entries.filter { it.canManageDirectory }.toSet()
-        assertEquals(setOf(UserRole.OWNER, UserRole.OPERATIONAL_ADMIN), allowed)
+    fun strictDirectoryAuthority_separatesHrStaffAndStudentParentManagers() {
+        val staffDir = UserRole.entries.filter { it.canManageStaffDirectory }.toSet()
+        assertEquals(setOf(UserRole.OWNER, UserRole.OPERATIONAL_ADMIN), staffDir)
+
+        val studentDir = UserRole.entries.filter { it.canManageStudentDirectory }.toSet()
+        assertEquals(setOf(UserRole.OWNER, UserRole.FRONT_OFFICE, UserRole.DIVISION_MANAGER), studentDir)
+
+        val anyDir = UserRole.entries.filter { it.canManageDirectory }.toSet()
+        assertEquals(
+            setOf(UserRole.OWNER, UserRole.OPERATIONAL_ADMIN, UserRole.FRONT_OFFICE, UserRole.DIVISION_MANAGER),
+            anyDir
+        )
     }
 
     @Test
@@ -249,11 +258,15 @@ class PortalGovernanceAuditTest {
         assertTrue(req != null)
 
         // Self-approval by parent (Rina) MUST be blocked
-        assertFalse(repo.reviewExcuseRequest(req!!.id, true, "usr_rina", "Rina Suleman"))
+        assertFalse(repo.reviewExcuseRequest(req!!.id, true, "usr_rina", "Rina Suleman", actor = rina))
 
-        // Independent Operational Admin (Siti) CAN approve and appends Audit Log
+        // Pure HR Operational Admin (Siti) MUST be blocked from reviewing Parent Excuses
+        val siti = repo.demoUsers.first { it.uid == "usr_siti" }
+        assertFalse(repo.reviewExcuseRequest(req.id, true, siti.uid, siti.displayName, actor = siti))
+
+        // Independent Front Office (Dedi) CAN approve and appends Audit Log
         val auditBefore = repo.auditLogs.size
-        assertTrue(repo.reviewExcuseRequest(req.id, true, "usr_siti", "Siti Rahmawati"))
+        assertTrue(repo.reviewExcuseRequest(req.id, true, dedi.uid, dedi.displayName, actor = dedi))
         assertEquals(auditBefore + 1, repo.auditLogs.size)
     }
 
@@ -2876,7 +2889,7 @@ class PortalGovernanceAuditTest {
         assertEquals(ApprovalRequestStatus.APPROVED, approvedVoid?.status)
         assertTrue("Parent MUST see own child's APPROVED tuition void", approvedVoid!!.isVisibleTo(parent))
 
-        // 2. Student Enrollment Freeze: Front Office only (Parent blocked as Maker); Op Admin or Owner approves
+        // 2. Student Enrollment Freeze: Front Office only (Parent blocked as Maker); Division Manager, Ops Leader or Owner approves (HR Op Admin excluded)
         assertTrue(
             "Parent cannot submit Student Enrollment Freeze",
             repo.submitApprovalRequest(parent, ApprovalRequestType.STUDENT_ENROLLMENT_FREEZE, Branch.KOTA_GORONTALO, childUid, "My Child", childUid, null, "Vacation") == null
@@ -2891,7 +2904,8 @@ class PortalGovernanceAuditTest {
             amountIdr = null,
             reason = "Family travel for 1 month"
         )
-        assertTrue(freezeReq != null && freezeReq.canBeReviewedBy(opAdmin))
+        assertTrue(freezeReq != null && freezeReq.canBeReviewedBy(opsLeader) && freezeReq.canBeReviewedBy(owner))
+        assertFalse("Pure HR Operational Admin must NOT review Student Enrollment Freeze", freezeReq!!.canBeReviewedBy(opAdmin))
 
         // 3. New Staff Account Activation uses LOGGED mode; Maker can withdraw a pending request
         val newStaffLog = repo.submitApprovalRequest(
@@ -3099,5 +3113,178 @@ class PortalGovernanceAuditTest {
         assertTrue(summary.hygieneSummaryLabel.contains("1 unlinked parent(s)"))
         assertTrue(summary.hygieneSummaryLabel.contains("1 inactive student(s) on rosters"))
         assertTrue(summary.hygieneSummaryLabel.contains("1 batch(es) missing instructor ID"))
+    }
+
+    @Test
+    fun hrVsStudentParentSplit_enforcesPureHrOpAdminAndSixBranchStudentAuthority() {
+        val repo = PortalRepository()
+        val owner = repo.demoUsers.first { it.isOwner }
+
+        // Provision a 5-branch roster team (Boalemo: 1 Division Manager + 1 Front Office + 1 Instructor + 1 HR Op Admin)
+        val hrOpAdmin = repo.addPerson(
+            displayName = "Boalemo HR Admin",
+            email = "hr.boalemo@myliberty.sch.id",
+            roles = listOf(UserRole.OPERATIONAL_ADMIN),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val divManager = repo.addPerson(
+            displayName = "Boalemo Division Manager",
+            email = "divmgr.boalemo@myliberty.sch.id",
+            roles = listOf(UserRole.DIVISION_MANAGER),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val branchFo = repo.addPerson(
+            displayName = "Boalemo Front Office",
+            email = "fo.boalemo@myliberty.sch.id",
+            roles = listOf(UserRole.FRONT_OFFICE),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val branchInstructor = repo.addPerson(
+            displayName = "Boalemo Instructor",
+            email = "instr.boalemo@myliberty.sch.id",
+            roles = listOf(UserRole.INSTRUCTOR),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = null,
+            ageGroup = null,
+            academicLevel = null,
+            actorName = owner.displayName
+        )
+        val branchStudent = repo.addPerson(
+            displayName = "Boalemo Student",
+            email = "student.boalemo@myliberty.sch.id",
+            roles = listOf(UserRole.STUDENT),
+            branches = listOf(Branch.KAB_BOALEMO),
+            studentDivision = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            actorName = owner.displayName
+        )
+
+        // 1. Operational Admin (HR) is strictly Staff & Instructors only — ZERO Student/Parent access
+        assertTrue(hrOpAdmin.canManageStaffDirectory)
+        assertFalse(hrOpAdmin.canManageStudentDirectory)
+        assertTrue(hrOpAdmin.canManageTargetRoles(listOf(UserRole.INSTRUCTOR)))
+        assertFalse(hrOpAdmin.canManageTargetRoles(listOf(UserRole.STUDENT)))
+        assertFalse(hrOpAdmin.canManageTargetRoles(listOf(UserRole.PARENT)))
+        assertFalse(hrOpAdmin.canManageTargetRoles(listOf(UserRole.DIRECTOR)))
+        assertFalse(hrOpAdmin.canAccessStudentIntake)
+        assertFalse(hrOpAdmin.canSubmitStudentIntake)
+        assertFalse(hrOpAdmin.canApproveStudentIntake)
+        assertFalse(hrOpAdmin.canArchiveStudentIntake)
+        assertFalse(hrOpAdmin.canReviewParentExcuses)
+        assertFalse(hrOpAdmin.canTakeClassRollCall)
+        assertFalse(hrOpAdmin.canEditStudentAttendance)
+        assertFalse(hrOpAdmin.canViewAtRiskAlerts)
+        assertTrue("HR Op Admin keeps Staff Timecards & Payroll", hrOpAdmin.canReviewStaffTimecards)
+
+        // Repository blocks HR Op Admin from editing or deactivating a Student, but allows editing a non-exec Instructor
+        assertTrue(
+            repo.updatePerson(
+                targetUid = branchStudent.uid,
+                displayName = "Blocked HR Edit",
+                email = branchStudent.email,
+                roles = listOf(UserRole.STUDENT),
+                branches = listOf(Branch.KAB_BOALEMO),
+                studentDivision = Division.ENGLISH_COURSE,
+                ageGroup = AgeGroup.FRESHMAN,
+                academicLevel = AcademicLevel.WARRIOR,
+                actorUid = hrOpAdmin.uid,
+                actorIsOwner = false,
+                actorName = hrOpAdmin.displayName,
+                actorAllowedRoles = hrOpAdmin.allowedManagedRoles.toSet()
+            ) == null
+        )
+        assertTrue(
+            repo.updatePerson(
+                targetUid = branchInstructor.uid,
+                displayName = "Boalemo Senior Instructor",
+                email = branchInstructor.email,
+                roles = listOf(UserRole.INSTRUCTOR),
+                branches = listOf(Branch.KAB_BOALEMO),
+                studentDivision = null,
+                ageGroup = null,
+                academicLevel = null,
+                actorUid = hrOpAdmin.uid,
+                actorIsOwner = false,
+                actorName = hrOpAdmin.displayName,
+                actorAllowedRoles = hrOpAdmin.allowedManagedRoles.toSet()
+            ) != null
+        )
+
+        // 2. Front Office & Division Manager manage Students & Parents ONLY (blocked from Staff/Executives)
+        assertTrue(branchFo.canManageStudentDirectory && !branchFo.canManageStaffDirectory)
+        assertTrue(divManager.canManageStudentDirectory && !divManager.canManageStaffDirectory)
+        assertTrue(branchFo.canManageTargetRoles(listOf(UserRole.STUDENT, UserRole.PARENT)))
+        assertFalse(branchFo.canManageTargetRoles(listOf(UserRole.INSTRUCTOR)))
+        assertFalse(divManager.canManageTargetRoles(listOf(UserRole.FRONT_OFFICE)))
+        assertTrue(
+            repo.setPersonActiveStatus(
+                targetUid = branchInstructor.uid,
+                active = false,
+                actorUid = branchFo.uid,
+                actorIsOwner = false,
+                actorName = branchFo.displayName,
+                actorAllowedRoles = branchFo.allowedManagedRoles.toSet()
+            ) == null
+        )
+
+        // 3. Student Intake Maker-Checker works cleanly at every 1-DivMgr + 1-FO branch
+        val intake = repo.submitStudentApplication(
+            studentName = "Boalemo Applicant",
+            studentEmail = "applicant.boalemo@example.com",
+            parentName = "Ibu Applicant",
+            parentPhone = "081234567899",
+            branch = Branch.KAB_BOALEMO,
+            division = Division.ENGLISH_COURSE,
+            ageGroup = AgeGroup.FRESHMAN,
+            academicLevel = AcademicLevel.WARRIOR,
+            notes = "Walk-in at Boalemo",
+            author = branchFo
+        )
+        assertTrue(intake != null)
+        assertTrue("HR Op Admin blocked from approving intake", repo.approveStudentApplication(intake!!.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.WARRIOR, PaymentPlan.MONTHLY, true, hrOpAdmin) == null)
+        assertTrue("Front Office Maker cannot self-approve intake", repo.approveStudentApplication(intake.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.WARRIOR, PaymentPlan.MONTHLY, true, branchFo) == null)
+        val approved = repo.approveStudentApplication(intake.id, Division.ENGLISH_COURSE, AgeGroup.FRESHMAN, AcademicLevel.WARRIOR, PaymentPlan.MONTHLY, true, divManager)
+        assertTrue("Branch Division Manager approves Student Intake cleanly", approved != null && approved.application.status == ApplicationStatus.APPROVED)
+
+        // 4. Roster CSV Importer enforces HR vs. Student/Parent role split
+        val mixedCsv = """
+            Full Name,Email,Role,Branch,Division,Age Group,Academic Level
+            New Teacher,new.teacher@myliberty.sch.id,Instructor,Kabupaten Boalemo,,,
+            New Learner,new.learner@myliberty.sch.id,Student,Kabupaten Boalemo,English Course,Freshman,Warrior
+        """.trimIndent()
+        val hrParse = RosterCsvImporter.parseRosterCsv(
+            csvText = mixedCsv,
+            isOwner = false,
+            allowedBranches = listOf(Branch.KAB_BOALEMO),
+            existingEmails = emptySet(),
+            allowedRoles = hrOpAdmin.allowedManagedRoles.toSet()
+        )
+        assertEquals(1, hrParse.validRows.size)
+        assertEquals("New Teacher", hrParse.validRows.first().displayName)
+        assertEquals(1, hrParse.skippedReasons.size)
+
+        val foParse = RosterCsvImporter.parseRosterCsv(
+            csvText = mixedCsv,
+            isOwner = false,
+            allowedBranches = listOf(Branch.KAB_BOALEMO),
+            existingEmails = emptySet(),
+            allowedRoles = branchFo.allowedManagedRoles.toSet()
+        )
+        assertEquals(1, foParse.validRows.size)
+        assertEquals("New Learner", foParse.validRows.first().displayName)
+        assertEquals(1, foParse.skippedReasons.size)
     }
 }
